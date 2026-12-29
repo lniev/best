@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "pnpm -r --filter '!desktop' --parallel run dev",
-    "dev:desktop": "pnpm --filter desktop run dev",
+    "dev:desktop": "node desktop/scripts/dev.mjs",
     "build:desktop": "pnpm --filter desktop run build",
     "api:generate": "pnpm --filter server run openapi:generate && pnpm --filter @best/api-client run api:generate",
     "dev:web": "pnpm --filter web run dev",

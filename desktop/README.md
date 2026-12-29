@@ -6,14 +6,21 @@
 
 ## 安装和运行
 
+使用本机 API 时，先按 [服务端说明](../server/README.md) 配置 `server/.env`、PostgreSQL 和数据库迁移。桌面启动命令不会自动迁移数据库。
+
 ```sh
-pnpm --filter desktop... install --frozen-lockfile --ignore-scripts
-pnpm --filter @best/contracts --filter @best/auth-client --filter @best/api-client --filter @best/mcp-client run build
+pnpm --filter desktop... --filter server... install --frozen-lockfile --ignore-scripts
+pnpm --filter @best/contracts --filter @best/auth-client --filter @best/api-client --filter @best/mcp-client --filter @best/message-core --filter @best/browser-harness run build
+pnpm --filter server run prisma:generate
 pnpm --filter desktop exec install-electron
 pnpm dev:desktop
 ```
 
-契约包和三个客户端从 `dist/` 导出。上面的安装命令禁用了生命周期脚本，所以要显式编译它们。Electron 45 的 `install-electron` 根据锁定包内的校验和验证本机发行文件，首次运行需要访问官方发行源或已有缓存。开发、预览、目录打包也会调用该命令，已有相同版本时直接复用。根目录的 `pnpm dev` 保持原有服务集合，桌面单独启动。
+根目录的 `pnpm dev:desktop` 先检查 `http://127.0.0.1:4310`。已有 Best API 时直接复用。端口空闲时启动 `pnpm --filter server run dev`，等服务就绪再打开桌面端。端口被其他应用占用时会在终端提示。退出桌面开发命令时只停止本次启动的服务。
+
+使用已有的自定义 API 时，设置 `BEST_DESKTOP_API_ORIGIN` 即可跳过本机服务检查和启动。安装时可省略 `--filter server...` 和 Prisma 生成步骤。只启动 Electron 可直接用 `pnpm --filter desktop run dev`。
+
+上面的安装命令禁用了生命周期脚本，所以要显式编译从 `dist/` 导出的共享包。Electron 45 的 `install-electron` 根据锁定包内的校验和验证本机发行文件，首次运行需要访问官方发行源或已有缓存。开发、预览、目录打包也会调用该命令，已有相同版本时直接复用。根目录的 `pnpm dev` 保持原有服务集合，桌面单独启动。
 
 开发时 electron-vite 在 `127.0.0.1` 提供页面，主进程使用它设置的 `ELECTRON_RENDERER_URL`。生产页面由应用的独立会话在 `https://best.invalid` 提供，静态资源从本机 `out/renderer` 读取。脚本与样式使用同源 `/assets/` 地址，保证刷新会话深链也能加载。页面由主进程设置 CSP。配置 API 后给工作台会话注册插件控制和本机 Agent 两个独立 preload。本机 MCP 仍需原有的签名和部署检查，未启用时工作台没有 MCP 原生接口。
 
