@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import {
   type ChatActivityEntry,
+  TODO_ACTIVITY,
   chatActivityPartSchema,
   mcpToolAlias,
   mcpToolIdSchema,
@@ -209,6 +210,8 @@ function activitySources(
     if (
       data.kind === 'reasoning-summary' ||
       data.kind === 'terminal' ||
+      (data.kind === 'todo-list' && data.name === TODO_ACTIVITY) ||
+      data.kind === 'subagent' ||
       (data.kind === 'tool' && PUBLIC_TOOL_LABELS.has(data.name))
     ) {
       if (matched.length) return;

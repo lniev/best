@@ -12,14 +12,24 @@ const status = z.enum([
   'pending', 'running', 'completed', 'failed', 'cancelled', 'denied', 'interrupted',
 ]);
 const generated = z.boolean().optional();
-const activity = chatActivityPartSchema.optional();
+const activity = chatActivityPartSchema.refine((part) => part.data.kind !== 'todo-list').optional();
 
 export const messagePartSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...common, type: z.literal('markdown'), text }),
-  z.strictObject({ ...common, type: z.literal('reasoning'), text, activity }),
+  z.strictObject({ ...common, type: z.literal('reasoning'), text, activity })
+    .refine((part) => part.activity?.data.kind !== 'subagent'),
+  z.strictObject({
+    ...common, type: z.literal('todo-list'),
+    activity: chatActivityPartSchema.refine((part) => part.data.kind === 'todo-list'),
+  }).refine((part) => part.id === part.activity.id),
   z.strictObject({
     ...common, type: z.literal('tool'), title, status, activity,
     toolCallId: id.optional(), action: z.string().min(1).max(64).optional(),
+  }).refine((part) => {
+    const { activity } = part;
+    if (activity?.data.kind !== 'subagent') return true;
+    return part.id === activity.id && part.status === activity.data.status
+      && part.title === activity.data.name && part.toolCallId === undefined && part.action === undefined;
   }),
   z.strictObject({
     ...common, type: z.literal('file'), name, artifactId: id.optional(),

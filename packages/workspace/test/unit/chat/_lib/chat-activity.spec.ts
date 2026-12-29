@@ -6,7 +6,7 @@ import type { ChatMessage } from "@best/contracts";
 import { createApiClient } from "@best/api-client";
 import { createGeneratedApi } from "@best/api-client/generated";
 import { listMessages } from "../../../../src/chat/_lib/chat-api";
-import { messageParts } from "../../../../src/chat/_lib/chat-activity";
+import { displayParts, messageParts } from "../../../../src/chat/_lib/chat-activity";
 import { historyMessages, presentTurn, type Turn } from "../../../../src/chat/_lib/chat-state";
 import {
   createChatTransport,
@@ -143,6 +143,33 @@ test("SDK updates concurrent requests in place before EOF and after a later text
     live.chat.lastMessage?.parts.map((part) => part.type),
     ["text", "data-activity", "data-activity", "text"],
   );
+});
+
+test("TODO activities use the same in-place state update for live and restored parts", async (t) => {
+  browser(t);
+  const start = {
+    type: "data-activity",
+    id: crypto.randomUUID(),
+    data: { kind: "todo-list", name: "更新任务清单", status: "running" },
+  } as const;
+  const complete = {
+    ...start,
+    data: {
+      ...start.data,
+      status: "completed" as const,
+      todos: [{ content: "核对汇总", status: "in_progress" as const }],
+    },
+  };
+  const live = streamChat([...prefix, start, complete, ...second, end, finish]);
+  await live.result;
+  assert.equal(live.chat.error, undefined);
+  const result = live.current("completed");
+  const parts = displayParts(result);
+  assert.deepEqual(parts.map((part) => part.type), ["markdown", "todo-list", "markdown"]);
+  assert.deepEqual(messageParts({ ...row, parts, partsVersion: 1 }), [
+    { type: "text", text: "先😀" }, complete, { type: "text", text: "后" },
+  ]);
+  assert(!JSON.stringify(messageParts({ ...row, parts, partsVersion: 1, redacted: true })).includes("核对汇总"));
 });
 
 test("summary and terminal show only cumulative approved snapshots", async (t) => {

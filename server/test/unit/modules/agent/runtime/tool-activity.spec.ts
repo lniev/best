@@ -12,6 +12,31 @@ const details = {
 } as const;
 
 describe('per-attempt tool activity channel', () => {
+  it('publishes TODO snapshots only via validated, single-use framework activity tickets', async () => {
+    const source = createActivitySource();
+    const events: ActivityEvent[] = [];
+    const refresh = vi.fn(async () => {});
+    const start = source.bind((chunk) => {
+      expect(JSON.stringify(chunk)).not.toContain('校验结果');
+      const notification = source.take(chunk)!;
+      expect(source.take(chunk)).toBeUndefined();
+      events.push(notification.event);
+      notification.acknowledge();
+    }, new AbortController().signal);
+    const name = '更新任务清单';
+    await expect(start({ kind: 'tool', name }, refresh)).rejects.toThrow();
+    const activity = await start({ kind: 'todo-list', name }, refresh);
+    await expect(
+      activity.finish({ status: 'completed', todos: [{ status: 'pending', content: 'secret=private' }] }),
+    ).rejects.toThrow();
+    await activity.finish({ status: 'completed', todos: [{ status: 'in_progress', content: '校验结果' }] });
+    expect(events.map(({ part }) => part.data.status)).toEqual(['running', 'completed']);
+    expect(events[1].part).toMatchObject({
+      id: activity.id,
+      data: { kind: 'todo-list', todos: [{ status: 'in_progress', content: '校验结果' }] },
+    });
+  });
+
   it('accepts one-use tickets only and keeps simultaneous invocations distinct when the second finishes first', async () => {
     const source = createActivitySource();
     const other = createActivitySource();

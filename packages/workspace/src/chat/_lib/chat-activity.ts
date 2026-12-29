@@ -45,7 +45,7 @@ export function displayParts(message: ChatMessage) {
 export function messageParts(message: ChatMessage): AnswerPart[] {
   return displayParts(message).flatMap<AnswerPart>((part) => {
     if (part.type === "markdown") return [{ type: "text", text: part.text }];
-    if ((part.type === "tool" || part.type === "reasoning") && part.activity)
+    if ((part.type === "tool" || part.type === "reasoning" || part.type === "todo-list") && part.activity)
       return [displayPart(part.activity, message.status)];
     return [];
   });

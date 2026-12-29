@@ -5,6 +5,7 @@ import {
   type ChatActivityEntry,
 } from '@best/contracts';
 import { z } from 'zod';
+import { settleInterruptedParts } from '../../../../../src/modules/agent/conversation/message-parts.js';
 import type { PrismaService } from '../../../../../src/database/prisma.service.js';
 import type { ModelCatalogService } from '../../../../../src/modules/admin/model/model-catalog.service.js';
 import type { CheckpointService } from '../../../../../src/modules/agent/checkpoint/checkpoint.service.js';
@@ -970,6 +971,30 @@ describe('activity authorization', () => {
   }
   const skillStep = activity('读取技能');
   const read = activity('Clock');
+
+  it.each(['failed', 'stopped'] as const)(
+    'keeps interrupted TODO state aligned with the %s message and never accepts a label as proof',
+    async (status) => {
+      const { message, service } = fixture();
+      const running = { kind: 'todo-list', name: '更新任务清单', status: 'running' };
+      const task = {
+        offset: 0,
+        part: { id: randomUUID(), type: 'data-activity', data: running },
+      };
+      const forged = { ...row('forged'), activities: [activity('更新任务清单')] };
+      const real = { ...row('actual'), status, activities: [task] };
+      message.findMany.mockResolvedValue([forged, real]);
+      const page = await service.listMessages(owner, conversationId, { partsVersion: '1' });
+      const expected = status === 'failed' ? 'failed' : 'cancelled';
+      expect(page.list[0].parts?.[0]).toMatchObject({
+        type: 'todo-list', activity: { data: { ...running, status: expected } },
+      });
+      expect(page.list[1].redacted).toBe(true);
+      const query = settleInterruptedParts(status);
+      expect(query.sql).toContain("'todo-list'");
+      expect(query.values).toContain(expected);
+    },
+  );
 
   it('rechecks empty and ordinary responses, preserving only trusted no-data steps without proof', async () => {
     const { message, service, access } = fixture();

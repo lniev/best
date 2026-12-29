@@ -6,6 +6,7 @@ import {
 } from 'node:http';
 import { text } from 'node:stream/consumers';
 import { isDeepStrictEqual } from 'node:util';
+import { ContextOverflowError } from '@langchain/core/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
@@ -1071,6 +1072,35 @@ describe('ModelService', () => {
     },
   );
 
+  it.each([400, 422])(
+    'maps a confirmed HTTP %i overflow to a private framework error without resending',
+    async (status) => {
+      const { first, response } = await start();
+      response.writeHead(status, { 'Content-Type': 'application/json' });
+      response.write('{"error":{"code":"context_length_');
+      response.end('exceeded","message":"' + key + '"}}');
+      const failure: unknown = await first.catch((error: unknown) => error);
+      expect(ContextOverflowError.isInstance(failure)).toBe(true);
+      expect((failure as Error).cause).toBeUndefined();
+      expect(String(failure)).not.toContain(key);
+      expect(calls).toBe(1);
+    },
+  );
+
+  it('keeps a single-use model rejection opaque even for a context length error', async () => {
+    const consume = vi.fn();
+    const { first, response } = await start({
+      ...plainInput(binding),
+      beforeSend: async () => consume,
+    });
+    response
+      .writeHead(400, { 'Content-Type': 'application/json' })
+      .end('{"error":{"code":"context_length_exceeded"}}');
+    await expect(first).rejects.toMatchObject({ kind: 'upstream' });
+    expect(consume).toHaveBeenCalledTimes(1);
+    expect(calls).toBe(1);
+  });
+
   it('fails on an error frame before the first answer without logging or retrying', async () => {
     const { first, response, closed } = await start();
     const error = { message: key + context[0].content, code: 'server_error' };
@@ -1098,6 +1128,10 @@ describe('ModelService', () => {
     ['missing DONE', stop],
     ['truncated DONE', stop + 'data: [DONE]\n'],
     ['length limit', chunk({}, 'length') + done],
+    [
+      'overflow after a delta',
+      'data: {"error":{"code":"context_length_exceeded"}}\n\n' + done,
+    ],
     ['malformed chunk', 'data: {\n\n' + stop + done],
     [
       'stream error',

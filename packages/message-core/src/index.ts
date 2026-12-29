@@ -52,6 +52,7 @@ export class MessageReducer {
 
 export function activityPart(activity: ChatActivityPart): MessagePart {
   const { id, data } = activity;
+  if (data.kind === 'todo-list') return { id, type: 'todo-list', activity };
   if (data.kind === 'reasoning-summary')
     return { id, type: 'reasoning', text: data.summary, activity };
   const title = data.kind === 'terminal'
@@ -125,6 +126,7 @@ function basename(name: string) {
 export function partSearchText(part: MessagePart): string {
   switch (part.type) {
     case 'markdown': return part.text;
+    case 'todo-list': return '';
     case 'file':
     case 'visualization':
     case 'image': return basename(part.name ?? '');

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import {
   canUpdateChatActivity,
   chatActivityPartSchema,
+  TODO_ACTIVITY,
+  type ChatTodoList,
   type ChatActivityPart,
   type ChatActivity,
 } from '@best/contracts';
@@ -18,6 +20,13 @@ export type ActivityEvent = {
 };
 type Details = (
   | { kind: 'tool'; name: string }
+  | { kind: 'todo-list'; name: typeof TODO_ACTIVITY }
+  | {
+      kind: 'subagent';
+      name: '子智能体';
+      agent: 'analyst' | 'reviewer';
+      task?: string;
+    }
   | {
       kind: 'mcp';
       name: string;
@@ -30,6 +39,8 @@ type End =
       status: 'completed';
       resultBytes?: number;
       executionImageIds?: string[];
+      todos?: ChatTodoList;
+      result?: string;
     }
   | {
       status: 'failed';
@@ -56,7 +67,15 @@ export function createActivitySource() {
   const pending = new Map<string, Pending>();
   function bind(writer: Writer, signal: AbortSignal): StartActivity {
     return async (details, refresh, initial = 'running') => {
-      if (!writer || (details.kind !== 'tool' && details.kind !== 'mcp'))
+      if (
+        !writer ||
+        (details.kind !== 'tool' &&
+          details.kind !== 'mcp' &&
+          details.kind !== 'todo-list' &&
+          details.kind !== 'subagent') ||
+        (details.kind === 'todo-list') !== (details.name === TODO_ACTIVITY) ||
+        (details.kind === 'subagent' && details.name !== '子智能体')
+      )
         throw new Error('Activity stream unavailable');
       const send = writer;
       const id = randomUUID();

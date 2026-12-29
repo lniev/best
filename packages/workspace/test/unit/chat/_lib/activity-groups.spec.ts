@@ -52,6 +52,15 @@ function group(
   return block;
 }
 
+test("TODO labels count finished items and support an explicit clear", () => {
+  const data = { kind: "todo-list", name: "更新任务清单", status: "completed" } as const;
+  assert.equal(group([entry({ ...data, todos: [] })]).label, "已清空任务清单");
+  assert.equal(group([entry({ ...data, todos: [
+    { content: "检查", status: "completed" },
+    { content: "输出", status: "pending" },
+  ] })]).label, "已更新任务清单 · 已完成 1/2");
+});
+
 test("only adjacent validated activities group, preserving exact text and stable event order", () => {
   const content = "前😀 中\n后";
   const first = entry(read, 3);

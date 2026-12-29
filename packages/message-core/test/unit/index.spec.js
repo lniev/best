@@ -69,3 +69,41 @@ test('keeps a single gallery per tool group while allowing the same image after 
   assert.deepEqual(parts.map((p) => p.type), ['tool', 'tool', 'image', 'markdown', 'tool', 'image']);
   assert.equal(messagePartsSchema.safeParse(parts).success, true);
 });
+
+test('subagent activity keeps tool identity and ordering while hiding task and result text', () => {
+  const running = tool('running', { kind: 'subagent', name: '子智能体', agent: 'analyst', task: '提取差异' });
+  const completed = { ...running, data: { ...running.data, status: 'completed', result: '已核对' } };
+  const partial = cloudMessageParts({ id, content: '前后', activities: [{ offset: 1, part: running }] });
+  assert.deepEqual(partial.map((p) => p.type), ['markdown', 'tool', 'markdown']);
+  assert.equal(partial[1].id, running.id);
+  assert.equal(partial[1].type, 'tool');
+  assert.equal(partial[1].status, 'running');
+  assert.equal(partial[1].activity, running);
+
+  const reducer = new MessageReducer(partial);
+  reducer.apply({ type: 'part.delta', id: partial[2].id, from: 1, text: '文' });
+  const updated = activityPart(completed);
+  reducer.apply({ type: 'part.update', part: updated });
+  const snapshot = reducer.snapshot();
+  assert.deepEqual(snapshot, cloudMessageParts({
+    id, content: '前后文', activities: [{ offset: 1, part: completed }],
+  }));
+  assert.equal(partial[1].status, 'running');
+  assert.equal(snapshot[1].id, running.id);
+  assert.equal(snapshot[1].type, 'tool');
+  assert.equal(snapshot[1].status, 'completed');
+  assert.equal(snapshot[1].activity, completed);
+  assert.equal(snapshot[1].activity.id, running.id);
+  assert.equal(snapshot[1].activity.type, running.type);
+  assert.equal(snapshot[1].activity.data.kind, 'subagent');
+  assert.equal(snapshot[1].activity.data.task, '提取差异');
+  assert.equal(snapshot[1].activity.data.result, '已核对');
+
+  const context = snapshot.map(partContextText);
+  const search = snapshot.map(partSearchText);
+  assert(!context.join('').includes('提取差异') && !context.join('').includes('已核对'));
+  assert(!search.join('').includes('提取差异') && !search.join('').includes('已核对'));
+  assert.deepEqual(cloudMessageParts({
+    id, content: '前后文', activities: [{ offset: 1, part: completed }], redacted: true,
+  }), []);
+});

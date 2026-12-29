@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { executionImageIdsSchema } from './execution-image.js';
+import { looksSensitive } from './skill-files.js';
 
 export const CHAT_ACTIVITY_LIMITS = { parts: 160, frames: 640 } as const;
 
@@ -43,6 +44,49 @@ const tool = {
   resultBytes: z.int().min(0).max(16777216).optional(),
 };
 
+const safeActivityText = (text: string) => {
+  const normalized = text.normalize('NFKC');
+  return (
+    !!normalized.trim() &&
+    publicText(normalized) &&
+    !looksSensitive(normalized) &&
+    !/[\p{Zl}\p{Zp}<>]|(?:密码|密钥|令牌|验证码)[\s:=是为]*\S|(?:gh[pousr]_|github_pat_|xox[baprs]-)[\w-]{8,}/iu.test(
+      normalized,
+    )
+  );
+};
+export const subagentTaskTextSchema = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine(safeActivityText);
+export const subagentResultTextSchema = z
+  .string()
+  .min(1)
+  .max(4000)
+  .refine(safeActivityText);
+
+// A read-only projection of LangChain's write_todos state, never its tool
+// call, arguments, private reasoning, or dispatcher metadata.
+export const TODO_ACTIVITY = '更新任务清单' as const;
+export const chatTodoListSchema = z
+  .array(
+    z.strictObject({
+      content: z.string().min(1).max(200).refine((text) => {
+        const normalized = text.normalize('NFKC');
+        return (
+          !!normalized.trim() &&
+          publicText(normalized) &&
+          !looksSensitive(normalized) &&
+          !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]|(?:密码|密钥|令牌|验证码)\s*[:=是]\s*\S|(?:gh[pousr]_|github_pat_|xox[baprs]-)[\w-]{8,}/iu.test(normalized)
+        );
+      }),
+      status: z.enum(['pending', 'in_progress', 'completed']),
+    }),
+  )
+  .max(24);
+export type ChatTodoList = z.infer<typeof chatTodoListSchema>;
+
 export const chatActivitySchema = z
   .discriminatedUnion('kind', [
     z.strictObject({
@@ -58,6 +102,13 @@ export const chatActivitySchema = z
       kind: z.literal('tool'),
       executionImageIds: executionImageIdsSchema.optional(),
     }),
+    // Older clients ignore unknown kinds, but reject extra fields on 'tool'.
+    z.strictObject({
+      ...fields,
+      kind: z.literal('todo-list'),
+      name: z.literal(TODO_ACTIVITY),
+      todos: chatTodoListSchema.optional(),
+    }),
     z.strictObject({
       ...tool,
       kind: z.literal('mcp'),
@@ -71,6 +122,15 @@ export const chatActivitySchema = z
       output: z.string().min(1).max(4096).refine(publicText).optional(),
       truncated: z.boolean().optional(),
       exitCode: z.int().min(0).max(255).optional(),
+    }),
+    z.strictObject({
+      ...fields,
+      kind: z.literal('subagent'),
+      name: z.literal('子智能体'),
+      agent: z.enum(['analyst', 'reviewer']),
+      task: subagentTaskTextSchema.optional(),
+      result: subagentResultTextSchema.optional(),
+      resultBytes: z.int().min(0).max(16777216).optional(),
     }),
   ])
   .refine((data) => {
@@ -87,7 +147,15 @@ export const chatActivitySchema = z
     if (data.kind === 'tool' || data.kind === 'mcp') {
       return data.resultBytes === undefined || data.status === 'completed';
     }
+    if (data.kind === 'subagent') {
+      return (
+        data.status === 'completed' ||
+        (data.result === undefined && data.resultBytes === undefined)
+      );
+    }
     if (data.status === 'pending' || data.status === 'denied') return false;
+    if (data.kind === 'todo-list')
+      return (data.status === 'completed') === (data.todos !== undefined);
     if (data.kind === 'reasoning-summary') return true;
     if (data.truncated && !data.output) return false;
     if (data.status === 'completed') return data.exitCode === 0;
@@ -141,6 +209,8 @@ export function canUpdateChatActivity(
   if (previous.status === 'pending' && next.status === 'completed')
     return false;
   switch (previous.kind) {
+    case 'todo-list':
+      return next.kind === 'todo-list' && next.status !== 'running';
     case 'tool':
     case 'mcp':
       return (
@@ -163,6 +233,13 @@ export function canUpdateChatActivity(
         (next.output ?? '').startsWith(previous.output ?? '') &&
         (!previous.truncated ||
           (next.truncated === true && next.output === previous.output))
+      );
+    case 'subagent':
+      return (
+        next.kind === 'subagent' &&
+        next.agent === previous.agent &&
+        next.name === previous.name &&
+        next.task === previous.task
       );
   }
 }

@@ -20,7 +20,7 @@
 | 模块 | 当前行为 | 自研时的处理 |
 | --- | --- | --- |
 | [ChatService](../../server/src/modules/agent/chat/chat.service.ts) | 准备技能、MCP、插件和取消信号，消费运行事件，处理流式输出与消息终态 | 只替换调用的运行时，保留准入、授权复核、SSE 和业务落库 |
-| [DeepAgentService](../../server/src/modules/agent/runtime/deep-agent.service.ts) | Deep Agents 驱动循环，使用动态预算，禁用内置文件系统、子 Agent、自动摘要和工具调用修补 | 将输入和事件移到中立接口。旧实现保留为兼容适配器，新实现直接控制步骤 |
+| [DeepAgentService](../../server/src/modules/agent/runtime/deep-agent.service.ts) | Deep Agents 驱动循环，使用动态预算、原生上下文压缩和受控分析/复核子智能体，禁用默认文件系统、通用子代理和工具调用修补 | 将输入和事件移到中立接口。旧实现保留为兼容适配器，新实现直接控制步骤 |
 | [ModelService.streamStep](../../server/src/modules/agent/model/model.service.ts) | AI SDK 处理供应商协议、流、工具参数和用量，支持发送前检查 | 继续复用。逐项迁移 [BoundChatModel](../../server/src/modules/agent/model/bound-chat-model.ts) 中的附件和消息转换逻辑，保留发送前检查 |
 | [工具策略](../../server/src/modules/agent/runtime/tool-policy.ts) 与 [技能会话](../../server/src/modules/agent/runtime/skill-session.ts) | 按轮开放技能、MCP 和插件能力，限制调用次数与输入输出 | 将框架绑定与检查、执行逻辑拆开，两套运行时共用相同策略。保留[插件请求校验](../../server/src/modules/agent/tool/plugin-chat-run.ts) |
 | [业务历史](../../server/src/modules/agent/conversation/generation.ts) 与 [运行时状态](../../server/src/modules/agent/runtime/conversation-state.ts) | SQL 确认已完成分支，按模型窗口压缩历史，可信检查点补充配对的工具调用 | 复用业务历史与权限判断。新运行时独立保存带版本的状态，原 [LangGraph 检查点](../../server/src/modules/agent/checkpoint/attempt-saver.ts) 保留读取路径 |

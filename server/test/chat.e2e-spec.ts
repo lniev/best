@@ -956,11 +956,13 @@ describe('Agent chat (HTTP, isolated storage and model)', () => {
       userId: 42,
       conversationId: conversation.id,
       persistSummary: true,
+      subagents: true,
       assistantId: id,
       reference: generation.reference,
       report: {
         usage: expect.any(Function),
         modelDuration: expect.any(Function),
+        subagentUsage: expect.any(Function),
         imagesUnsupported: expect.any(Function),
       },
       question: generation.question,
@@ -981,7 +983,7 @@ describe('Agent chat (HTTP, isolated storage and model)', () => {
         usage: expect.any(Function),
         imagesUnsupported: expect.any(Function),
       },
-      tools: [],
+      tools: [expect.objectContaining({ name: 'task' })],
     });
     expect(generation.finish).toHaveBeenCalledExactlyOnceWith(
       'completed',

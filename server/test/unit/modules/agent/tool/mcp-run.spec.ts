@@ -263,7 +263,9 @@ describe('MCP per-turn graph', () => {
           tool: { ...f.binding.tool, revision: f.binding.tool.revision + 1 },
         });
       await f.send();
-      expect(f.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+      expect(
+        f.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+      ).toEqual(['task', 'write_todos']);
       expect(f.catalog.recordSelection).not.toHaveBeenCalled();
       expect(await f.approvals.list(f.login)).toEqual({ list: [] });
     },
@@ -278,7 +280,9 @@ describe('MCP per-turn graph', () => {
       },
     });
     await f.send();
-    expect(f.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+    expect(
+      f.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+    ).toEqual(['task', 'write_todos']);
     expect(f.catalog.recordSelection).not.toHaveBeenCalled();
   });
   it('does not use the validator object returned by a substituted adapter', async () => {
@@ -387,14 +391,18 @@ describe('MCP per-turn graph', () => {
     const denied = setup();
     denied.catalog.historyBinding.mockResolvedValue(null);
     await denied.send();
-    expect(denied.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+    expect(
+      denied.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+    ).toEqual(['task', 'write_todos']);
   });
   it('keeps the empty run empty and rejects a guessed alias', async () => {
     const f = setup();
     f.generation.mcpSelection = undefined;
     f.choose();
     expect(await f.send()).toContain('"type":"error"');
-    expect(f.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+    expect(
+      f.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+    ).toEqual(['task', 'write_todos']);
     expect(f.catalog.resolve).not.toHaveBeenCalled();
     expect(f.catalog.recordSelection).not.toHaveBeenCalled();
   });
@@ -421,7 +429,9 @@ describe('MCP per-turn graph', () => {
       definitionHash: '0'.repeat(64),
     });
     await f.send();
-    expect(f.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+    expect(
+      f.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+    ).toEqual(['task', 'write_todos']);
     expect(f.catalog.recordSelection).not.toHaveBeenCalled();
   });
   it('validates all parameters before requesting any decision', async () => {
@@ -483,7 +493,10 @@ describe('MCP per-turn graph', () => {
     await f.send();
     expect(
       f.model.streamStep.mock.calls.map(([s]) => s.tools.map((t) => t.name)),
-    ).toEqual([['read_skill'], [f.alias]]);
+    ).toEqual([
+      ['read_skill', 'task', 'write_todos'],
+      [f.alias, 'task', 'write_todos'],
+    ]);
     expect(f.skills.activateSkill).toHaveBeenCalledBefore(
       f.catalog.recordSelection,
     );
@@ -493,7 +506,9 @@ describe('MCP per-turn graph', () => {
     f.skill(false);
     f.skills.canUseSkillTool.mockResolvedValue(false);
     await f.send();
-    expect(f.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+    expect(
+      f.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+    ).toEqual(['task', 'write_todos']);
     expect(f.catalog.recordSelection).not.toHaveBeenCalled();
   });
   it('rejects an old device channel and closes it on exit', async () => {
@@ -516,7 +531,9 @@ describe('MCP per-turn graph', () => {
     expect(f.generation.bindMcp).toHaveBeenCalledBefore(
       f.generation.history.restore,
     );
-    expect(f.model.streamStep.mock.calls[0][0].tools).toEqual([]);
+    expect(
+      f.model.streamStep.mock.calls[0][0].tools.map((tool) => tool.name),
+    ).toEqual(['task', 'write_todos']);
     expect(invoke).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
   });
@@ -609,9 +626,9 @@ describe('MCP per-turn graph', () => {
       expect(invoke.mock.calls[0][0].autoForEnabledTool).toBe(true);
       expect(decide).not.toHaveBeenCalled();
       expect(await f.approvals.list(f.login)).toEqual({ list: [] });
-      expect(
-        https.posts.filter((p) => p.method === 'tools/call'),
-      ).toHaveLength(1);
+      expect(https.posts.filter((p) => p.method === 'tools/call')).toHaveLength(
+        1,
+      );
       const call = recordCall.mock.calls[0][0];
       expect(call).toMatchObject({
         source: { kind: 'direct' },

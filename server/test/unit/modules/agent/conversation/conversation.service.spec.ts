@@ -1097,12 +1097,14 @@ describe('ConversationService', () => {
     expect(run).toHaveBeenCalledExactlyOnceWith({
       userId: 1,
       persistSummary: true,
+      subagents: true,
       conversationId: id,
       assistantId: answer.id,
       question: input.content,
       report: {
         usage: expect.any(Function),
         modelDuration: expect.any(Function),
+        subagentUsage: expect.any(Function),
         imagesUnsupported: expect.any(Function),
       },
       previousAssistantId: null,

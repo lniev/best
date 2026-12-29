@@ -596,6 +596,8 @@ export class ChatService implements OnModuleDestroy {
     let rollback: string | undefined;
     let errorText: string = streamError.errorText;
     const usage: AgentUsage[] = [];
+    const subagentUsage: AgentUsage[] = [];
+    let missingChildUsage = false;
     let modelSteps = 0;
     let modelMs: number | undefined;
     let lastProgress = performance.now();
@@ -709,12 +711,17 @@ export class ChatService implements OnModuleDestroy {
         assistantId: id,
         reference: generation.reference,
         question: generation.question,
-        ...(!plugin && !round && { persistSummary: true }),
+        ...(!plugin &&
+          !round && { persistSummary: true, subagents: true }),
         ...(generation.attachments && { attachments: generation.attachments }),
         ...(!plugin && {
           report: {
             usage(value) {
               if (value) usage.push(value);
+            },
+            subagentUsage(value) {
+              if (value) subagentUsage.push(value);
+              else missingChildUsage = true;
             },
             modelDuration(ms) {
               modelMs = ms;
@@ -947,8 +954,8 @@ export class ChatService implements OnModuleDestroy {
     } else {
       // A resumed run does not include all usage from before the interruption.
       const reported =
-        !resume && usage.length === modelSteps
-          ? turnUsage(usage, generation.reference, modelMs)
+        !resume && !missingChildUsage && usage.length === modelSteps
+          ? turnUsage(usage, generation.reference, modelMs, subagentUsage)
           : undefined;
       if (reported) yield* parts.usage(reported);
       yield* finalChunks;

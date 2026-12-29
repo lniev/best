@@ -3,12 +3,12 @@ import type { MessagePart } from "@best/contracts";
 
 type Kind = MessagePart["type"];
 type Of<K extends Kind> = Extract<MessagePart, { type: K }>;
-type Activity = Of<"tool" | "reasoning">;
+type Activity = Of<"tool" | "reasoning" | "todo-list">;
 
 // Capabilities come from the hosting chat. In particular no persisted part
 // can inject a component, request approval, undo files or open a local path.
 export type PartRenderers = {
-  [K in Exclude<Kind, "tool" | "reasoning">]?: (part: Of<K>, group: Of<K>[]) => ReactNode;
+  [K in Exclude<Kind, Activity["type"]>]?: (part: Of<K>, group: Of<K>[]) => ReactNode;
 } & {
   activity?: (group: Activity[]) => ReactNode;
 };
@@ -16,7 +16,8 @@ export type PartRenderers = {
 function adjacent(a: MessagePart, b: MessagePart) {
   switch (a.type) {
     case "tool":
-    case "reasoning": return b.type === "tool" || b.type === "reasoning";
+    case "todo-list":
+    case "reasoning": return b.type === "tool" || b.type === "reasoning" || b.type === "todo-list";
     case "image": return b.type === "image" && !!a.generated === !!b.generated;
     case "file": return b.type === "file" && !!a.generated === !!b.generated;
     default: return false;
@@ -26,6 +27,7 @@ function adjacent(a: MessagePart, b: MessagePart) {
 function render(part: MessagePart, group: MessagePart[], slots: PartRenderers) {
   switch (part.type) {
     case "tool":
+    case "todo-list":
     case "reasoning": return slots.activity?.(group as Activity[]);
     case "file": return slots.file?.(part, group as Of<"file">[]);
     case "image": return slots.image?.(part, group as Of<"image">[]);

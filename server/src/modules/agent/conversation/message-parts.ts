@@ -177,7 +177,7 @@ export function settleInterruptedParts(status: 'stopped' | 'failed') {
           jsonb_set(entry, '{status}', to_jsonb(${value}::text)),
           '{activity,data,status}', to_jsonb(${value}::text), false
         )
-      WHEN entry->>'type' = 'reasoning' AND entry #>> '{activity,data,status}' IN ('running','pending')
+      WHEN entry->>'type' IN ('reasoning','todo-list') AND entry #>> '{activity,data,status}' IN ('running','pending')
         THEN jsonb_set(entry, '{activity,data,status}', to_jsonb(${value}::text), false)
         ELSE entry END ORDER BY ordinal
     ), '[]'::jsonb) FROM jsonb_array_elements(parts) WITH ORDINALITY AS body(entry, ordinal)

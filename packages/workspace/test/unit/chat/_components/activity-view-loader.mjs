@@ -6,6 +6,7 @@ const components = new Set(
   [
     "message-activity",
     "cloud-inspector",
+    "cloud-subagents",
     "context-usage",
     "file-library/summary-files",
     "file-library/index",
@@ -17,6 +18,7 @@ const styles = new Set(
   [
     "message-activity",
     "inspector",
+    "cloud-subagents",
     "context-usage",
     "file-library/summary-files",
     "file-library/file-library",

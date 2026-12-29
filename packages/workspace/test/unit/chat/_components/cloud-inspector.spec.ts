@@ -192,3 +192,39 @@ test("cloud inspector renders real file sections in info only and skips other vi
   assert.doesNotMatch(blocked, /测试会话|测试模型/);
   assert.match(blocked, /当前无法查看/);
 });
+
+test("cloud inspector summarizes subagent activities while keeping task text and results out of the DOM when collapsed", () => {
+  const subagents: ChatMessage = {
+    ...answer,
+    activities: [
+      { offset: 0, part: { type: "data-activity", id: id(), data: { kind: "subagent", name: "子智能体", agent: "analyst", status: "completed", task: "第一项任务", result: "第一项结果" } } },
+      { offset: 0, part: { type: "data-activity", id: id(), data: { kind: "subagent", name: "子智能体", agent: "reviewer", status: "running", task: "第二项任务" } } },
+    ],
+  };
+  const info = render("info", { messages: [subagents] });
+  assert.match(info, /子智能体/);
+  assert.match(info, /aria-expanded="false"/);
+  assert.match(info, /1 进行中 · 1 已完成/);
+  assert.doesNotMatch(info, /第一项任务|第一项结果|第二项任务/);
+});
+
+test("cloud inspector denies subagent access for revoked, revoked models, foreign conversations and redacted messages", () => {
+  const entry: ChatMessage = {
+    ...answer,
+    activities: [
+      { offset: 0, part: { type: "data-activity", id: id(), data: { kind: "subagent", name: "子智能体", agent: "analyst", status: "running", task: "第一项任务" } } },
+    ],
+  };
+  const scenarios: Partial<Props["chat"]>[] = [
+    { model: { kind: "select", options: [active], selected: active, revoked: true } },
+    { conversationId: id() },
+    { messages: [{ ...entry, redacted: true }] },
+    { inspectorUnavailable: true },
+  ];
+  for (const change of scenarios) {
+    const denied = { messages: [entry], ...change };
+    const result = render("info", denied) + render("progress", denied);
+    assert.doesNotMatch(result, /子智能体|第一项任务|1 进行中|1 已完成|aria-expanded/);
+    assert.match(result, /当前无法查看/);
+  }
+});

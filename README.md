@@ -8,6 +8,8 @@ Best 的 Web 和 Electron 桌面端共用 AI 工作台，NestJS 服务端负责�
 
 Web 和桌面端的主聊天、侧边聊天按消息片段展示正文、执行步骤和产物。用侧栏搜索会话、消息和文件名，点结果跳转。对话内点放大镜或使用 Cmd/Ctrl + F 查找已加载的内容，Enter 和 Shift + Enter 切换匹配片段。
 
+Best Cloud 的普通会话使用 Deep Agents 原生摘要和 LangChain 任务清单。可以在聊天里说「建一个发布清单，整理数据已完成、复核进行中、发布待处理」，也可继续说「复核已完成，开始发布」。点开「已更新任务清单」可查看当轮进度。压缩不会移除原聊天记录。
+
 云端升级需先部署 [消息存储](server/prisma/migrations/20261229010000_message_parts/migration.sql) 与 [增量摘要](server/prisma/migrations/20261229011000_conversation_summaries/migration.sql) 两项迁移，再更新服务端和客户端。旧会话按需兼容。详见[消息协议](docs/design/10-message.md)和[压缩与恢复](docs/design/05-context.md)。
 
 ## 使用桌面 Agent

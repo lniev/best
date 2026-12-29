@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   AIMessage,
   type BaseMessage,
@@ -21,6 +22,7 @@ import {
 } from './tool-policy.js';
 import { waitForOperation } from './wait-for-operation.js';
 import type { TurnFiles } from '../files/turn-files.js';
+import { WRITE_TODOS } from './framework-todos.js';
 
 // The read gateway's page tool is scoped to its own turn and never replayed.
 const READ_TOOL_PAGE = 'read_tool_page';
@@ -105,7 +107,14 @@ export async function recoverTurn(
     if (resume.calls || resume.content || resume.skillActivated) deny();
     await resume.verifyResumeCalls([], signal);
     policy.budget.restore(0, resume.budget ?? { bytes: 0, tokens: 0 });
-    return { messages: [], text: '', complete: false, steps: 0, paths: [] };
+    return {
+      messages: [],
+      text: '',
+      complete: false,
+      steps: 0,
+      paths: [],
+      todos: undefined,
+    };
   }
   if (metadata?.source !== 'loop') deny();
   signal.throwIfAborted();
@@ -186,6 +195,12 @@ export async function recoverTurn(
           if (typeof args.path !== 'string') deny();
           paths.push(args.path);
         }
+      } else if (name === WRITE_TODOS) {
+        if (
+          !policy.validTodoCall(call, result) ||
+          calls.slice(batchStart).some((prior) => prior.name === WRITE_TODOS)
+        )
+          deny();
       } else if (isFileTool(name)) {
         if (
           !files ||
@@ -249,8 +264,13 @@ export async function recoverTurn(
     await waitForOperation(signal, () => files.restore(fileCalls, signal));
     signal.throwIfAborted();
   }
+  const latest = calls.findLast((call) => call.name === WRITE_TODOS);
+  const todos = latest ? policy.validatedTodos(values.todos) : undefined;
+  if (latest && (!todos || !isDeepStrictEqual(todos, latest.args.todos)))
+    deny();
   return {
     messages,
+    todos,
     text: turn.text,
     complete,
     steps: turn.batches.length,

@@ -120,6 +120,7 @@ function excerpt(text: string): string {
 export function sensitiveSummaryText(text: string): boolean {
   return (
     looksSensitive(text) ||
+    looksSensitive(text.replace(/[。，；！？]/g, ' ')) ||
     /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,}|<\/?(?:think|thinking|reasoning)\b|(?:密码|密钥|令牌|验证码)\s*[:=：是]\s*\S/i.test(
       text,
     )
@@ -315,6 +316,34 @@ function summarize(
   return { role: 'user', content: render() };
 }
 
+// Project current authorization and file metadata only at the provider boundary.
+// The framework must not carry revoked artifact references into its summary.
+export function withAuthorizedFacts(
+  messages: SdkMessage[],
+  currentIndex: number,
+  turns: ReadonlyMap<number, RestoredTurn>,
+  records?: Map<number, string[]>,
+) {
+  const original = messages;
+  for (const [start, turn] of turns) {
+    if (!turn.parts?.length || messages[start]?.content !== turn.question)
+      continue;
+    let end = start + 1;
+    while (end < currentIndex && messages[end].role !== 'user') end++;
+    const last = messages[end - 1];
+    if (last?.role !== 'assistant' || last.content !== turn.answer) continue;
+    const facts = partFacts(turn);
+    if (!facts.length) continue;
+    records?.set(start, facts);
+    if (messages === original) messages = messages.slice();
+    messages[end - 1] = {
+      role: 'assistant',
+      content: withFacts(turn.answer, facts, textTokens(turn.answer) + 384),
+    };
+  }
+  return messages;
+}
+
 export function fitModelContext(
   messages: SdkMessage[],
   currentIndex: number,
@@ -336,22 +365,7 @@ export function planModelContext(
   const budget = Math.floor(window * 0.85) - reserve - 16 - toolTokens(tools);
   const original = messages;
   const records = new Map<number, string[]>();
-  for (const [start, turn] of turns) {
-    if (!turn.parts?.length || messages[start]?.content !== turn.question)
-      continue;
-    let end = start + 1;
-    while (end < currentIndex && messages[end].role !== 'user') end++;
-    const last = messages[end - 1];
-    if (last?.role !== 'assistant' || last.content !== turn.answer) continue;
-    const facts = partFacts(turn);
-    if (!facts.length) continue;
-    records.set(start, facts);
-    if (messages === original) messages = messages.slice();
-    messages[end - 1] = {
-      role: 'assistant',
-      content: withFacts(turn.answer, facts, textTokens(turn.answer) + 384),
-    };
-  }
+  messages = withAuthorizedFacts(messages, currentIndex, turns, records);
   const costs = messages.map(messageTokens);
   const total = costs.reduce((sum, n) => sum + n, 0);
   const historyCost = costs

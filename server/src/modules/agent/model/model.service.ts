@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { ContextOverflowError } from '@langchain/core/errors';
 import {
   aiModelSchema,
   cloudReasoningEffortSchema,
@@ -18,7 +19,7 @@ import { z } from 'zod';
 import { loadProviders } from './provider-registry.js';
 import { supportedEfforts, type TurnReasoning } from './reasoning.js';
 import { ToolCallStream } from './tool-call-stream.js';
-import { sendModelRequest } from './send-model-request.js';
+import { rejectedForContext, sendModelRequest } from './send-model-request.js';
 
 const CONNECT_TIMEOUT_MS = 10_000;
 export const TOTAL_TIMEOUT_MS = 120_000;
@@ -279,6 +280,7 @@ export class ModelService {
     const timeout = () => controller.abort(new ModelError('timeout'));
     signal.addEventListener('abort', cancel, { once: true });
     let rateLimited = false;
+    let overflow = false;
     const connectTimer = setTimeout(timeout, CONNECT_TIMEOUT_MS);
     const totalTimer = setTimeout(
       timeout,
@@ -357,6 +359,17 @@ export class ModelService {
             request,
             mode === 'chat' && !beforeSend,
           );
+          // The SDK may wrap fetch exceptions. Keep only the classification
+          // of a pre-stream refusal; private, single-use sends stay opaque.
+          if (
+            mode === 'chat' &&
+            !beforeSend &&
+            !response.ok &&
+            (await rejectedForContext(response, controller.signal))
+          ) {
+            overflow = true;
+            throw new ModelError('upstream');
+          }
           clearTimeout(connectTimer);
           rateLimited = response.status === 429;
           if (hasImages && [400, 415, 422].includes(response.status))
@@ -466,6 +479,7 @@ export class ModelService {
     } catch {
       // Only our own abort reasons are safe to expose to the caller.
       controller.signal.throwIfAborted();
+      if (overflow) throw new ContextOverflowError();
       throw new ModelError('upstream', rateLimited);
     } finally {
       signal.removeEventListener('abort', cancel);

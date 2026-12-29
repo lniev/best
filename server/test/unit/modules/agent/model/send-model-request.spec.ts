@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { sendModelRequest } from '../../../../../src/modules/agent/model/send-model-request.js';
+import { rejectedForContext, sendModelRequest } from '../../../../../src/modules/agent/model/send-model-request.js';
 
 const target = 'https://model.example.test/chat';
 const request: RequestInit = { method: 'POST', body: '{"ok":true}' };
@@ -10,6 +10,30 @@ function systemFailure(code: string): TypeError {
 }
 
 describe('sendModelRequest', () => {
+  it('does not infer overflow from prose, an oversized rejection or unrelated status', async () => {
+    const code = 'context_length_exceeded';
+    const signal = new AbortController().signal;
+    for (const response of [
+      Response.json({ error: { message: code } }, { status: 400 }),
+      Response.json({ error: { code } }, { status: 413 }),
+      Response.json({ error: { code }, echo: 'x'.repeat(16384) }, { status: 422 }),
+      new Response(JSON.stringify({ error: { code } }), { status: 400 }),
+    ])
+      await expect(rejectedForContext(response, signal)).resolves.toBe(false);
+  });
+
+  it('releases an unterminated rejection when the turn is cancelled', async () => {
+    const abort = new AbortController();
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream({ cancel }), {
+      status: 400, headers: { 'content-type': 'application/json' },
+    });
+    const pending = rejectedForContext(response, abort.signal);
+    abort.abort();
+    await expect(pending).resolves.toBe(false);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the original fetch call without awaiting when retry is not allowed', async () => {
     const response = new Response('ok', { status: 500 });
     const send = vi.fn(async () => response);

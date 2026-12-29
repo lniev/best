@@ -1,3 +1,4 @@
+import { ContextOverflowError } from '@langchain/core/errors';
 import { MemorySaver } from '@langchain/langgraph-checkpoint';
 import { Logger } from '@nestjs/common';
 import type { CloudComputerAction, CloudComputerResult } from '@best/contracts';
@@ -121,6 +122,180 @@ describe('DeepAgentService', () => {
     expect(vi.getTimerCount()).toBe(0);
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('uses the Deep Agents summary on a long authorized branch without exposing the helper stream', async () => {
+    vi.stubEnv(
+      'BEST_MODEL_CONTEXT_WINDOWS_JSON',
+      JSON.stringify({ 'provider/private model': 8192 }),
+    );
+    const { input, run, model } = setup(
+      [{ type: 'text-delta', delta: '早期承诺：保留标识' }, stop],
+      [text, stop],
+      [text, stop],
+      [text, stop],
+    );
+    input.persistSummary = true;
+    input.loadHistory = async () =>
+      Array.from({ length: 10 }, (_, index) => [
+        {
+          role: 'user' as const,
+          content: index === 0 ? '必须保留标识' : '问题' + index,
+        },
+        {
+          role: 'assistant' as const,
+          content: index < 5 ? 'a'.repeat(5900) : '历史回答' + index,
+        },
+      ]).flat();
+    try {
+      const first = await run();
+      expect(first.at(-1)).toEqual(stop);
+      expect(first.filter((e) => e.type === 'text-delta')).toEqual([text]);
+      expect(model.streamStep).toHaveBeenCalledTimes(2);
+      const [helper, answer] = model.streamStep.mock.calls.map(
+        ([request]) => request,
+      );
+      expect(helper.tools).toEqual([]);
+      expect(JSON.stringify(helper.messages)).toContain('必须保留标识');
+      expect(JSON.stringify(helper.messages)).not.toContain('private question');
+      expect(JSON.stringify(answer.messages)).toContain('早期承诺');
+      expect(JSON.stringify(answer.messages)).not.toContain('a'.repeat(250));
+      input.previousAssistantId = input.assistantId;
+      input.assistantId = 'second';
+      input.question = '继续';
+      expect((await run()).at(-1)).toEqual(stop);
+      expect(model.streamStep).toHaveBeenCalledTimes(3);
+      expect(
+        JSON.stringify(model.streamStep.mock.calls[2][0].messages),
+      ).toContain('早期承诺');
+      // Revocation changes the active prefix. A stale numeric cutoff must
+      // never reintroduce the summary of the first turn.
+      const restore = input.history.restore.bind(input.history);
+      input.history.restore = async (turns, signal) =>
+        (await restore(turns, signal)).slice(-2);
+      input.previousAssistantId = input.assistantId;
+      input.assistantId = 'third';
+      input.question = '只允许使用最近两轮';
+      expect((await run()).at(-1)).toEqual(stop);
+      expect(model.streamStep).toHaveBeenCalledTimes(4);
+      expect(
+        JSON.stringify(model.streamStep.mock.calls[3][0].messages),
+      ).not.toMatch(/早期承诺|必须保留标识/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('uses the native overflow handler once before publication and keeps the current question', async () => {
+    const { input, model, run } = setup(
+      [{ type: 'text-delta', delta: 'early constraints' }, stop],
+      [text, stop],
+    );
+    input.persistSummary = true;
+    input.loadHistory = async () =>
+      Array.from({ length: 6 }, (_, i) => [
+        { role: 'user' as const, content: 'old instruction ' + i },
+        { role: 'assistant' as const, content: 'detail '.repeat(80) },
+      ]).flat();
+    model.streamStep.mockImplementationOnce(() => {
+      throw new ContextOverflowError();
+    });
+    const result = await run();
+    expect(result.at(-1)).toEqual(stop);
+    expect(result.filter((e) => e.type === 'text-delta')).toEqual([text]);
+    expect(model.streamStep).toHaveBeenCalledTimes(3);
+    const [, helper, final] = model.streamStep.mock.calls.map(
+      ([s]) => s.messages,
+    );
+    expect(JSON.stringify(helper)).toContain('old instruction 0');
+    expect(JSON.stringify(final)).toContain('early constraints');
+    expect(final.at(-1)).toEqual({ role: 'user', content: input.question });
+  });
+
+  it('never retries identical requests when the live question cannot be compacted', async () => {
+    const { input, model, run } = setup();
+    input.persistSummary = true;
+    input.previousAssistantId = null;
+    model.streamStep.mockImplementationOnce(() => {
+      throw new ContextOverflowError();
+    });
+    expect((await run()).at(-1)).toMatchObject({
+      type: 'error',
+      reason: 'context-limit',
+    });
+    expect(model.streamStep).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears stale tool output in model input while keeping original calls and the newest results', async () => {
+    vi.stubEnv(
+      'BEST_MODEL_CONTEXT_WINDOWS_JSON',
+      JSON.stringify({ 'provider/private model': 8192 }),
+    );
+    const { input, model, run, tool, execute } = setup(
+      [call('a'), tools],
+      [call('b'), tools],
+      [call('c'), tools],
+      [call('d'), tools],
+      [text, stop],
+    );
+    input.persistSummary = true;
+    execute.mockImplementation(async ({ key }) => ({
+      result: String(key).repeat(6800),
+    }));
+    try {
+      const result = await run(tool);
+      expect(result.at(-1)).toEqual(stop);
+      expect(execute).toHaveBeenCalledTimes(4);
+      const requests = model.streamStep.mock.calls.map(([step]) =>
+        JSON.stringify(step.messages),
+      );
+      expect(requests).toHaveLength(5);
+      expect(requests[1]).toContain('a'.repeat(6400));
+      expect(requests[4]).not.toContain('a'.repeat(6400));
+      expect(requests[4]).toContain('cleared');
+      expect(requests[4]).toContain('d'.repeat(6400));
+      expect(requests[4]).toContain('"toolCallId":"a"');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('restores native todos on the confirmed branch without running the tool a second time', async () => {
+    const todos = [
+      { content: '校验租约', status: 'in_progress' },
+      { content: '记录检查结果', status: 'pending' },
+    ];
+    const { input, run, model } = setup(
+      [call('todo-one', { todos }, 'write_todos'), tools],
+      [text, stop],
+      [text, stop],
+    );
+    input.persistSummary = true;
+    input.activities = true;
+    const first = await run();
+    expect(first.at(-1)).toEqual(stop);
+    for (const event of first)
+      if (event.type === 'activity')
+        await expect(
+          event.refresh(new AbortController().signal),
+        ).resolves.toBeUndefined();
+    expect(
+      first.some(
+        (e) =>
+          e.type === 'activity' &&
+          e.part.data.kind === 'todo-list' &&
+          e.part.data.status === 'completed',
+      ),
+    ).toBe(true);
+    input.previousAssistantId = input.assistantId;
+    input.assistantId = 'next';
+    input.question = '进度如何';
+    const second = await run();
+    expect(second.at(-1)).toEqual(stop);
+    expect(second.filter((e) => e.type === 'tool-result')).toEqual([]);
+    expect(
+      JSON.stringify(model.streamStep.mock.calls[2][0].messages),
+    ).toContain('校验租约');
   });
 
   it('bootstraps once, then restores a new graph from the committed branch with paired corrections', async () => {
@@ -1551,6 +1726,85 @@ describe('DeepAgentService', () => {
         { kind: 'text', name: 'draft.txt', text: 'PRIVATE-CONTENT' },
       ]);
     });
+  });
+
+  it('runs two native subagents concurrently on the parent graph and publishes only the parent summary', async () => {
+    const { input, run, model } = setup();
+    Object.assign(input, { persistSummary: true, activities: true, subagents: true });
+    vi.useRealTimers();
+    const realSetTimeout = setTimeout;
+    const children: unknown[] = [];
+    let active = 0;
+    let maxActive = 0;
+    let phase = 0;
+    let parent = '';
+    try {
+      model.streamStep.mockImplementation(async function* ({ tools: decl, messages }) {
+        if (decl.length === 0) {
+          children.push(messages);
+          active++;
+          maxActive = Math.max(maxActive, active);
+          await new Promise((resolve) => realSetTimeout(resolve, 25));
+          active--;
+          const last = (messages.at(-1) as { content?: unknown } | undefined)?.content;
+          yield {
+            type: 'text-delta' as const,
+            delta: last === '检查数量' ? 'BLUE-7' : 'GREEN-8',
+          };
+          yield stop;
+          return;
+        }
+        if (phase++ === 0) {
+          yield call(
+            'childA',
+            { description: '检查数量', subagent_type: 'analyst' },
+            'task',
+          );
+          yield call(
+            'childB',
+            { description: '复核结果', subagent_type: 'reviewer' },
+            'task',
+          );
+          yield tools;
+          return;
+        }
+        parent = JSON.stringify(messages);
+        yield { type: 'text-delta', delta: '已汇总' };
+        yield stop;
+      });
+      const events = await run();
+      expect(events.at(-1)).toEqual(stop);
+      expect(events.filter((e) => e.type === 'text-delta')).toEqual([
+        { type: 'text-delta', delta: '已汇总' },
+      ]);
+      expect(children).toHaveLength(2);
+      for (const child of children) {
+        const childText = JSON.stringify(child);
+        expect(childText).not.toMatch(/private question|previous|answer/);
+      }
+      expect(maxActive).toBe(2);
+      expect(parent).toContain('BLUE-7');
+      expect(parent).toContain('GREEN-8');
+      const activities = events.filter(
+        (e): e is Extract<AgentEvent, { type: 'activity' }> =>
+          e.type === 'activity' && e.part.data.kind === 'subagent',
+      );
+      const ids = new Set(activities.map((e) => e.part.id));
+      expect(ids.size).toBe(2);
+      for (const id of ids) {
+        const mine = activities
+          .filter((e) => e.part.id === id)
+          .map((e) => e.part.data);
+        expect(mine.map((d) => d.status)).toEqual(['running', 'completed']);
+        const done = mine[1];
+        if (done?.kind !== 'subagent') throw new Error('unexpected activity');
+        expect({ [done.agent]: done.result }).toEqual(
+          done.agent === 'analyst' ? { analyst: 'BLUE-7' } : { reviewer: 'GREEN-8' },
+        );
+      }
+    } finally {
+      vi.useFakeTimers();
+    }
   });
 
   describe('computer use', () => {

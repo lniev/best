@@ -2,6 +2,51 @@ const MAX_RETRY_AFTER_MS = 3_000;
 const RETRYABLE_STATUS = new Set([429, 503]);
 const RETRYABLE_CAUSES = new Set(['EAI_AGAIN', 'ECONNREFUSED']);
 
+// A rejected request may echo its inputs. Only inspect a bounded JSON
+// envelope for the exact provider code, never match text or expose details.
+const MAX_REJECTION_BYTES = 16 * 1024;
+
+export async function rejectedForContext(
+  response: Response,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (
+    (response.status !== 400 && response.status !== 422) ||
+    !response.body ||
+    !/^application\/(?:problem\+)?json(?:;|$)/i.test(
+      response.headers.get('content-type') ?? '',
+    ) ||
+    Number(response.headers.get('content-length')) > MAX_REJECTION_BYTES
+  )
+    return false;
+
+  signal.throwIfAborted();
+  const reader = response.body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const body = new Uint8Array(MAX_REJECTION_BYTES);
+    let size = 0;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (size + chunk.value.byteLength > body.length) return false;
+      body.set(chunk.value, size);
+      size += chunk.value.byteLength;
+    }
+    const data = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(body.subarray(0, size)),
+    ) as { error?: { code?: unknown } } | null;
+    return !signal.aborted && data?.error?.code === 'context_length_exceeded';
+  } catch {
+    return false;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}
+
 // Retry-After: integer seconds or http-date, never more than 3 seconds.
 function retryAfterMs(header: string | null): number | undefined {
   if (header === null) return undefined;

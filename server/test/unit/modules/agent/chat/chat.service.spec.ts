@@ -572,7 +572,7 @@ describe('ChatService', () => {
       model.streamStep.mock.calls.map(([request]) =>
         request.tools.map(({ name }) => name),
       ),
-    ).toEqual([['lookup'], ['lookup']]);
+    ).toEqual([['lookup', 'task'], ['lookup', 'task']]);
     expect(output).not.toMatch(/private|lookup|tool-|step-/);
     expect(output.match(/"type":"start"/g)).toHaveLength(1);
     expect(output).toContain('"delta":"answer"');

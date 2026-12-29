@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   AIMessage,
   type BaseMessage,
@@ -25,6 +26,7 @@ import {
   ToolError,
 } from './tool-policy.js';
 import { waitForOperation } from './wait-for-operation.js';
+import { WRITE_TODOS } from './framework-todos.js';
 
 // The read gateway's page tool is scoped to its own turn and never replayed.
 const READ_TOOL_PAGE = 'read_tool_page';
@@ -149,7 +151,7 @@ export type Graph = {
   }): Promise<{
     next: readonly string[];
     tasks: readonly unknown[];
-    values: { messages?: BaseMessage[] };
+    values: { messages?: BaseMessage[]; todos?: unknown };
   }>;
 };
 
@@ -194,7 +196,7 @@ export async function readAttempt(
     last.answer.response_metadata.finish_reason !== 'stop'
   )
     return;
-  return { configurable, turns, last };
+  return { configurable, turns, last, todos: values.todos };
 }
 
 function assistantOf(turn: Turn) {
@@ -223,6 +225,28 @@ function toHistoryTurn(turn: Turn): HistoryTurn {
   };
 }
 
+// A user-visible list may outlive a temporary file/skill result. Restore it
+// separately from the positional summary, but only if ALL source turns were
+// authorized and every native write and its final graph value agree.
+function previousTodos(turns: Turn[], value: unknown, policy: ToolPolicy) {
+  const todos = policy.validatedTodos(value);
+  if (!todos) return;
+  let latest: unknown;
+  for (const turn of turns) {
+    for (const { request, results } of turn.batches) {
+      let written = false;
+      for (const [index, call] of request.tool_calls!.entries()) {
+        if (call.name !== WRITE_TODOS) continue;
+        if (written || !policy.validTodoCall(call, results[index].content))
+          return;
+        written = true;
+        latest = call.args.todos;
+      }
+    }
+  }
+  return isDeepStrictEqual(latest, todos) ? todos : undefined;
+}
+
 // The history service has checked the SQL branch, budgets and authorization
 // and durably inherited all selected sources. Only its exact pairs can stay.
 function prune(
@@ -230,11 +254,15 @@ function prune(
   restored: RestoredTurn[],
   remaining: number,
   policy: ToolPolicy,
+  todosApproved: boolean,
 ) {
   const allowed = new Map(restored.map((turn) => [turn.assistantId, turn]));
   const changes: BaseMessage[] = [];
-  const remove = (message: BaseMessage) =>
+  let safe = true;
+  const remove = (message: BaseMessage) => {
+    safe = false;
     changes.push(new RemoveMessage({ id: message.id! }));
+  };
   for (const turn of turns.toReversed()) {
     const selected = allowed.get(assistantOf(turn));
     if (!selected) {
@@ -246,8 +274,10 @@ function prune(
         selected.answer !== turn.text
       )
         throw new ToolError('tool-denied');
-      if (turn.text !== turn.answer.text)
+      if (turn.text !== turn.answer.text) {
+        safe = false;
         changes.push(new AIMessage({ id: turn.answer.id, content: turn.text }));
+      }
     }
     for (const { request, results } of turn.batches.toReversed()) {
       const calls = request.tool_calls!.flatMap((call, index) => {
@@ -257,9 +287,11 @@ function prune(
           call.name !== READ_SKILL &&
           call.name !== READ_RESOURCE &&
           call.name !== READ_TOOL_PAGE &&
-          (isReadAlias(call.name)
-            ? selected.callIds.includes(call.id!)
-            : policy.canReuse(call));
+          (call.name === WRITE_TODOS
+            ? todosApproved
+            : isReadAlias(call.name)
+              ? selected.callIds.includes(call.id!)
+              : policy.canReuse(call));
         const clean = {
           name: call.name,
           id: call.id!,
@@ -282,7 +314,7 @@ function prune(
         );
     }
   }
-  return changes;
+  return { changes, safe };
 }
 
 export async function prepareInput(
@@ -308,6 +340,8 @@ export async function prepareInput(
     ? saved
     : undefined;
   let messages: BaseMessage[] = [];
+  let frameworkHistorySafe = false;
+  let todos;
   if (previousAssistantId) {
     const candidates = parent?.turns.map(toHistoryTurn);
     let restored: RestoredTurn[];
@@ -343,26 +377,45 @@ export async function prepareInput(
       if (remaining < 0) throw new ToolError('tool-denied');
       authorized?.set(questionId(turn.assistantId), turn);
     }
-    messages = parent
-      ? prune(parent.turns, restored, remaining, policy)
-      : restored.flatMap((turn) => [
-          new HumanMessage({
-            id: questionId(turn.assistantId),
-            content: turn.question,
+    if (parent) {
+      const complete =
+        parent.turns.length === restored.length &&
+        parent.turns.every(
+          (turn, index) => assistantOf(turn) === restored[index].assistantId,
+        );
+      if (complete && parent.todos !== undefined)
+        todos = previousTodos(parent.turns, parent.todos, policy);
+      const pruned = prune(
+        parent.turns,
+        restored,
+        remaining,
+        policy,
+        todos !== undefined,
+      );
+      messages = pruned.changes;
+      frameworkHistorySafe = complete && pruned.safe;
+    } else {
+      messages = restored.flatMap((turn) => [
+        new HumanMessage({
+          id: questionId(turn.assistantId),
+          content: turn.question,
+        }),
+        new AIMessage({
+          content: turn.answer,
+          ...(!turn.answer.trim() && {
+            response_metadata: { artifactOnly: true },
           }),
-          new AIMessage({
-            content: turn.answer,
-            ...(!turn.answer.trim() && {
-              response_metadata: { artifactOnly: true },
-            }),
-          }),
-        ]);
+        }),
+      ]);
+    }
   }
   messages.push(
     new HumanMessage({ id: questionId(assistantId), content: question }),
   );
   return {
     messages,
+    todos,
+    frameworkHistorySafe,
     configurable: parent?.configurable ?? { thread_id: saver.threadId },
   };
 }

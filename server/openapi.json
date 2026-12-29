@@ -5801,6 +5801,81 @@
                                                         "execution"
                                                       ]
                                                     },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "todo-list"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "更新任务清单"
+                                                      ]
+                                                    },
+                                                    "todos": {
+                                                      "maxItems": 24,
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "content": {
+                                                            "type": "string",
+                                                            "minLength": 1,
+                                                            "maxLength": 200
+                                                          },
+                                                          "status": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                              "pending",
+                                                              "in_progress",
+                                                              "completed"
+                                                            ]
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "content",
+                                                          "status"
+                                                        ],
+                                                        "additionalProperties": false
+                                                      }
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "name"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
                                                     "name": {
                                                       "type": "string",
                                                       "minLength": 1,
@@ -5906,6 +5981,77 @@
                                                     "operation"
                                                   ],
                                                   "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "subagent"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "子智能体"
+                                                      ]
+                                                    },
+                                                    "agent": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "analyst",
+                                                        "reviewer"
+                                                      ]
+                                                    },
+                                                    "task": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 500
+                                                    },
+                                                    "result": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 4000
+                                                    },
+                                                    "resultBytes": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 16777216
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "name",
+                                                    "agent"
+                                                  ],
+                                                  "additionalProperties": false
                                                 }
                                               ]
                                             }
@@ -5922,6 +6068,462 @@
                                         "id",
                                         "type",
                                         "text"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 256
+                                        },
+                                        "sourceSeq": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "exclusiveMinimum": true,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "type": {
+                                          "type": "string",
+                                          "enum": [
+                                            "todo-list"
+                                          ]
+                                        },
+                                        "activity": {
+                                          "type": "object",
+                                          "properties": {
+                                            "type": {
+                                              "type": "string",
+                                              "enum": [
+                                                "data-activity"
+                                              ]
+                                            },
+                                            "id": {
+                                              "type": "string",
+                                              "format": "uuid",
+                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                                            },
+                                            "data": {
+                                              "oneOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "reasoning-summary"
+                                                      ]
+                                                    },
+                                                    "summary": {
+                                                      "type": "string",
+                                                      "maxLength": 2048
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "summary"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 64
+                                                    },
+                                                    "inputCount": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 4096
+                                                    },
+                                                    "resultBytes": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 16777216
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "tool"
+                                                      ]
+                                                    },
+                                                    "executionImageIds": {
+                                                      "minItems": 1,
+                                                      "maxItems": 24,
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "string",
+                                                        "format": "lowercase",
+                                                        "allOf": [
+                                                          {
+                                                            "type": "string",
+                                                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                                                          },
+                                                          {
+                                                            "type": "string",
+                                                            "pattern": "^[^A-Z]*$"
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "name",
+                                                    "kind"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "todo-list"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "更新任务清单"
+                                                      ]
+                                                    },
+                                                    "todos": {
+                                                      "maxItems": 24,
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "content": {
+                                                            "type": "string",
+                                                            "minLength": 1,
+                                                            "maxLength": 200
+                                                          },
+                                                          "status": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                              "pending",
+                                                              "in_progress",
+                                                              "completed"
+                                                            ]
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "content",
+                                                          "status"
+                                                        ],
+                                                        "additionalProperties": false
+                                                      }
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "name"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 64
+                                                    },
+                                                    "inputCount": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 4096
+                                                    },
+                                                    "resultBytes": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 16777216
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "mcp"
+                                                      ]
+                                                    },
+                                                    "service": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 64
+                                                    },
+                                                    "connection": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "remote",
+                                                        "local"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "name",
+                                                    "kind",
+                                                    "service",
+                                                    "connection"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "terminal"
+                                                      ]
+                                                    },
+                                                    "operation": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "check",
+                                                        "build",
+                                                        "test"
+                                                      ]
+                                                    },
+                                                    "output": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 4096
+                                                    },
+                                                    "truncated": {
+                                                      "type": "boolean"
+                                                    },
+                                                    "exitCode": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 255
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "operation"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "subagent"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "子智能体"
+                                                      ]
+                                                    },
+                                                    "agent": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "analyst",
+                                                        "reviewer"
+                                                      ]
+                                                    },
+                                                    "task": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 500
+                                                    },
+                                                    "result": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 4000
+                                                    },
+                                                    "resultBytes": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 16777216
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "name",
+                                                    "agent"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "type",
+                                            "id",
+                                            "data"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "type",
+                                        "activity"
                                       ],
                                       "additionalProperties": false
                                     },
@@ -6127,6 +6729,81 @@
                                                         "execution"
                                                       ]
                                                     },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "todo-list"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "更新任务清单"
+                                                      ]
+                                                    },
+                                                    "todos": {
+                                                      "maxItems": 24,
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "content": {
+                                                            "type": "string",
+                                                            "minLength": 1,
+                                                            "maxLength": 200
+                                                          },
+                                                          "status": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                              "pending",
+                                                              "in_progress",
+                                                              "completed"
+                                                            ]
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "content",
+                                                          "status"
+                                                        ],
+                                                        "additionalProperties": false
+                                                      }
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "name"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
                                                     "name": {
                                                       "type": "string",
                                                       "minLength": 1,
@@ -6230,6 +6907,77 @@
                                                     "status",
                                                     "kind",
                                                     "operation"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "running",
+                                                        "completed",
+                                                        "failed",
+                                                        "denied",
+                                                        "cancelled"
+                                                      ]
+                                                    },
+                                                    "durationMs": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 86400000
+                                                    },
+                                                    "error": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "invalid",
+                                                        "unavailable",
+                                                        "timeout",
+                                                        "execution"
+                                                      ]
+                                                    },
+                                                    "kind": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "subagent"
+                                                      ]
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "子智能体"
+                                                      ]
+                                                    },
+                                                    "agent": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "analyst",
+                                                        "reviewer"
+                                                      ]
+                                                    },
+                                                    "task": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 500
+                                                    },
+                                                    "result": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 4000
+                                                    },
+                                                    "resultBytes": {
+                                                      "type": "integer",
+                                                      "minimum": 0,
+                                                      "maximum": 16777216
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "status",
+                                                    "kind",
+                                                    "name",
+                                                    "agent"
                                                   ],
                                                   "additionalProperties": false
                                                 }
@@ -6731,6 +7479,81 @@
                                                     "execution"
                                                   ]
                                                 },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "todo-list"
+                                                  ]
+                                                },
+                                                "name": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "更新任务清单"
+                                                  ]
+                                                },
+                                                "todos": {
+                                                  "maxItems": 24,
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "content": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 200
+                                                      },
+                                                      "status": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                          "pending",
+                                                          "in_progress",
+                                                          "completed"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "content",
+                                                      "status"
+                                                    ],
+                                                    "additionalProperties": false
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "status",
+                                                "kind",
+                                                "name"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "status": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "pending",
+                                                    "running",
+                                                    "completed",
+                                                    "failed",
+                                                    "denied",
+                                                    "cancelled"
+                                                  ]
+                                                },
+                                                "durationMs": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 86400000
+                                                },
+                                                "error": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "invalid",
+                                                    "unavailable",
+                                                    "timeout",
+                                                    "execution"
+                                                  ]
+                                                },
                                                 "name": {
                                                   "type": "string",
                                                   "minLength": 1,
@@ -6834,6 +7657,77 @@
                                                 "status",
                                                 "kind",
                                                 "operation"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "status": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "pending",
+                                                    "running",
+                                                    "completed",
+                                                    "failed",
+                                                    "denied",
+                                                    "cancelled"
+                                                  ]
+                                                },
+                                                "durationMs": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 86400000
+                                                },
+                                                "error": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "invalid",
+                                                    "unavailable",
+                                                    "timeout",
+                                                    "execution"
+                                                  ]
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "subagent"
+                                                  ]
+                                                },
+                                                "name": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "子智能体"
+                                                  ]
+                                                },
+                                                "agent": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "analyst",
+                                                    "reviewer"
+                                                  ]
+                                                },
+                                                "task": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 500
+                                                },
+                                                "result": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 4000
+                                                },
+                                                "resultBytes": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 16777216
+                                                }
+                                              },
+                                              "required": [
+                                                "status",
+                                                "kind",
+                                                "name",
+                                                "agent"
                                               ],
                                               "additionalProperties": false
                                             }
@@ -7881,6 +8775,81 @@
                                                   "execution"
                                                 ]
                                               },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "todo-list"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "更新任务清单"
+                                                ]
+                                              },
+                                              "todos": {
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "content": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 200
+                                                    },
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "in_progress",
+                                                        "completed"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "content",
+                                                    "status"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
                                               "name": {
                                                 "type": "string",
                                                 "minLength": 1,
@@ -7986,6 +8955,77 @@
                                               "operation"
                                             ],
                                             "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "subagent"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "子智能体"
+                                                ]
+                                              },
+                                              "agent": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "analyst",
+                                                  "reviewer"
+                                                ]
+                                              },
+                                              "task": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              },
+                                              "result": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4000
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name",
+                                              "agent"
+                                            ],
+                                            "additionalProperties": false
                                           }
                                         ]
                                       }
@@ -8002,6 +9042,462 @@
                                   "id",
                                   "type",
                                   "text"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "sourceSeq": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "todo-list"
+                                    ]
+                                  },
+                                  "activity": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "data-activity"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                                      },
+                                      "data": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "reasoning-summary"
+                                                ]
+                                              },
+                                              "summary": {
+                                                "type": "string",
+                                                "maxLength": 2048
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "summary"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "inputCount": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 4096
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "tool"
+                                                ]
+                                              },
+                                              "executionImageIds": {
+                                                "minItems": 1,
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "format": "lowercase",
+                                                  "allOf": [
+                                                    {
+                                                      "type": "string",
+                                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                                                    },
+                                                    {
+                                                      "type": "string",
+                                                      "pattern": "^[^A-Z]*$"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "name",
+                                              "kind"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "todo-list"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "更新任务清单"
+                                                ]
+                                              },
+                                              "todos": {
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "content": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 200
+                                                    },
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "in_progress",
+                                                        "completed"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "content",
+                                                    "status"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "inputCount": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 4096
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "mcp"
+                                                ]
+                                              },
+                                              "service": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "connection": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "remote",
+                                                  "local"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "name",
+                                              "kind",
+                                              "service",
+                                              "connection"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "terminal"
+                                                ]
+                                              },
+                                              "operation": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "check",
+                                                  "build",
+                                                  "test"
+                                                ]
+                                              },
+                                              "output": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4096
+                                              },
+                                              "truncated": {
+                                                "type": "boolean"
+                                              },
+                                              "exitCode": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 255
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "operation"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "subagent"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "子智能体"
+                                                ]
+                                              },
+                                              "agent": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "analyst",
+                                                  "reviewer"
+                                                ]
+                                              },
+                                              "task": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              },
+                                              "result": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4000
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name",
+                                              "agent"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id",
+                                      "data"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "type",
+                                  "activity"
                                 ],
                                 "additionalProperties": false
                               },
@@ -8207,6 +9703,81 @@
                                                   "execution"
                                                 ]
                                               },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "todo-list"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "更新任务清单"
+                                                ]
+                                              },
+                                              "todos": {
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "content": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 200
+                                                    },
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "in_progress",
+                                                        "completed"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "content",
+                                                    "status"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
                                               "name": {
                                                 "type": "string",
                                                 "minLength": 1,
@@ -8310,6 +9881,77 @@
                                               "status",
                                               "kind",
                                               "operation"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "subagent"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "子智能体"
+                                                ]
+                                              },
+                                              "agent": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "analyst",
+                                                  "reviewer"
+                                                ]
+                                              },
+                                              "task": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              },
+                                              "result": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4000
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name",
+                                              "agent"
                                             ],
                                             "additionalProperties": false
                                           }
@@ -8811,6 +10453,81 @@
                                               "execution"
                                             ]
                                           },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "todo-list"
+                                            ]
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "enum": [
+                                              "更新任务清单"
+                                            ]
+                                          },
+                                          "todos": {
+                                            "maxItems": 24,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "content": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 200
+                                                },
+                                                "status": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "pending",
+                                                    "in_progress",
+                                                    "completed"
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "content",
+                                                "status"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "status",
+                                          "kind",
+                                          "name"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "status": {
+                                            "type": "string",
+                                            "enum": [
+                                              "pending",
+                                              "running",
+                                              "completed",
+                                              "failed",
+                                              "denied",
+                                              "cancelled"
+                                            ]
+                                          },
+                                          "durationMs": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 86400000
+                                          },
+                                          "error": {
+                                            "type": "string",
+                                            "enum": [
+                                              "invalid",
+                                              "unavailable",
+                                              "timeout",
+                                              "execution"
+                                            ]
+                                          },
                                           "name": {
                                             "type": "string",
                                             "minLength": 1,
@@ -8914,6 +10631,77 @@
                                           "status",
                                           "kind",
                                           "operation"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "status": {
+                                            "type": "string",
+                                            "enum": [
+                                              "pending",
+                                              "running",
+                                              "completed",
+                                              "failed",
+                                              "denied",
+                                              "cancelled"
+                                            ]
+                                          },
+                                          "durationMs": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 86400000
+                                          },
+                                          "error": {
+                                            "type": "string",
+                                            "enum": [
+                                              "invalid",
+                                              "unavailable",
+                                              "timeout",
+                                              "execution"
+                                            ]
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "subagent"
+                                            ]
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "enum": [
+                                              "子智能体"
+                                            ]
+                                          },
+                                          "agent": {
+                                            "type": "string",
+                                            "enum": [
+                                              "analyst",
+                                              "reviewer"
+                                            ]
+                                          },
+                                          "task": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "result": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 4000
+                                          },
+                                          "resultBytes": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 16777216
+                                          }
+                                        },
+                                        "required": [
+                                          "status",
+                                          "kind",
+                                          "name",
+                                          "agent"
                                         ],
                                         "additionalProperties": false
                                       }
@@ -10461,6 +12249,81 @@
                                                   "execution"
                                                 ]
                                               },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "todo-list"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "更新任务清单"
+                                                ]
+                                              },
+                                              "todos": {
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "content": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 200
+                                                    },
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "in_progress",
+                                                        "completed"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "content",
+                                                    "status"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
                                               "name": {
                                                 "type": "string",
                                                 "minLength": 1,
@@ -10566,6 +12429,77 @@
                                               "operation"
                                             ],
                                             "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "subagent"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "子智能体"
+                                                ]
+                                              },
+                                              "agent": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "analyst",
+                                                  "reviewer"
+                                                ]
+                                              },
+                                              "task": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              },
+                                              "result": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4000
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name",
+                                              "agent"
+                                            ],
+                                            "additionalProperties": false
                                           }
                                         ]
                                       }
@@ -10582,6 +12516,462 @@
                                   "id",
                                   "type",
                                   "text"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256
+                                  },
+                                  "sourceSeq": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "todo-list"
+                                    ]
+                                  },
+                                  "activity": {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "data-activity"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                                      },
+                                      "data": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "reasoning-summary"
+                                                ]
+                                              },
+                                              "summary": {
+                                                "type": "string",
+                                                "maxLength": 2048
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "summary"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "inputCount": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 4096
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "tool"
+                                                ]
+                                              },
+                                              "executionImageIds": {
+                                                "minItems": 1,
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string",
+                                                  "format": "lowercase",
+                                                  "allOf": [
+                                                    {
+                                                      "type": "string",
+                                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                                                    },
+                                                    {
+                                                      "type": "string",
+                                                      "pattern": "^[^A-Z]*$"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "name",
+                                              "kind"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "todo-list"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "更新任务清单"
+                                                ]
+                                              },
+                                              "todos": {
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "content": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 200
+                                                    },
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "in_progress",
+                                                        "completed"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "content",
+                                                    "status"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "inputCount": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 4096
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "mcp"
+                                                ]
+                                              },
+                                              "service": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "connection": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "remote",
+                                                  "local"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "name",
+                                              "kind",
+                                              "service",
+                                              "connection"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "terminal"
+                                                ]
+                                              },
+                                              "operation": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "check",
+                                                  "build",
+                                                  "test"
+                                                ]
+                                              },
+                                              "output": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4096
+                                              },
+                                              "truncated": {
+                                                "type": "boolean"
+                                              },
+                                              "exitCode": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 255
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "operation"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "subagent"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "子智能体"
+                                                ]
+                                              },
+                                              "agent": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "analyst",
+                                                  "reviewer"
+                                                ]
+                                              },
+                                              "task": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              },
+                                              "result": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4000
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name",
+                                              "agent"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id",
+                                      "data"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "type",
+                                  "activity"
                                 ],
                                 "additionalProperties": false
                               },
@@ -10787,6 +13177,81 @@
                                                   "execution"
                                                 ]
                                               },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "todo-list"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "更新任务清单"
+                                                ]
+                                              },
+                                              "todos": {
+                                                "maxItems": 24,
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "content": {
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 200
+                                                    },
+                                                    "status": {
+                                                      "type": "string",
+                                                      "enum": [
+                                                        "pending",
+                                                        "in_progress",
+                                                        "completed"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "content",
+                                                    "status"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
                                               "name": {
                                                 "type": "string",
                                                 "minLength": 1,
@@ -10890,6 +13355,77 @@
                                               "status",
                                               "kind",
                                               "operation"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "status": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "pending",
+                                                  "running",
+                                                  "completed",
+                                                  "failed",
+                                                  "denied",
+                                                  "cancelled"
+                                                ]
+                                              },
+                                              "durationMs": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 86400000
+                                              },
+                                              "error": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "invalid",
+                                                  "unavailable",
+                                                  "timeout",
+                                                  "execution"
+                                                ]
+                                              },
+                                              "kind": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "subagent"
+                                                ]
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "子智能体"
+                                                ]
+                                              },
+                                              "agent": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "analyst",
+                                                  "reviewer"
+                                                ]
+                                              },
+                                              "task": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 500
+                                              },
+                                              "result": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 4000
+                                              },
+                                              "resultBytes": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 16777216
+                                              }
+                                            },
+                                            "required": [
+                                              "status",
+                                              "kind",
+                                              "name",
+                                              "agent"
                                             ],
                                             "additionalProperties": false
                                           }
@@ -11391,6 +13927,81 @@
                                               "execution"
                                             ]
                                           },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "todo-list"
+                                            ]
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "enum": [
+                                              "更新任务清单"
+                                            ]
+                                          },
+                                          "todos": {
+                                            "maxItems": 24,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "content": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 200
+                                                },
+                                                "status": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "pending",
+                                                    "in_progress",
+                                                    "completed"
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "content",
+                                                "status"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "status",
+                                          "kind",
+                                          "name"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "status": {
+                                            "type": "string",
+                                            "enum": [
+                                              "pending",
+                                              "running",
+                                              "completed",
+                                              "failed",
+                                              "denied",
+                                              "cancelled"
+                                            ]
+                                          },
+                                          "durationMs": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 86400000
+                                          },
+                                          "error": {
+                                            "type": "string",
+                                            "enum": [
+                                              "invalid",
+                                              "unavailable",
+                                              "timeout",
+                                              "execution"
+                                            ]
+                                          },
                                           "name": {
                                             "type": "string",
                                             "minLength": 1,
@@ -11494,6 +14105,77 @@
                                           "status",
                                           "kind",
                                           "operation"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "status": {
+                                            "type": "string",
+                                            "enum": [
+                                              "pending",
+                                              "running",
+                                              "completed",
+                                              "failed",
+                                              "denied",
+                                              "cancelled"
+                                            ]
+                                          },
+                                          "durationMs": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 86400000
+                                          },
+                                          "error": {
+                                            "type": "string",
+                                            "enum": [
+                                              "invalid",
+                                              "unavailable",
+                                              "timeout",
+                                              "execution"
+                                            ]
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "subagent"
+                                            ]
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "enum": [
+                                              "子智能体"
+                                            ]
+                                          },
+                                          "agent": {
+                                            "type": "string",
+                                            "enum": [
+                                              "analyst",
+                                              "reviewer"
+                                            ]
+                                          },
+                                          "task": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "result": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 4000
+                                          },
+                                          "resultBytes": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 16777216
+                                          }
+                                        },
+                                        "required": [
+                                          "status",
+                                          "kind",
+                                          "name",
+                                          "agent"
                                         ],
                                         "additionalProperties": false
                                       }

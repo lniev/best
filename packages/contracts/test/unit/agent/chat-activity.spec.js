@@ -4,6 +4,8 @@ import {
   canUpdateChatActivity,
   chatActivityPartSchema,
   chatActivitySchema,
+  chatTodoListSchema,
+  messagePartSchema,
   chatMessageSchema,
   readChatMessageSchema,
   sendMessageSchema,
@@ -35,6 +37,33 @@ const message = {
 const valid = (schema, value) => assert.deepEqual(schema.parse(value), value);
 const invalid = (schema, value) =>
   assert.equal(schema.safeParse(value).success, false);
+
+test('framework TODO snapshots admit only bounded, public, completed lists', () => {
+  const start = { kind: 'todo-list', name: '更新任务清单', status: 'running' };
+  const todo = { content: '检查变更', status: 'in_progress' };
+  const finish = { ...start, status: 'completed', todos: [todo] };
+  valid(chatActivitySchema, start);
+  valid(chatActivitySchema, finish);
+  valid(chatActivitySchema, { ...finish, todos: [] });
+  assert.equal(canUpdateChatActivity(start, finish), true);
+  assert.equal(canUpdateChatActivity(finish, start), false);
+  assert.equal(canUpdateChatActivity(undefined, finish), false);
+  invalid(chatActivitySchema, { ...finish, kind: 'tool' });
+  invalid(chatActivitySchema, { ...finish, status: 'running' });
+  invalid(chatActivitySchema, { ...finish, name: 'other' });
+  invalid(chatActivitySchema, { ...start, status: 'completed' });
+  invalid(chatTodoListSchema, Array(25).fill(todo));
+  invalid(chatTodoListSchema, [{ ...todo, status: 'complete' }]);
+  invalid(chatTodoListSchema, [{ ...todo, args: 'private' }]);
+  for (const content of [' ', 'x'.repeat(201), 'raw\ncommand', '<script>', 'token=secret',
+    '密钥：secret', 'api_key=private', 'ghp_1234567890', 'a\u202eb', '/tmp/a'])
+    invalid(chatTodoListSchema, [{ ...todo, content }]);
+  const activity = { ...part, data: finish };
+  valid(messagePartSchema, { id, type: 'todo-list', activity });
+  invalid(messagePartSchema, { id: crypto.randomUUID(), type: 'todo-list', activity });
+  invalid(messagePartSchema, { id, type: 'todo-list', activity: part });
+  invalid(messagePartSchema, { id, type: 'tool', title: start.name, status: 'completed', activity });
+});
 
 test('public parts reject additional payloads, invalid labels and metadata', () => {
   valid(chatActivityPartSchema, part);
@@ -222,4 +251,56 @@ test('readers discard only future data variants and refuse malformed known parts
       { ...entry, part: { ...part, data: { ...data, token: 'raw' } } },
     ],
   });
+});
+
+test('subagent activity progresses safely and locks identity', () => {
+  const pending = { kind: 'subagent', name: '子智能体', agent: 'analyst', status: 'pending', task: '分析问题' };
+  const running = { ...pending, status: 'running' };
+  const done = { ...running, status: 'completed', result: '第一行\n第二行', resultBytes: 7 };
+  for (const activity of [pending, running, done]) valid(chatActivitySchema, activity);
+  assert.equal(canUpdateChatActivity(pending, running), true);
+  assert.equal(canUpdateChatActivity(running, done), true);
+  for (const change of [{ task: '另一个问题' }, { agent: 'reviewer' }, { name: '改名' }])
+    assert.equal(canUpdateChatActivity(running, { ...done, ...change }), false);
+  assert.equal(canUpdateChatActivity(done, done), false);
+  for (const status of ['failed', 'denied', 'cancelled']) {
+    const end = { ...running, status };
+    valid(chatActivitySchema, end);
+    assert.equal(canUpdateChatActivity(running, end), true);
+    invalid(chatActivitySchema, { ...end, result: '不应保存' });
+    invalid(chatActivitySchema, { ...end, resultBytes: 1 });
+  }
+  valid(chatActivitySchema, { ...done, task: 'a'.repeat(500), result: 'x'.repeat(4000) });
+  for (const change of [{ task: 'a'.repeat(501) }, { result: 'x'.repeat(4001) }])
+    invalid(chatActivitySchema, { ...done, ...change });
+  for (const result of ['token=sample', 'api_key=private', '密码：secret', 'Bearer abcdefgh',
+    '<think>隐藏推理</think>', 'a\u202eb', '\x1b[31m'])
+    invalid(chatActivitySchema, { ...done, result });
+  for (const extra of [{ reasoning: '私有推理' }, { callId: 'call-1' }, { args: '{}' }, { unknown: true }])
+    invalid(chatActivitySchema, { ...done, ...extra });
+  invalid(chatActivitySchema, { ...pending, status: 'active' });
+  for (const status of ['pending', 'running']) {
+    invalid(chatActivitySchema, { ...pending, status, durationMs: 1 });
+    invalid(chatActivitySchema, { ...pending, status, result: '不能提前公开' });
+  }
+
+  const activityPart = { ...part, data: done };
+  const history = { offset: 3, part: activityPart };
+  const toolPart = { id: part.id, type: 'tool', title: done.name, status: done.status, activity: activityPart };
+  valid(chatActivityPartSchema, activityPart);
+  valid(messagePartSchema, toolPart);
+  for (const part of [
+    { ...toolPart, id: crypto.randomUUID() },
+    { ...toolPart, status: 'running' },
+    { ...toolPart, title: '伪造标题' },
+    { ...toolPart, action: 'run' },
+    { ...toolPart, toolCallId: 'call-1' },
+  ]) invalid(messagePartSchema, part);
+  invalid(messagePartSchema, { id: part.id, type: 'reasoning', text: '思考', activity: activityPart });
+  const recovered = readChatMessageSchema.parse({ ...message, activities: [history] });
+  assert.equal(recovered.activities.length, 1);
+  assert.deepEqual(recovered, { ...message, activities: [history] });
+  const hidden = { ...message, redacted: true, content: '当前无权查看此回答' };
+  invalid(readChatMessageSchema, { ...hidden, activities: [history] });
+  invalid(readChatMessageSchema, { ...hidden, parts: [toolPart] });
 });

@@ -30,6 +30,27 @@ function renderGroup(
   );
 }
 
+test("a completed write displays the actual TODO statuses as a read-only list", () => {
+  const html = renderGroup("completed", [{
+    id: "todo",
+    label: "已更新任务清单",
+    activity: {
+      kind: "todo-list",
+      status: "completed",
+      name: "更新任务清单",
+      todos: [
+        { content: "读取月报", status: "completed" },
+        { content: "核对差异", status: "in_progress" },
+        { content: "输出报告", status: "pending" },
+      ],
+    },
+  }]);
+  assert.match(html, /aria-label="任务清单"/);
+  assert.match(html, /读取月报.*已完成.*核对差异.*进行中.*输出报告.*待处理/);
+  assert.equal(html.match(/<button\b/g)?.length, 1);
+  assert.doesNotMatch(html, /<input\b|contenteditable/i);
+});
+
 test("only success folds automatically and the group owns the only toggle", () => {
   for (const status of [
     "pending",

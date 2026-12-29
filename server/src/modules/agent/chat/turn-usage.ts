@@ -6,6 +6,7 @@ export function turnUsage(
   steps: readonly AgentUsage[],
   reference: ModelReference,
   modelMs?: number,
+  children: readonly AgentUsage[] = [],
 ): AgentUsage | undefined {
   const last = steps.at(-1);
   if (!last) return;
@@ -17,7 +18,7 @@ export function turnUsage(
     reasoning: 0,
     scope: 'turn',
   };
-  for (const step of steps) {
+  for (const step of [...steps, ...children]) {
     total.input += step.input;
     total.output += step.output;
     total.total += step.total;
@@ -36,8 +37,9 @@ export function turnUsage(
     total.window = modelWindow(reference);
     total.estimated = true;
   }
-  if (modelMs && modelMs > 0 && total.output > 0) {
-    const speed = (total.output * 1000) / modelMs;
+  const output = steps.reduce((sum, step) => sum + step.output, 0);
+  if (modelMs && modelMs > 0 && output > 0) {
+    const speed = (output * 1000) / modelMs;
     if (Number.isFinite(speed) && speed > 0) total.tokensPerSecond = speed;
   }
   return agentUsageSchema.safeParse(total).data;

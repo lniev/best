@@ -18,7 +18,11 @@ import {
 import { ChatGenerationChunk, type ChatResult } from '@langchain/core/outputs';
 import type { ModelMessage as SdkMessage } from 'ai';
 import { waitForOperation } from '../runtime/wait-for-operation.js';
-import { planModelContext } from './context-window.js';
+import {
+  modelWindow,
+  planModelContext,
+  withAuthorizedFacts,
+} from './context-window.js';
 import {
   ModelError,
   type ModelReference,
@@ -37,6 +41,7 @@ import type { SummaryStore } from './summary-store.js';
 
 type CurrentTurn = {
   questionId: string;
+  frameworkContext?: boolean;
   attachments?: readonly CloudAttachment[];
   files?: TurnFiles;
   computer?: ComputerTurn;
@@ -170,7 +175,7 @@ export class BoundChatModel extends BaseChatModel {
   readonly #current?: CurrentTurn;
   // Shared with child instances created by bindTools; one turn only.
   readonly #reasoning: TurnReasoning;
-  readonly #summary: SemanticSummary;
+  readonly #summary?: SemanticSummary;
 
   constructor(
     service: Pick<ModelService, 'streamStep'>,
@@ -197,7 +202,12 @@ export class BoundChatModel extends BaseChatModel {
     this.#signal = signal;
     this.#current = current;
     this.#reasoning = reasoning ?? new TurnReasoning();
-    this.#summary = summary ?? new SemanticSummary(current?.summaryStore);
+    if (!current?.frameworkContext)
+      this.#summary = summary ?? new SemanticSummary(current?.summaryStore);
+  }
+
+  override get profile() {
+    return { maxInputTokens: modelWindow(this.#reference) };
   }
 
   _llmType() {
@@ -253,16 +263,19 @@ export class BoundChatModel extends BaseChatModel {
       const turn = this.#current?.authorized?.get(messages[i].id ?? '');
       if (turn) authorized.set(i, turn);
     }
-    const plan = planModelContext(
-      modelMessages,
-      currentIndex,
-      this.#reference,
-      this.#tools,
-      authorized,
-    );
+    const plan = this.#current?.frameworkContext
+      ? undefined
+      : planModelContext(
+          modelMessages,
+          currentIndex,
+          this.#reference,
+          this.#tools,
+          authorized,
+        );
     const usage = new SummaryUsage(this.#current?.report);
-    const history =
-      plan.compression && this.#current?.refreshHistory
+    const history = !plan
+      ? withAuthorizedFacts(modelMessages, currentIndex, authorized)
+      : plan.compression && this.#current?.refreshHistory && this.#summary
         ? await this.#summary.fit(
             plan,
             this.#service,
@@ -273,7 +286,7 @@ export class BoundChatModel extends BaseChatModel {
           )
         : plan.fallback;
     // Compression can issue several model requests after the initial access check.
-    if (plan.compression && files)
+    if (plan?.compression && files)
       await waitForOperation(signal, () => files.refresh(signal));
     const report = usage.finish();
     signal.throwIfAborted();

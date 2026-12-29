@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import type { ChatActivity } from "@best/contracts";
+import type { ChatActivity, ChatTodoList } from "@best/contracts";
 import {
   Ban,
   Check,
   ChevronRight,
   Circle,
+  CircleDot,
   CircleAlert,
   CircleStop,
   LoaderCircle,
@@ -22,6 +23,30 @@ const stepIcons = {
   denied: Ban,
   cancelled: CircleStop,
 } satisfies Record<ChatActivity["status"], typeof Circle>;
+
+const todoStates = {
+  completed: [Check, "已完成"],
+  in_progress: [CircleDot, "进行中"],
+  pending: [Circle, "待处理"],
+} as const;
+
+function TodoSnapshot({ todos }: { todos: ChatTodoList }) {
+  if (!todos.length) return null;
+  return (
+    <ol className={styles.todos} aria-label="任务清单" role="list">
+      {todos.map(({ status, content }, index) => {
+        const [Icon, label] = todoStates[status];
+        return (
+          <li key={index} data-todo-status={status}>
+            <Icon aria-hidden size={13} />
+            <bdi>{content}</bdi>
+            <span>{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function TerminalOutput({ output }: { output: string }) {
   const area = useRef<HTMLPreElement>(null);
@@ -84,6 +109,9 @@ function ActivityRow({ step }: { step: ActivityStep }) {
         )}
         {activity.kind === "reasoning-summary" && (
           <p className={styles.summary}>{activity.summary}</p>
+        )}
+        {activity.kind === "todo-list" && activity.status === "completed" && activity.todos && (
+          <TodoSnapshot todos={activity.todos} />
         )}
         {"input" in line && (line.input || line.result) && (
           <div className={styles.facts}>

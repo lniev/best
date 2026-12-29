@@ -26,6 +26,12 @@ export type AnswerBlock = { type: "text"; text: string } | ActivityGroup;
 
 function action(activity: ChatActivity, snapshot?: string) {
   switch (activity.kind) {
+    case "todo-list": {
+      if (!activity.todos) return activity.name;
+      if (!activity.todos.length) return "清空任务清单";
+      const done = activity.todos.filter((item) => item.status === "completed").length;
+      return activity.name + " · 已完成 " + done + "/" + activity.todos.length;
+    }
     case "tool": {
       if (
         activity.name === "读取技能" ||
@@ -65,6 +71,8 @@ function action(activity: ChatActivity, snapshot?: string) {
       );
     case "reasoning-summary":
       return "生成思考摘要";
+    case "subagent":
+      return "委派子智能体";
   }
 }
 
@@ -191,18 +199,29 @@ function group(
 export function answerBlocks(
   message: ChatMessage,
   confirmation?: Confirmation,
+  includeSubagents = false,
 ): AnswerBlock[] {
   const parts = messageParts(message);
   const confirmed = confirmedActivity(message, parts, confirmation);
   const blocks: AnswerBlock[] = [];
   let steps: ActivityStep[] = [];
+  let hiddenSubagent = false;
   for (const part of parts) {
     if (part.type === "text") {
       if (steps.length) blocks.push(group(steps, confirmed));
       steps = [];
-      blocks.push(part);
+      const previous = blocks[blocks.length - 1];
+      if (hiddenSubagent && previous?.type === "text")
+        blocks[blocks.length - 1] = { ...previous, text: previous.text + part.text };
+      else blocks.push(part);
+      hiddenSubagent = false;
     } else {
       const { id, data } = part;
+      if (data.kind === "subagent" && !includeSubagents) {
+        hiddenSubagent = true;
+        continue;
+      }
+      hiddenSubagent = false;
       const title = action(data, message.skill?.name);
       steps.push({
         id,

@@ -2608,6 +2608,25 @@ export type ListMessages200DataListItemPartsItem = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -2651,6 +2670,186 @@ export type ListMessages200DataListItemPartsItem = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+};
+};
+} | {
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  id: string;
+  /**
+     * @maximum 9007199254740991
+     * @exclusiveMinimum 0
+     */
+  sourceSeq?: number;
+  type: 'todo-list';
+  activity: {
+  type: 'data-activity';
+  /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
+  id: string;
+  data: {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'reasoning-summary';
+  /** @maxLength 2048 */
+  summary: string;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  inputCount?: number;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+  kind: 'tool';
+  /**
+     * @minItems 1
+     * @maxItems 24
+     */
+  executionImageIds?: string[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  inputCount?: number;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+  kind: 'mcp';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  service: string;
+  connection: 'remote' | 'local';
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'terminal';
+  operation: 'check' | 'build' | 'test';
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  output?: string;
+  truncated?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 255
+     */
+  exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 };
 } | {
@@ -2720,6 +2919,25 @@ export type ListMessages200DataListItemPartsItem = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -2763,6 +2981,32 @@ export type ListMessages200DataListItemPartsItem = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 };
   /**
@@ -2975,6 +3219,25 @@ export type ListMessages200DataListItemActivitiesItemPartData = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -3018,6 +3281,32 @@ export type ListMessages200DataListItemActivitiesItemPartData = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 
 export type ListMessages200DataListItemActivitiesItemPart = {
@@ -3570,6 +3859,25 @@ export type SendMessage200TwoDataPartsItem = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -3613,6 +3921,186 @@ export type SendMessage200TwoDataPartsItem = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+};
+};
+} | {
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  id: string;
+  /**
+     * @maximum 9007199254740991
+     * @exclusiveMinimum 0
+     */
+  sourceSeq?: number;
+  type: 'todo-list';
+  activity: {
+  type: 'data-activity';
+  /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
+  id: string;
+  data: {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'reasoning-summary';
+  /** @maxLength 2048 */
+  summary: string;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  inputCount?: number;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+  kind: 'tool';
+  /**
+     * @minItems 1
+     * @maxItems 24
+     */
+  executionImageIds?: string[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  inputCount?: number;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+  kind: 'mcp';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  service: string;
+  connection: 'remote' | 'local';
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'terminal';
+  operation: 'check' | 'build' | 'test';
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  output?: string;
+  truncated?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 255
+     */
+  exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 };
 } | {
@@ -3682,6 +4170,25 @@ export type SendMessage200TwoDataPartsItem = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -3725,6 +4232,32 @@ export type SendMessage200TwoDataPartsItem = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 };
   /**
@@ -3937,6 +4470,25 @@ export type SendMessage200TwoDataActivitiesItemPartData = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -3980,6 +4532,32 @@ export type SendMessage200TwoDataActivitiesItemPartData = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 
 export type SendMessage200TwoDataActivitiesItemPart = {
@@ -4761,6 +5339,25 @@ export type SendPluginMessage200TwoDataPartsItem = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -4804,6 +5401,186 @@ export type SendPluginMessage200TwoDataPartsItem = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+};
+};
+} | {
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  id: string;
+  /**
+     * @maximum 9007199254740991
+     * @exclusiveMinimum 0
+     */
+  sourceSeq?: number;
+  type: 'todo-list';
+  activity: {
+  type: 'data-activity';
+  /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
+  id: string;
+  data: {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'reasoning-summary';
+  /** @maxLength 2048 */
+  summary: string;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  inputCount?: number;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+  kind: 'tool';
+  /**
+     * @minItems 1
+     * @maxItems 24
+     */
+  executionImageIds?: string[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  inputCount?: number;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
+  kind: 'mcp';
+  /**
+     * @minLength 1
+     * @maxLength 64
+     */
+  service: string;
+  connection: 'remote' | 'local';
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'terminal';
+  operation: 'check' | 'build' | 'test';
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  output?: string;
+  truncated?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 255
+     */
+  exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 };
 } | {
@@ -4873,6 +5650,25 @@ export type SendPluginMessage200TwoDataPartsItem = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -4916,6 +5712,32 @@ export type SendPluginMessage200TwoDataPartsItem = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 };
   /**
@@ -5128,6 +5950,25 @@ export type SendPluginMessage200TwoDataActivitiesItemPartData = {
      */
   durationMs?: number;
   error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'todo-list';
+  name: '更新任务清单';
+  /** @maxItems 24 */
+  todos?: ({
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+})[];
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
   /**
      * @minLength 1
      * @maxLength 64
@@ -5171,6 +6012,32 @@ export type SendPluginMessage200TwoDataActivitiesItemPartData = {
      * @maximum 255
      */
   exitCode?: number;
+} | {
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'denied' | 'cancelled';
+  /**
+     * @minimum 0
+     * @maximum 86400000
+     */
+  durationMs?: number;
+  error?: 'invalid' | 'unavailable' | 'timeout' | 'execution';
+  kind: 'subagent';
+  name: '子智能体';
+  agent: 'analyst' | 'reviewer';
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  task?: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  result?: string;
+  /**
+     * @minimum 0
+     * @maximum 16777216
+     */
+  resultBytes?: number;
 };
 
 export type SendPluginMessage200TwoDataActivitiesItemPart = {
@@ -21369,25 +22236,37 @@ export const listMessages200ResponseDataListItemPartsItemTwoActivityDataTwoExecu
 export const listMessages200ResponseDataListItemPartsItemTwoActivityDataTwoExecutionImageIdsMax = 24;
 export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeDurationMsMin = 0;
 export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeDurationMsMax = 86400000;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeNameMin = 1;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeNameMax = 64;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeInputCountMin = 0;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeInputCountMax = 4096;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeResultBytesMin = 0;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeResultBytesMax = 16777216;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeServiceMin = 1;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeServiceMax = 64;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeTodosItemContentMin = 1;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeTodosItemContentMax = 200;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeTodosMax = 24;
 export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourDurationMsMin = 0;
 export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourDurationMsMax = 86400000;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourOutputMin = 1;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourOutputMax = 4096;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourExitCodeMin = 0;
-export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourExitCodeMax = 255;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourNameMin = 1;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourNameMax = 64;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourInputCountMin = 0;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourInputCountMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourResultBytesMax = 16777216;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourServiceMin = 1;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFourServiceMax = 64;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveOutputMin = 1;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveOutputMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveExitCodeMin = 0;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveExitCodeMax = 255;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixTaskMin = 1;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixTaskMax = 500;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultMin = 1;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultMax = 4000;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultBytesMax = 16777216;
 export const listMessages200ResponseDataListItemPartsItemThreeIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemThreeIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemThreeSourceSeqExclusiveMin = 0;
 export const listMessages200ResponseDataListItemPartsItemThreeSourceSeqMax = 9007199254740991;
-export const listMessages200ResponseDataListItemPartsItemThreeTitleMax = 4096;
 export const listMessages200ResponseDataListItemPartsItemThreeActivityIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$");
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataOneDurationMsMin = 0;
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataOneDurationMsMax = 86400000;
@@ -21406,42 +22285,97 @@ export const listMessages200ResponseDataListItemPartsItemThreeActivityDataTwoExe
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataTwoExecutionImageIdsMax = 24;
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeDurationMsMin = 0;
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeDurationMsMax = 86400000;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeNameMin = 1;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeNameMax = 64;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeInputCountMin = 0;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeInputCountMax = 4096;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeResultBytesMin = 0;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeResultBytesMax = 16777216;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeServiceMin = 1;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeServiceMax = 64;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeTodosItemContentMin = 1;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeTodosItemContentMax = 200;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeTodosMax = 24;
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourDurationMsMin = 0;
 export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourDurationMsMax = 86400000;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourOutputMin = 1;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourOutputMax = 4096;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourExitCodeMin = 0;
-export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourExitCodeMax = 255;
-export const listMessages200ResponseDataListItemPartsItemThreeToolCallIdMin = 1;
-export const listMessages200ResponseDataListItemPartsItemThreeToolCallIdMax = 256;
-export const listMessages200ResponseDataListItemPartsItemThreeActionMin = 1;
-export const listMessages200ResponseDataListItemPartsItemThreeActionMax = 64;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourNameMin = 1;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourNameMax = 64;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourInputCountMin = 0;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourInputCountMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourResultBytesMax = 16777216;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourServiceMin = 1;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFourServiceMax = 64;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveOutputMin = 1;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveOutputMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveExitCodeMin = 0;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveExitCodeMax = 255;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixTaskMin = 1;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixTaskMax = 500;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultMin = 1;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultMax = 4000;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultBytesMax = 16777216;
 export const listMessages200ResponseDataListItemPartsItemFourIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemFourIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemFourSourceSeqExclusiveMin = 0;
 export const listMessages200ResponseDataListItemPartsItemFourSourceSeqMax = 9007199254740991;
-export const listMessages200ResponseDataListItemPartsItemFourNameMin = 1;
-export const listMessages200ResponseDataListItemPartsItemFourNameMax = 1024;
-export const listMessages200ResponseDataListItemPartsItemFourArtifactIdMin = 1;
-export const listMessages200ResponseDataListItemPartsItemFourArtifactIdMax = 256;
-export const listMessages200ResponseDataListItemPartsItemFourSizeBytesMin = 0;
-export const listMessages200ResponseDataListItemPartsItemFourSizeBytesMax = 9007199254740991;
+export const listMessages200ResponseDataListItemPartsItemFourTitleMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemFourActivityIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$");
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataOneDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataOneDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataOneSummaryMax = 2048;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoNameMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoNameMax = 64;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoInputCountMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoInputCountMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoResultBytesMax = 16777216;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsItemOneRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$");
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsItemTwoRegExp = new RegExp("^[^A-Z]*$");
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsMax = 24;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataThreeDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataThreeDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataThreeTodosItemContentMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataThreeTodosItemContentMax = 200;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataThreeTodosMax = 24;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourNameMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourNameMax = 64;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourInputCountMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourInputCountMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourResultBytesMax = 16777216;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourServiceMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFourServiceMax = 64;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFiveDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFiveDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFiveOutputMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFiveOutputMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFiveExitCodeMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataFiveExitCodeMax = 255;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixDurationMsMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixTaskMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixTaskMax = 500;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultMax = 4000;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultBytesMax = 16777216;
+export const listMessages200ResponseDataListItemPartsItemFourToolCallIdMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourToolCallIdMax = 256;
+export const listMessages200ResponseDataListItemPartsItemFourActionMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFourActionMax = 64;
 export const listMessages200ResponseDataListItemPartsItemFiveIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemFiveIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemFiveSourceSeqExclusiveMin = 0;
 export const listMessages200ResponseDataListItemPartsItemFiveSourceSeqMax = 9007199254740991;
-export const listMessages200ResponseDataListItemPartsItemFiveArtifactIdMin = 1;
-export const listMessages200ResponseDataListItemPartsItemFiveArtifactIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemFiveNameMin = 1;
 export const listMessages200ResponseDataListItemPartsItemFiveNameMax = 1024;
+export const listMessages200ResponseDataListItemPartsItemFiveArtifactIdMin = 1;
+export const listMessages200ResponseDataListItemPartsItemFiveArtifactIdMax = 256;
+export const listMessages200ResponseDataListItemPartsItemFiveSizeBytesMin = 0;
+export const listMessages200ResponseDataListItemPartsItemFiveSizeBytesMax = 9007199254740991;
 export const listMessages200ResponseDataListItemPartsItemSixIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemSixIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemSixSourceSeqExclusiveMin = 0;
@@ -21450,29 +22384,37 @@ export const listMessages200ResponseDataListItemPartsItemSixArtifactIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemSixArtifactIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemSixNameMin = 1;
 export const listMessages200ResponseDataListItemPartsItemSixNameMax = 1024;
-export const listMessages200ResponseDataListItemPartsItemSixIndexMin = 0;
-export const listMessages200ResponseDataListItemPartsItemSixIndexMax = 9007199254740991;
 export const listMessages200ResponseDataListItemPartsItemSevenIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemSevenIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemSevenSourceSeqExclusiveMin = 0;
 export const listMessages200ResponseDataListItemPartsItemSevenSourceSeqMax = 9007199254740991;
-export const listMessages200ResponseDataListItemPartsItemSevenChangeSetIdMin = 1;
-export const listMessages200ResponseDataListItemPartsItemSevenChangeSetIdMax = 256;
-export const listMessages200ResponseDataListItemPartsItemSevenFilesItemMin = 1;
-export const listMessages200ResponseDataListItemPartsItemSevenFilesItemMax = 1024;
-export const listMessages200ResponseDataListItemPartsItemSevenFilesMax = 128;
+export const listMessages200ResponseDataListItemPartsItemSevenArtifactIdMin = 1;
+export const listMessages200ResponseDataListItemPartsItemSevenArtifactIdMax = 256;
+export const listMessages200ResponseDataListItemPartsItemSevenNameMin = 1;
+export const listMessages200ResponseDataListItemPartsItemSevenNameMax = 1024;
+export const listMessages200ResponseDataListItemPartsItemSevenIndexMin = 0;
+export const listMessages200ResponseDataListItemPartsItemSevenIndexMax = 9007199254740991;
 export const listMessages200ResponseDataListItemPartsItemEightIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemEightIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemEightSourceSeqExclusiveMin = 0;
 export const listMessages200ResponseDataListItemPartsItemEightSourceSeqMax = 9007199254740991;
-export const listMessages200ResponseDataListItemPartsItemEightApprovalIdMin = 1;
-export const listMessages200ResponseDataListItemPartsItemEightApprovalIdMax = 256;
-export const listMessages200ResponseDataListItemPartsItemEightTitleMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemEightChangeSetIdMin = 1;
+export const listMessages200ResponseDataListItemPartsItemEightChangeSetIdMax = 256;
+export const listMessages200ResponseDataListItemPartsItemEightFilesItemMin = 1;
+export const listMessages200ResponseDataListItemPartsItemEightFilesItemMax = 1024;
+export const listMessages200ResponseDataListItemPartsItemEightFilesMax = 128;
 export const listMessages200ResponseDataListItemPartsItemNineIdMin = 1;
 export const listMessages200ResponseDataListItemPartsItemNineIdMax = 256;
 export const listMessages200ResponseDataListItemPartsItemNineSourceSeqExclusiveMin = 0;
 export const listMessages200ResponseDataListItemPartsItemNineSourceSeqMax = 9007199254740991;
-export const listMessages200ResponseDataListItemPartsItemNineTextMax = 1048576;
+export const listMessages200ResponseDataListItemPartsItemNineApprovalIdMin = 1;
+export const listMessages200ResponseDataListItemPartsItemNineApprovalIdMax = 256;
+export const listMessages200ResponseDataListItemPartsItemNineTitleMax = 4096;
+export const listMessages200ResponseDataListItemPartsItemOnezeroIdMin = 1;
+export const listMessages200ResponseDataListItemPartsItemOnezeroIdMax = 256;
+export const listMessages200ResponseDataListItemPartsItemOnezeroSourceSeqExclusiveMin = 0;
+export const listMessages200ResponseDataListItemPartsItemOnezeroSourceSeqMax = 9007199254740991;
+export const listMessages200ResponseDataListItemPartsItemOnezeroTextMax = 1048576;
 export const listMessages200ResponseDataListItemPartsMax = 8192;
 export const listMessages200ResponseDataListItemRevisionMin = 0;
 export const listMessages200ResponseDataListItemRevisionMax = 9007199254740991;
@@ -21501,20 +22443,33 @@ export const listMessages200ResponseDataListItemActivitiesItemPartDataTwoExecuti
 export const listMessages200ResponseDataListItemActivitiesItemPartDataTwoExecutionImageIdsMax = 24;
 export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeDurationMsMin = 0;
 export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeDurationMsMax = 86400000;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeNameMin = 1;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeNameMax = 64;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeInputCountMin = 0;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeInputCountMax = 4096;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeResultBytesMin = 0;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeResultBytesMax = 16777216;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeServiceMin = 1;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeServiceMax = 64;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeTodosItemContentMin = 1;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeTodosItemContentMax = 200;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataThreeTodosMax = 24;
 export const listMessages200ResponseDataListItemActivitiesItemPartDataFourDurationMsMin = 0;
 export const listMessages200ResponseDataListItemActivitiesItemPartDataFourDurationMsMax = 86400000;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataFourOutputMin = 1;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataFourOutputMax = 4096;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataFourExitCodeMin = 0;
-export const listMessages200ResponseDataListItemActivitiesItemPartDataFourExitCodeMax = 255;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourNameMin = 1;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourNameMax = 64;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourInputCountMin = 0;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourInputCountMax = 4096;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourResultBytesMin = 0;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourResultBytesMax = 16777216;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourServiceMin = 1;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFourServiceMax = 64;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFiveDurationMsMin = 0;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFiveDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFiveOutputMin = 1;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFiveOutputMax = 4096;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFiveExitCodeMin = 0;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataFiveExitCodeMax = 255;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixDurationMsMin = 0;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixDurationMsMax = 86400000;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixTaskMin = 1;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixTaskMax = 500;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixResultMin = 1;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixResultMax = 4000;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixResultBytesMin = 0;
+export const listMessages200ResponseDataListItemActivitiesItemPartDataSixResultBytesMax = 16777216;
 export const listMessages200ResponseDataListItemActivitiesMin = 1;
 export const listMessages200ResponseDataListItemActivitiesMax = 160;
 export const listMessages200ResponseDataListItemParentIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$");
@@ -21578,29 +22533,47 @@ export const ListMessagesSchema200Response = zod.object({
                                 "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
                                 "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeDurationMsMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeDurationMsMax).optional(),
                                 "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
-                                "name": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeNameMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeNameMax),
-                                "inputCount": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeInputCountMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeInputCountMax).optional(),
-                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeResultBytesMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeResultBytesMax).optional(),
-                                "kind": zod.enum(["mcp"]),
-                                "service": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeServiceMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeServiceMax),
-                                "connection": zod.enum(["remote", "local"])
+                                "kind": zod.enum(["todo-list"]),
+                                "name": zod.enum(["\u66F4\u65B0\u4EFB\u52A1\u6E05\u5355"]),
+                                "todos": zod.array(zod.object({
+                                    "content": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeTodosItemContentMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeTodosItemContentMax),
+                                    "status": zod.enum(["pending", "in_progress", "completed"])
+                                })).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataThreeTodosMax).optional()
                             }), zod.object({
                                 "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
                                 "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourDurationMsMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourDurationMsMax).optional(),
                                 "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "name": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourNameMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourNameMax),
+                                "inputCount": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourInputCountMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourInputCountMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourResultBytesMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourResultBytesMax).optional(),
+                                "kind": zod.enum(["mcp"]),
+                                "service": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourServiceMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourServiceMax),
+                                "connection": zod.enum(["remote", "local"])
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveDurationMsMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
                                 "kind": zod.enum(["terminal"]),
                                 "operation": zod.enum(["check", "build", "test"]),
-                                "output": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourOutputMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourOutputMax).optional(),
+                                "output": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveOutputMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveOutputMax).optional(),
                                 "truncated": zod.boolean().optional(),
-                                "exitCode": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourExitCodeMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFourExitCodeMax).optional()
+                                "exitCode": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveExitCodeMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataFiveExitCodeMax).optional()
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixDurationMsMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "kind": zod.enum(["subagent"]),
+                                "name": zod.enum(["\u5B50\u667A\u80FD\u4F53"]),
+                                "agent": zod.enum(["analyst", "reviewer"]),
+                                "task": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixTaskMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixTaskMax).optional(),
+                                "result": zod.string().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultBytesMin).max(listMessages200ResponseDataListItemPartsItemTwoActivityDataSixResultBytesMax).optional()
                             })])
                     }).optional()
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeIdMin).max(listMessages200ResponseDataListItemPartsItemThreeIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemThreeSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemThreeSourceSeqMax).optional(),
-                    "type": zod.enum(["tool"]),
-                    "title": zod.string().max(listMessages200ResponseDataListItemPartsItemThreeTitleMax),
-                    "status": zod.enum(["pending", "running", "completed", "failed", "cancelled", "denied", "interrupted"]),
+                    "type": zod.enum(["todo-list"]),
                     "activity": zod.object({
                         "type": zod.enum(["data-activity"]),
                         "id": zod.uuid().regex(listMessages200ResponseDataListItemPartsItemThreeActivityIdRegExp),
@@ -21623,65 +22596,150 @@ export const ListMessagesSchema200Response = zod.object({
                                 "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
                                 "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeDurationMsMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeDurationMsMax).optional(),
                                 "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
-                                "name": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeNameMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeNameMax),
-                                "inputCount": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeInputCountMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeInputCountMax).optional(),
-                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeResultBytesMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeResultBytesMax).optional(),
-                                "kind": zod.enum(["mcp"]),
-                                "service": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeServiceMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeServiceMax),
-                                "connection": zod.enum(["remote", "local"])
+                                "kind": zod.enum(["todo-list"]),
+                                "name": zod.enum(["\u66F4\u65B0\u4EFB\u52A1\u6E05\u5355"]),
+                                "todos": zod.array(zod.object({
+                                    "content": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeTodosItemContentMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeTodosItemContentMax),
+                                    "status": zod.enum(["pending", "in_progress", "completed"])
+                                })).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataThreeTodosMax).optional()
                             }), zod.object({
                                 "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
                                 "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourDurationMsMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourDurationMsMax).optional(),
                                 "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "name": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourNameMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourNameMax),
+                                "inputCount": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourInputCountMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourInputCountMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourResultBytesMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourResultBytesMax).optional(),
+                                "kind": zod.enum(["mcp"]),
+                                "service": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourServiceMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourServiceMax),
+                                "connection": zod.enum(["remote", "local"])
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveDurationMsMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
                                 "kind": zod.enum(["terminal"]),
                                 "operation": zod.enum(["check", "build", "test"]),
-                                "output": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourOutputMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourOutputMax).optional(),
+                                "output": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveOutputMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveOutputMax).optional(),
                                 "truncated": zod.boolean().optional(),
-                                "exitCode": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourExitCodeMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFourExitCodeMax).optional()
+                                "exitCode": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveExitCodeMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataFiveExitCodeMax).optional()
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixDurationMsMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "kind": zod.enum(["subagent"]),
+                                "name": zod.enum(["\u5B50\u667A\u80FD\u4F53"]),
+                                "agent": zod.enum(["analyst", "reviewer"]),
+                                "task": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixTaskMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixTaskMax).optional(),
+                                "result": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultBytesMin).max(listMessages200ResponseDataListItemPartsItemThreeActivityDataSixResultBytesMax).optional()
                             })])
-                    }).optional(),
-                    "toolCallId": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeToolCallIdMin).max(listMessages200ResponseDataListItemPartsItemThreeToolCallIdMax).optional(),
-                    "action": zod.string().min(listMessages200ResponseDataListItemPartsItemThreeActionMin).max(listMessages200ResponseDataListItemPartsItemThreeActionMax).optional()
+                    })
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemFourIdMin).max(listMessages200ResponseDataListItemPartsItemFourIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemFourSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemFourSourceSeqMax).optional(),
-                    "type": zod.enum(["file"]),
-                    "name": zod.string().min(listMessages200ResponseDataListItemPartsItemFourNameMin).max(listMessages200ResponseDataListItemPartsItemFourNameMax),
-                    "artifactId": zod.string().min(listMessages200ResponseDataListItemPartsItemFourArtifactIdMin).max(listMessages200ResponseDataListItemPartsItemFourArtifactIdMax).optional(),
-                    "sizeBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemFourSizeBytesMin).max(listMessages200ResponseDataListItemPartsItemFourSizeBytesMax).optional(),
-                    "generated": zod.boolean().optional()
+                    "type": zod.enum(["tool"]),
+                    "title": zod.string().max(listMessages200ResponseDataListItemPartsItemFourTitleMax),
+                    "status": zod.enum(["pending", "running", "completed", "failed", "cancelled", "denied", "interrupted"]),
+                    "activity": zod.object({
+                        "type": zod.enum(["data-activity"]),
+                        "id": zod.uuid().regex(listMessages200ResponseDataListItemPartsItemFourActivityIdRegExp),
+                        "data": zod.union([zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataOneDurationMsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataOneDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "kind": zod.enum(["reasoning-summary"]),
+                                "summary": zod.string().max(listMessages200ResponseDataListItemPartsItemFourActivityDataOneSummaryMax)
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoDurationMsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "name": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoNameMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoNameMax),
+                                "inputCount": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoInputCountMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoInputCountMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoResultBytesMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoResultBytesMax).optional(),
+                                "kind": zod.enum(["tool"]),
+                                "executionImageIds": zod.array(zod.string().regex(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsItemOneRegExp).and(zod.string().regex(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsItemTwoRegExp))).min(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataTwoExecutionImageIdsMax).optional()
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataThreeDurationMsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataThreeDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "kind": zod.enum(["todo-list"]),
+                                "name": zod.enum(["\u66F4\u65B0\u4EFB\u52A1\u6E05\u5355"]),
+                                "todos": zod.array(zod.object({
+                                    "content": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataThreeTodosItemContentMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataThreeTodosItemContentMax),
+                                    "status": zod.enum(["pending", "in_progress", "completed"])
+                                })).max(listMessages200ResponseDataListItemPartsItemFourActivityDataThreeTodosMax).optional()
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFourDurationMsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFourDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "name": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFourNameMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFourNameMax),
+                                "inputCount": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFourInputCountMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFourInputCountMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFourResultBytesMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFourResultBytesMax).optional(),
+                                "kind": zod.enum(["mcp"]),
+                                "service": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFourServiceMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFourServiceMax),
+                                "connection": zod.enum(["remote", "local"])
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFiveDurationMsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFiveDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "kind": zod.enum(["terminal"]),
+                                "operation": zod.enum(["check", "build", "test"]),
+                                "output": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFiveOutputMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFiveOutputMax).optional(),
+                                "truncated": zod.boolean().optional(),
+                                "exitCode": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataFiveExitCodeMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataFiveExitCodeMax).optional()
+                            }), zod.object({
+                                "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                                "durationMs": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataSixDurationMsMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataSixDurationMsMax).optional(),
+                                "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                                "kind": zod.enum(["subagent"]),
+                                "name": zod.enum(["\u5B50\u667A\u80FD\u4F53"]),
+                                "agent": zod.enum(["analyst", "reviewer"]),
+                                "task": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataSixTaskMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataSixTaskMax).optional(),
+                                "result": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultMax).optional(),
+                                "resultBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultBytesMin).max(listMessages200ResponseDataListItemPartsItemFourActivityDataSixResultBytesMax).optional()
+                            })])
+                    }).optional(),
+                    "toolCallId": zod.string().min(listMessages200ResponseDataListItemPartsItemFourToolCallIdMin).max(listMessages200ResponseDataListItemPartsItemFourToolCallIdMax).optional(),
+                    "action": zod.string().min(listMessages200ResponseDataListItemPartsItemFourActionMin).max(listMessages200ResponseDataListItemPartsItemFourActionMax).optional()
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemFiveIdMin).max(listMessages200ResponseDataListItemPartsItemFiveIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemFiveSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemFiveSourceSeqMax).optional(),
-                    "type": zod.enum(["image"]),
-                    "artifactId": zod.string().min(listMessages200ResponseDataListItemPartsItemFiveArtifactIdMin).max(listMessages200ResponseDataListItemPartsItemFiveArtifactIdMax),
-                    "name": zod.string().min(listMessages200ResponseDataListItemPartsItemFiveNameMin).max(listMessages200ResponseDataListItemPartsItemFiveNameMax).optional(),
+                    "type": zod.enum(["file"]),
+                    "name": zod.string().min(listMessages200ResponseDataListItemPartsItemFiveNameMin).max(listMessages200ResponseDataListItemPartsItemFiveNameMax),
+                    "artifactId": zod.string().min(listMessages200ResponseDataListItemPartsItemFiveArtifactIdMin).max(listMessages200ResponseDataListItemPartsItemFiveArtifactIdMax).optional(),
+                    "sizeBytes": zod.int().min(listMessages200ResponseDataListItemPartsItemFiveSizeBytesMin).max(listMessages200ResponseDataListItemPartsItemFiveSizeBytesMax).optional(),
                     "generated": zod.boolean().optional()
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemSixIdMin).max(listMessages200ResponseDataListItemPartsItemSixIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemSixSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemSixSourceSeqMax).optional(),
-                    "type": zod.enum(["visualization"]),
+                    "type": zod.enum(["image"]),
                     "artifactId": zod.string().min(listMessages200ResponseDataListItemPartsItemSixArtifactIdMin).max(listMessages200ResponseDataListItemPartsItemSixArtifactIdMax),
-                    "name": zod.string().min(listMessages200ResponseDataListItemPartsItemSixNameMin).max(listMessages200ResponseDataListItemPartsItemSixNameMax),
-                    "index": zod.int().min(listMessages200ResponseDataListItemPartsItemSixIndexMin).max(listMessages200ResponseDataListItemPartsItemSixIndexMax)
+                    "name": zod.string().min(listMessages200ResponseDataListItemPartsItemSixNameMin).max(listMessages200ResponseDataListItemPartsItemSixNameMax).optional(),
+                    "generated": zod.boolean().optional()
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemSevenIdMin).max(listMessages200ResponseDataListItemPartsItemSevenIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemSevenSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemSevenSourceSeqMax).optional(),
-                    "type": zod.enum(["file_changes"]),
-                    "changeSetId": zod.string().min(listMessages200ResponseDataListItemPartsItemSevenChangeSetIdMin).max(listMessages200ResponseDataListItemPartsItemSevenChangeSetIdMax),
-                    "files": zod.array(zod.string().min(listMessages200ResponseDataListItemPartsItemSevenFilesItemMin).max(listMessages200ResponseDataListItemPartsItemSevenFilesItemMax)).max(listMessages200ResponseDataListItemPartsItemSevenFilesMax)
+                    "type": zod.enum(["visualization"]),
+                    "artifactId": zod.string().min(listMessages200ResponseDataListItemPartsItemSevenArtifactIdMin).max(listMessages200ResponseDataListItemPartsItemSevenArtifactIdMax),
+                    "name": zod.string().min(listMessages200ResponseDataListItemPartsItemSevenNameMin).max(listMessages200ResponseDataListItemPartsItemSevenNameMax),
+                    "index": zod.int().min(listMessages200ResponseDataListItemPartsItemSevenIndexMin).max(listMessages200ResponseDataListItemPartsItemSevenIndexMax)
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemEightIdMin).max(listMessages200ResponseDataListItemPartsItemEightIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemEightSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemEightSourceSeqMax).optional(),
-                    "type": zod.enum(["approval"]),
-                    "approvalId": zod.string().min(listMessages200ResponseDataListItemPartsItemEightApprovalIdMin).max(listMessages200ResponseDataListItemPartsItemEightApprovalIdMax),
-                    "title": zod.string().max(listMessages200ResponseDataListItemPartsItemEightTitleMax),
-                    "status": zod.enum(["pending", "running", "completed", "failed", "cancelled", "denied", "interrupted"])
+                    "type": zod.enum(["file_changes"]),
+                    "changeSetId": zod.string().min(listMessages200ResponseDataListItemPartsItemEightChangeSetIdMin).max(listMessages200ResponseDataListItemPartsItemEightChangeSetIdMax),
+                    "files": zod.array(zod.string().min(listMessages200ResponseDataListItemPartsItemEightFilesItemMin).max(listMessages200ResponseDataListItemPartsItemEightFilesItemMax)).max(listMessages200ResponseDataListItemPartsItemEightFilesMax)
                 }), zod.object({
                     "id": zod.string().min(listMessages200ResponseDataListItemPartsItemNineIdMin).max(listMessages200ResponseDataListItemPartsItemNineIdMax),
                     "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemNineSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemNineSourceSeqMax).optional(),
+                    "type": zod.enum(["approval"]),
+                    "approvalId": zod.string().min(listMessages200ResponseDataListItemPartsItemNineApprovalIdMin).max(listMessages200ResponseDataListItemPartsItemNineApprovalIdMax),
+                    "title": zod.string().max(listMessages200ResponseDataListItemPartsItemNineTitleMax),
+                    "status": zod.enum(["pending", "running", "completed", "failed", "cancelled", "denied", "interrupted"])
+                }), zod.object({
+                    "id": zod.string().min(listMessages200ResponseDataListItemPartsItemOnezeroIdMin).max(listMessages200ResponseDataListItemPartsItemOnezeroIdMax),
+                    "sourceSeq": zod.int().gt(listMessages200ResponseDataListItemPartsItemOnezeroSourceSeqExclusiveMin).max(listMessages200ResponseDataListItemPartsItemOnezeroSourceSeqMax).optional(),
                     "type": zod.enum(["notice"]),
-                    "text": zod.string().max(listMessages200ResponseDataListItemPartsItemNineTextMax),
+                    "text": zod.string().max(listMessages200ResponseDataListItemPartsItemOnezeroTextMax),
                     "level": zod.enum(["info", "error"]).optional()
                 })])).max(listMessages200ResponseDataListItemPartsMax).optional(),
             "partsVersion": zod.literal(1).optional(),
@@ -21711,21 +22769,41 @@ export const ListMessagesSchema200Response = zod.object({
                             "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
                             "durationMs": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataThreeDurationMsMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeDurationMsMax).optional(),
                             "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
-                            "name": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataThreeNameMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeNameMax),
-                            "inputCount": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataThreeInputCountMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeInputCountMax).optional(),
-                            "resultBytes": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataThreeResultBytesMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeResultBytesMax).optional(),
-                            "kind": zod.enum(["mcp"]),
-                            "service": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataThreeServiceMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeServiceMax),
-                            "connection": zod.enum(["remote", "local"])
+                            "kind": zod.enum(["todo-list"]),
+                            "name": zod.enum(["\u66F4\u65B0\u4EFB\u52A1\u6E05\u5355"]),
+                            "todos": zod.array(zod.object({
+                                "content": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataThreeTodosItemContentMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeTodosItemContentMax),
+                                "status": zod.enum(["pending", "in_progress", "completed"])
+                            })).max(listMessages200ResponseDataListItemActivitiesItemPartDataThreeTodosMax).optional()
                         }), zod.object({
                             "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
                             "durationMs": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourDurationMsMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourDurationMsMax).optional(),
                             "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                            "name": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourNameMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourNameMax),
+                            "inputCount": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourInputCountMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourInputCountMax).optional(),
+                            "resultBytes": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourResultBytesMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourResultBytesMax).optional(),
+                            "kind": zod.enum(["mcp"]),
+                            "service": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourServiceMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourServiceMax),
+                            "connection": zod.enum(["remote", "local"])
+                        }), zod.object({
+                            "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                            "durationMs": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataFiveDurationMsMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFiveDurationMsMax).optional(),
+                            "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
                             "kind": zod.enum(["terminal"]),
                             "operation": zod.enum(["check", "build", "test"]),
-                            "output": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourOutputMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourOutputMax).optional(),
+                            "output": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataFiveOutputMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFiveOutputMax).optional(),
                             "truncated": zod.boolean().optional(),
-                            "exitCode": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataFourExitCodeMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFourExitCodeMax).optional()
+                            "exitCode": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataFiveExitCodeMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataFiveExitCodeMax).optional()
+                        }), zod.object({
+                            "status": zod.enum(["pending", "running", "completed", "failed", "denied", "cancelled"]),
+                            "durationMs": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataSixDurationMsMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataSixDurationMsMax).optional(),
+                            "error": zod.enum(["invalid", "unavailable", "timeout", "execution"]).optional(),
+                            "kind": zod.enum(["subagent"]),
+                            "name": zod.enum(["\u5B50\u667A\u80FD\u4F53"]),
+                            "agent": zod.enum(["analyst", "reviewer"]),
+                            "task": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataSixTaskMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataSixTaskMax).optional(),
+                            "result": zod.string().min(listMessages200ResponseDataListItemActivitiesItemPartDataSixResultMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataSixResultMax).optional(),
+                            "resultBytes": zod.int().min(listMessages200ResponseDataListItemActivitiesItemPartDataSixResultBytesMin).max(listMessages200ResponseDataListItemActivitiesItemPartDataSixResultBytesMax).optional()
                         })])
                 })
             })).min(listMessages200ResponseDataListItemActivitiesMin).max(listMessages200ResponseDataListItemActivitiesMax).optional().describe("\u6309\u9996\u6B21\u51FA\u73B0\u987A\u5E8F\u4FDD\u5B58\u7684\u52A9\u624B\u5C55\u793A\u6D3B\u52A8\uFF0C\u504F\u79FB\u4E3A\u6B63\u6587 UTF-16 \u7801\u5143\u6570"),

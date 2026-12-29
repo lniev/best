@@ -11,6 +11,7 @@ import { WorkspaceApiContext } from "../../api";
 import { answerBlocks } from "../_lib/activity-groups";
 import type { ChatViewProps } from "../_lib/chat-view";
 import { activityDetails } from "./activity-details";
+import { CloudSubagents } from "./cloud-subagents";
 import { ContextUsageStats } from "./context-usage";
 import { SummaryFiles } from "./file-library/summary-files";
 import { ToolSources } from "./file-library/tool-sources";
@@ -78,9 +79,8 @@ function Progress({
   // Reuse the transcript's projection, including its live approval binding.
   // Only render public labels. Tool arguments, results and reply text stay out.
   const steps = answer
-    ? answerBlocks(answer, chat.confirmation).flatMap((block) =>
-        block.type === "activity-group" ? block.steps : [],
-      )
+    ? answerBlocks(answer, chat.confirmation, true)
+        .flatMap((block) => (block.type === "activity-group" ? block.steps : []))
     : [];
   return (
     <>
@@ -175,6 +175,12 @@ export function CloudInspector({ chat, view }: Props) {
     !!chat.confirmation ||
     !!sendDisabled;
   const canAdd = !!api && !!onAttachmentsChange && !blocked;
+  const modelNames = new Map(
+    model?.kind === "select" && !model.revoked
+      ? model.options.map((item) => [item.id, item.name])
+      : [],
+  );
+  const validModelIds = [...modelNames.keys()];
   // Only a new latest message or a status change (e.g. generation finishing)
   // refreshes the summary; text/token streaming keeps the same key.
   const refreshKey =
@@ -197,6 +203,17 @@ export function CloudInspector({ chat, view }: Props) {
         <Progress chat={chat} answer={answer} />
       ) : (
         <>
+          {model?.kind === "select" &&
+            !model.revoked &&
+            conversationId && (
+              <CloudSubagents
+                messages={messages}
+                conversationId={conversationId}
+                validModelIds={validModelIds}
+                modelNames={modelNames}
+                partial={!!chat.hasOlderMessages}
+              />
+            )}
           {api && conversationId && (
             <SummaryFiles
               conversationId={conversationId}

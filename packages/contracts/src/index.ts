@@ -102,6 +102,11 @@ export {
 } from './agent/message.js';
 export {
   CHAT_ACTIVITY_LIMITS,
+  TODO_ACTIVITY,
+  chatTodoListSchema,
+  type ChatTodoList,
+  subagentTaskTextSchema,
+  subagentResultTextSchema,
   chatActivitySchema,
   chatActivityPartSchema,
   chatActivityEntrySchema,

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { ToolCall } from '@langchain/core/messages';
+import { ToolMessage, type ToolCall } from '@langchain/core/messages';
 import { tool } from 'langchain';
 import type { JSONValue } from 'ai';
 import { z } from 'zod';
@@ -24,6 +24,7 @@ import type {
 } from './tool-activity.js';
 import type { TurnFiles } from '../files/turn-files.js';
 import type { ComputerTurn } from '../computer-use/turn.js';
+import { WRITE_TODOS, type FrameworkTodos } from './framework-todos.js';
 
 // Tools must return model-visible, persistable JSON. Reject known private
 // fields and tagged objects the checkpoint codec would revive before writing
@@ -88,6 +89,8 @@ const FILE_TOOLS = new Set([
   'create_chat_file',
 ]);
 export const REDACTED_TOOL_RESULT = '{"redacted":true}';
+const SUBAGENT_TASK = 'task';
+const SUBAGENT_TASK_TIMEOUT_MS = 120_000;
 const isDeviceTool = (name: string) =>
   name === 'computer_use' || name === 'browser_use';
 
@@ -128,6 +131,7 @@ export class ToolPolicy {
   private readonly resumedIds = new Set<string>();
   private readonly fileTools = new Set<AgentTool>();
   private readonly computer?: AgentTool;
+  private readonly subagents?: AgentTool;
   private batchStart = 0;
   private readonly pages = new ToolResultPages();
   private recordTail: Promise<void> = Promise.resolve();
@@ -138,10 +142,17 @@ export class ToolPolicy {
     readonly budget = new TurnBudget(),
     files?: TurnFiles,
     computer?: ComputerTurn,
+    private readonly todos?: FrameworkTodos,
+    subagents?: AgentTool,
   ) {
     for (const tool of tools) {
       // computer_use is reserved: it can only be registered here, never listed.
-      if (isDeviceTool(tool.name)) throw new ToolError('tool-denied');
+      if (
+        isDeviceTool(tool.name) ||
+        tool.name === WRITE_TODOS ||
+        tool.name === SUBAGENT_TASK
+      )
+        throw new ToolError('tool-denied');
       // Untrusted tools can never stand in for or register as file tools.
       if (isFileTool(tool.name) || tool.fileOperation !== undefined) continue;
       if (!this.authorized(tool)) continue;
@@ -163,6 +174,13 @@ export class ToolPolicy {
       if (!this.authorizedComputer(tool)) throw new ToolError('tool-denied');
       this.register(tool);
     }
+    if (subagents !== undefined) {
+      if (!this.authorizedSubagents(subagents))
+        throw new ToolError('tool-denied');
+      this.subagents = subagents;
+      this.register(subagents);
+    }
+    if (todos) this.declarations.push(todos.declaration);
   }
 
   private authorizedComputer(tool: AgentTool): boolean {
@@ -181,6 +199,25 @@ export class ToolPolicy {
       tool.parallelKey === undefined &&
       tool.record === undefined &&
       tool.enabled === true &&
+      tool.authorize(this.identity) === true
+    );
+  }
+
+  private authorizedSubagents(tool: AgentTool): boolean {
+    return (
+      tool !== null &&
+      typeof tool === 'object' &&
+      tool.name === SUBAGENT_TASK &&
+      tool.enabled === true &&
+      tool.readOnly === true &&
+      tool.reportsActivity === true &&
+      tool.fileOperation === undefined &&
+      tool.record === undefined &&
+      tool.mcpApproval === undefined &&
+      tool.transientResult === undefined &&
+      tool.available === undefined &&
+      typeof tool.authorize === 'function' &&
+      typeof tool.execute === 'function' &&
       tool.authorize(this.identity) === true
     );
   }
@@ -224,7 +261,7 @@ export class ToolPolicy {
     return this.pages.reader.available?.() === true;
   }
 
-  parallelKey(name: string): string | undefined {
+  parallelKey(name: string, callId?: string): string | undefined {
     const tool = this.allowed.get(name);
     if (
       !tool ||
@@ -233,6 +270,10 @@ export class ToolPolicy {
       tool.transientResult
     )
       return undefined;
+    if (tool === this.subagents) {
+      if (!callId || !this.authorizedSubagents(tool)) return undefined;
+      return `${SUBAGENT_TASK}:${callId}`;
+    }
     if (tool.parallelKey !== undefined) return tool.parallelKey;
     return tool.available ||
       tool.record ||
@@ -263,28 +304,110 @@ export class ToolPolicy {
   }
 
   bindings(signal: AbortSignal, activities?: ActivitySource) {
-    return this.declarations.map(({ name, description, inputSchema }) =>
-      tool(
-        (args, runtime) =>
-          this.execute(
-            runtime.toolCall?.id ?? '',
-            name,
-            args,
-            signal,
-            activities &&
-              ((scope) =>
-                activities.bind(
-                  'writer' in runtime ? runtime.writer : undefined,
-                  scope,
-                )),
-          ),
-        { name, description, schema: inputSchema },
-      ),
+    return this.declarations
+      .filter((entry) => entry !== this.todos?.declaration)
+      .map(({ name, description, inputSchema }) =>
+        tool(
+          (args, runtime) =>
+            this.execute(
+              runtime.toolCall?.id ?? '',
+              name,
+              args,
+              signal,
+              activities &&
+                ((scope) =>
+                  activities.bind(
+                    'writer' in runtime ? runtime.writer : undefined,
+                    scope,
+                  )),
+            ),
+          { name, description, schema: inputSchema },
+        ),
+      );
+  }
+
+  // LangChain appends middleware tools after the explicit tool list.
+  acceptsBindings(actual: readonly unknown[], explicit: readonly unknown[]) {
+    return (
+      actual.length === explicit.length + (this.todos ? 1 : 0) &&
+      explicit.every((entry, index) => actual[index] === entry) &&
+      (!this.todos || actual.at(-1) === this.todos.tool)
+    );
+  }
+
+  // Native middleware executes directly in ToolNode, bypassing execute().
+  // Bind execution and budget to the same one-shot call admitted by prepare.
+  beforeNativeCall({ id, name, args }: ToolCall) {
+    if (name !== WRITE_TODOS) return;
+    if (
+      !this.todos ||
+      !id ||
+      !this.calls.some(
+        (entry) =>
+          entry.id === id &&
+          entry.name === name &&
+          isDeepStrictEqual(entry.args, args),
+      )
+    )
+      throw new ToolError('tool-denied');
+    if (this.scheduled.has(id)) throw new ToolError('tool-duplicate');
+    this.scheduled.add(id);
+  }
+
+  afterNativeCall(call: ToolCall, response: unknown) {
+    if (call.name !== WRITE_TODOS) return;
+    const update =
+      response && typeof response === 'object' && 'update' in response
+        ? response.update
+        : undefined;
+    if (
+      !call.id ||
+      !this.scheduled.has(call.id) ||
+      !update ||
+      typeof update !== 'object' ||
+      !('todos' in update) ||
+      !('messages' in update) ||
+      !Array.isArray(update.messages) ||
+      update.messages.length !== 1 ||
+      !isDeepStrictEqual(update.todos, call.args.todos)
+    )
+      throw new ToolError('tool-failed');
+    const [result] = update.messages;
+    if (
+      !ToolMessage.isInstance(result) ||
+      result.name !== WRITE_TODOS ||
+      result.tool_call_id !== call.id ||
+      result.status === 'error' ||
+      typeof result.content !== 'string' ||
+      !this.validTodoCall(call, result.content)
+    )
+      throw new ToolError('tool-failed');
+    this.charge(Buffer.byteLength(result.content), MAX_RESULT_BYTES);
+    this.budget.recordResult(call.name, call.args, result.content);
+  }
+
+  validatedTodos(value: unknown) {
+    return this.todos?.verify({ todos: value });
+  }
+
+  // Validate checkpoint evidence without invoking the framework tool again.
+  validTodoCall(call: ToolCall, result: unknown) {
+    if (
+      !this.todos ||
+      call.name !== WRITE_TODOS ||
+      !call.id ||
+      !/^[a-zA-Z0-9_.:-]{1,128}$/.test(call.id)
+    )
+      return false;
+    const items = this.todos.verify(call.args);
+    return (
+      !!items && result === 'Updated todo list to ' + JSON.stringify(items)
     );
   }
 
   private authorized(tool: AgentTool) {
     if (tool === this.computer) return this.authorizedComputer(tool);
+    if (tool === this.subagents) return this.authorizedSubagents(tool);
     if (isFileTool(tool.name) || tool.fileOperation !== undefined) {
       return (
         this.fileTools.has(tool) &&
@@ -323,7 +446,7 @@ export class ToolPolicy {
 
   // Validate one call's identity, JSON, size and schema in a fixed order.
   private parseCall(
-    tool: AgentTool,
+    tool: ModelTool,
     { id, name, args }: ToolCall,
     charge: boolean,
   ): ValidatedCall {
@@ -370,13 +493,19 @@ export class ToolPolicy {
   prepare(request: ToolCall) {
     if (!this.budget.reserveTool()) throw new ToolError('tool-limit');
     const tool = this.allowed.get(request.name);
-    if (
-      !tool ||
-      !this.authorized(tool) ||
-      (tool.available && !tool.available())
-    )
-      throw new ToolError('tool-denied');
-    const parsed = this.parseCall(tool, request, true);
+    let parsed: ValidatedCall;
+    if (request.name === WRITE_TODOS && this.todos) {
+      parsed = this.parseCall(this.todos.declaration, request, true);
+      if (!this.todos.verify(parsed.args)) throw new ToolError('tool-invalid');
+    } else {
+      if (
+        !tool ||
+        !this.authorized(tool) ||
+        (tool.available && !tool.available())
+      )
+        throw new ToolError('tool-denied');
+      parsed = this.parseCall(tool, request, true);
+    }
     if (
       this.calls.some((call) => call.id === parsed.id) ||
       this.resumedIds.has(parsed.id)
@@ -389,7 +518,8 @@ export class ToolPolicy {
         .some(
           (call) =>
             call.name === parsed.name &&
-            isDeepStrictEqual(call.args, parsed.args),
+            (parsed.name === WRITE_TODOS ||
+              isDeepStrictEqual(call.args, parsed.args)),
         )
     ) {
       throw new ToolError('tool-duplicate');
@@ -421,10 +551,16 @@ export class ToolPolicy {
     )
       throw new ToolError('tool-denied');
     runSignal.throwIfAborted();
+    // Only the exact trusted built-in instance keeps this binding.
+    const subagent = tool === this.subagents;
     const deadline = toolDeadline(
       runSignal,
       tool.mcpApproval === true,
-      tool === this.computer ? COMPUTER_USE_TIMEOUT_MS : undefined,
+      tool === this.computer
+        ? COMPUTER_USE_TIMEOUT_MS
+        : subagent
+          ? SUBAGENT_TASK_TIMEOUT_MS
+          : undefined,
     );
     const { signal } = deadline;
     // Even a tool that ignores cancellation cannot hold the run open.
@@ -432,10 +568,13 @@ export class ToolPolicy {
       let resultBudget = MAX_RESULT_BYTES;
       let activity: ToolActivity | undefined;
       let opened = false;
+      if (subagent && !bind) throw new ToolError('tool-denied');
       const start: StartActivity | undefined =
         tool.reportsActivity && bind
           ? async (...parameters) => {
               if (opened) throw new ToolError('tool-duplicate');
+              if ((parameters[0]?.kind === 'subagent') !== subagent)
+                throw new ToolError('tool-denied');
               opened = true;
               activity = await bind(signal)(...parameters);
               return activity;
@@ -446,7 +585,7 @@ export class ToolPolicy {
         waiting?: Waiting,
         modelCallId?: string,
       ] =
-        tool === this.computer || isFileTool(name)
+        subagent || tool === this.computer || isFileTool(name)
           ? [start, undefined, call.id]
           : tool.mcpApproval
             ? tool.transientResult

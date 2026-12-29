@@ -216,7 +216,7 @@ function Answer({
 }) {
   const { status, content } = message;
   const retryQuestion = !!message.redacted && message.retryable === true;
-  const parts = retryQuestion ? [] : displayParts(message);
+  const parts = retryQuestion ? [] : renderParts(message);
   const blocks = retryQuestion ? [] : answerBlocks(message, confirmation);
   const activity = new Map(blocks.flatMap((block) =>
     block.type === "activity-group" ? [[block.id, block] as const] : []));
@@ -373,6 +373,28 @@ type MessagesProps = Pick<
 > & {
   active?: boolean;
 };
+
+function renderParts(message: ChatMessage) {
+  const source = displayParts(message);
+  if (!source.some((part) => part.type === "tool" && part.activity?.data.kind === "subagent"))
+    return source;
+  const result: typeof source = [];
+  let hidden = false;
+  for (const part of source) {
+    if (part.type === "tool" && part.activity?.data.kind === "subagent") {
+      hidden = true;
+      continue;
+    }
+    const previous = result[result.length - 1];
+    if (hidden && part.type === "markdown" && previous?.type === "markdown") {
+      result[result.length - 1] = { ...previous, text: previous.text + part.text };
+    } else {
+      result.push(part);
+    }
+    hidden = false;
+  }
+  return result;
+}
 
 export function ChatMessages({
   userId,

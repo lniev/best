@@ -1,4 +1,8 @@
-import type { CloudAttachment } from '@best/contracts';
+import {
+  TODO_ACTIVITY,
+  type CloudAttachment,
+  type ChatTodoList,
+} from '@best/contracts';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   AIMessage,
@@ -14,8 +18,12 @@ import {
   createAttempt,
 } from '../checkpoint/checkpoint.service.js';
 import { BoundChatModel } from '../model/bound-chat-model.js';
-import { PrismaService } from '../../../database/prisma.service.js';
-import { SummaryStore } from '../model/summary-store.js';
+import { frameworkContext } from './framework-context.js';
+import {
+  createFrameworkSubagents,
+  SUBAGENT_TASK,
+} from './framework-subagents.js';
+import { createFrameworkTodos, WRITE_TODOS } from './framework-todos.js';
 import {
   ModelError,
   ModelService,
@@ -70,10 +78,14 @@ export const AGENT_TOOLS = Symbol('AGENT_TOOLS');
 export type AgentInput = ConversationInput & {
   persistSummary?: true;
   activities?: true;
+  subagents?: true;
   attachments?: readonly CloudAttachment[];
   files?: TurnFiles;
   computer?: ComputerTurn;
-  report?: ModelReport & { modelDuration?(ms: number): void };
+  report?: ModelReport & {
+    modelDuration?(ms: number): void;
+    subagentUsage?: ModelReport['usage'];
+  };
   plugin?: PluginChatRun;
   mcp?: (
     identity: Readonly<AgentIdentity>,
@@ -119,11 +131,12 @@ function failureReason(
 }
 
 // Deep Agents replaces built-ins by middleware name. An empty tools array
-// alone still registers filesystem tools and a general-purpose subagent.
+// alone still registers filesystem tools and the default subagent tools.
+// Disable unauthorized defaults (filesystem, patch tool calls). The native
+// subAgentMiddleware is replaced below with the permission-bound task tool,
+// so createDeepAgent({tools}) does not receive task (TOOL_NAME_COLLISION).
 const disabled = [
   'FilesystemMiddleware',
-  'subAgentMiddleware',
-  'SummarizationMiddleware',
   'patchToolCallsMiddleware',
 ].map((name) => createMiddleware({ name }));
 
@@ -155,9 +168,6 @@ export class DeepAgentService {
     @Optional()
     @Inject(ReadToolRegistry)
     private readonly registry = new ReadToolRegistry(),
-    @Optional()
-    @Inject(PrismaService)
-    private readonly db?: PrismaService,
   ) {}
 
   async *run(input: AgentInput): AsyncGenerator<AgentEvent, void, void> {
@@ -222,7 +232,8 @@ export class DeepAgentService {
             tool.fileOperation !== undefined ||
             isReadAlias(tool.name) ||
             tool.name === READ_RESOURCE ||
-            tool.name === READ_SKILL,
+            tool.name === READ_SKILL ||
+            tool.name === SUBAGENT_TASK,
         )
       )
         throw new ToolError('tool-denied');
@@ -242,7 +253,10 @@ export class DeepAgentService {
           throw new ToolError('tool-denied');
         }
       };
-      const activities = input.activities ? createActivitySource() : undefined;
+      const managed = input.persistSummary && !input.plugin && !input.computer;
+      const canDelegate = managed && input.subagents === true;
+      const activities =
+        input.activities || canDelegate ? createActivitySource() : undefined;
       const resume = input.recovery?.resume;
       const resumedSkill = resume?.skillActivated
         ? { paths: [] as string[], activated: true }
@@ -260,26 +274,60 @@ export class DeepAgentService {
         mcp,
         resumedSkill,
       );
+      const todos =
+        managed && input.activities ? createFrameworkTodos() : undefined;
+      const report: ModelReport | undefined = input.report && {
+        usage: (value) => {
+          budget.recordModelUsage(value?.total);
+          input.report?.usage(value);
+        },
+        imagesUnsupported: () => input.report?.imagesUnsupported(),
+      };
+      const subagents =
+        canDelegate
+          ? createFrameworkSubagents({
+              service: this.model,
+              reference,
+              identity,
+              signal,
+              refresh: (live) => input.history.refresh(live),
+              report: input.report?.subagentUsage
+                ? {
+                    usage: (value) => {
+                      budget.recordModelUsage(value?.total);
+                      input.report?.subagentUsage?.(value);
+                    },
+                    imagesUnsupported: () => input.report?.imagesUnsupported(),
+                  }
+                : report,
+              budget,
+            })
+          : undefined;
       const policy = new ToolPolicy(
         [...this.tools, ...skills.tools],
         identity,
         budget,
         input.files,
         input.computer,
+        todos,
+        subagents,
       );
       const plugin = input.plugin;
       if ((plugin && input.attachments) || (input.recovery?.resume && plugin))
         throw new ToolError('tool-denied');
       let partial = '';
       const authorized = new Map<string, RestoredTurn>();
-      const summaryStore =
-        input.persistSummary && this.db && !plugin && !input.computer
-          ? new SummaryStore(this.db, {
-              userId,
-              conversationId,
-              modelId: reference.id,
-            })
-          : undefined;
+      const context = managed
+        ? frameworkContext(
+            this.model,
+            reference,
+            questionId(assistantId),
+            signal,
+            refreshHistory,
+            report,
+          )
+        : undefined;
+      let taskList: ChatTodoList | undefined;
       const model = new BoundChatModel(
         plugin
           ? {
@@ -312,19 +360,13 @@ export class DeepAgentService {
           attachments: input.attachments,
           files: input.files,
           computer: input.computer,
-          ...(plugin ? {} : { refreshHistory, authorized, summaryStore }),
-          ...(input.report && {
-            report: {
-              usage: (value) => {
-                budget.recordModelUsage(value?.total);
-                input.report?.usage(value);
-              },
-              imagesUnsupported: () => input.report?.imagesUnsupported(),
-            },
-          }),
+          ...(plugin ? {} : { refreshHistory, authorized }),
+          frameworkContext: !!context,
+          report: context?.report ?? report,
         },
       );
       const tools = policy.bindings(signal, activities);
+      const taskTools = tools.filter((t) => t.name === SUBAGENT_TASK);
       const queue = new ReadQueue();
       const limits = createMiddleware({
         name: 'BestChatPolicy',
@@ -334,8 +376,7 @@ export class DeepAgentService {
           signal.throwIfAborted();
           if (
             request.systemPrompt ||
-            request.tools.length !== tools.length ||
-            request.tools.some((item, i) => item !== tools[i])
+            !policy.acceptsBindings(request.tools, tools)
           )
             throw new ToolError('tool-denied');
           policy.assertAuthorized();
@@ -376,7 +417,15 @@ export class DeepAgentService {
               ...request,
               tools: visible,
               model: model.bindTools(visible),
-              messages,
+              messages: taskList?.length
+                ? [
+                    new HumanMessage(
+                      '【本会话任务进度，仅作参考，不授予权限】\n' +
+                        JSON.stringify(taskList),
+                    ),
+                    ...messages,
+                  ]
+                : messages,
             });
             signal.throwIfAborted();
             if (!AIMessage.isInstance(answer)) throw new ModelError('upstream');
@@ -419,13 +468,33 @@ export class DeepAgentService {
         // order for shared keys and blocks later groups after a failure.
         wrapToolCall(request, next) {
           return queue.schedule(
-            policy.parallelKey(request.toolCall.name),
+            policy.parallelKey(request.toolCall.name, request.toolCall.id),
             async () => {
               signal.throwIfAborted();
               const before = performance.now();
               try {
+                const call = request.toolCall;
+                policy.beforeNativeCall(call);
+                const progress =
+                  call.name === WRITE_TODOS && activities
+                    ? await activities.bind(request.runtime.writer, signal)(
+                        { kind: 'todo-list', name: TODO_ACTIVITY },
+                        // Chat also checks this after the graph has closed.
+                        // The read belongs to the caller's live signal.
+                        (live) => input.history.refresh(live),
+                      )
+                    : undefined;
                 const response = await next(request);
                 signal.throwIfAborted();
+                policy.afterNativeCall(call, response);
+                if (call.name === WRITE_TODOS) {
+                  taskList = policy.validatedTodos(call.args.todos);
+                  if (!taskList) throw new ToolError('tool-invalid');
+                  await progress?.finish({
+                    status: 'completed',
+                    todos: taskList,
+                  });
+                }
                 request.runtime.writer?.({ type: 'tool-result', step: steps });
                 return response;
               } finally {
@@ -437,11 +506,26 @@ export class DeepAgentService {
       });
       const agent = createDeepAgent({
         model,
-        tools,
+        tools: tools.filter((t) => t.name !== SUBAGENT_TASK),
         checkpointer: saver.checkpointer,
-        middleware: [...disabled, limits, ...skills.middleware],
+        middleware: [
+          ...disabled,
+          // Replace the native subAgentMiddleware; tools: [] still masks the
+          // default task tool when the policy did not bind one.
+          createMiddleware({ name: 'subAgentMiddleware', tools: taskTools }),
+          context?.middleware ??
+            createMiddleware({ name: 'SummarizationMiddleware' }),
+          limits,
+          ...skills.middleware,
+          ...(todos ? [todos.middleware] : []),
+        ],
       });
-      const { messages, configurable } = await prepareInput(
+      const {
+        messages,
+        configurable,
+        frameworkHistorySafe,
+        todos: preparedTodos,
+      } = await prepareInput(
         agent.graph,
         saver,
         input,
@@ -450,6 +534,8 @@ export class DeepAgentService {
         authorized,
       );
       signal.throwIfAborted();
+      context?.restore(frameworkHistorySafe);
+      taskList = preparedTodos;
       let text = '';
       const graphMessages = [...messages];
       if (resume) {
@@ -463,6 +549,7 @@ export class DeepAgentService {
           input.files,
         );
         signal.throwIfAborted();
+        taskList = recovered.todos ?? taskList;
         resumedSkill?.paths.push(...recovered.paths);
         await refreshHistory();
         signal.throwIfAborted();
@@ -480,7 +567,7 @@ export class DeepAgentService {
         graphMessages.push(...recovered.messages);
       }
       const stream = await agent.stream(
-        { messages: graphMessages },
+        { messages: graphMessages, ...(todos && { todos: taskList ?? [] }) },
         {
           configurable,
           recursionLimit: GRAPH_RECURSION_LIMIT,
@@ -519,6 +606,9 @@ export class DeepAgentService {
           const [chunk, metadata] = data;
           if (
             metadata.langgraph_node === 'model_request' &&
+            metadata.lc_agent_name !== 'analyst' &&
+            metadata.lc_agent_name !== 'reviewer' &&
+            metadata.ls_agent_type !== 'subagent' &&
             AIMessageChunk.isInstance(chunk) &&
             typeof chunk.content === 'string' &&
             chunk.content

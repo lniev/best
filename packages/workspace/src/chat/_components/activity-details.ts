@@ -19,8 +19,10 @@ export function activityDetails(activity: ChatActivity) {
           : `${durationMs / 1000} 秒`,
   };
   switch (activity.kind) {
+    case "todo-list":
     case "reasoning-summary":
     case "terminal":
+    case "subagent":
       return line;
     case "tool":
     case "mcp": {
