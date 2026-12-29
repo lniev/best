@@ -46,8 +46,9 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
     }
     assistant.parts.push(part)
   }
-  for (let i = 0; i < task.events.length; i++) {
-    const event = task.events[i]!
+  const events = task.events.filter(event => !event.activity?.subagent)
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i]!
     const { kind, activity, seq, text } = event
     const id = prefix + seq
     const source = { sourceSeq: seq, id }
@@ -58,8 +59,8 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
     }
     if (kind === 'answer') {
       let raw = text
-      while (task.events[i + 1]?.kind === 'answer') raw += task.events[++i]!.text
-      const streaming = i === task.events.length - 1 && (task.status === 'running' || task.status === 'waiting')
+      while (events[i + 1]?.kind === 'answer') raw += events[++i]!.text
+      const streaming = i === events.length - 1 && (task.status === 'running' || task.status === 'waiting')
       for (const [n, part] of splitVisualizations(raw, streaming).entries()) {
         const key = { sourceSeq: seq, id: id + ':' + n }
         if (part.kind === 'text') {

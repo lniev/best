@@ -3,6 +3,40 @@
   font-size: 13px;
   color: var(--quiet);
 }
+.compaction {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 0;
+  color: var(--quiet);
+  font: 12px/1.5 var(--font-system-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.compaction::before,
+.compaction::after {
+  content: "";
+  height: 1px;
+  width: 28px;
+  background: linear-gradient(to right, transparent, currentColor);
+  opacity: 0.38;
+}
+.compaction::after {
+  transform: rotate(180deg);
+}
+.compaction svg {
+  flex: none;
+}
+.compaction small {
+  display: block;
+  color: var(--quiet);
+  font-size: inherit;
+}
+.compaction[data-state="failed"] {
+  color: var(--danger);
+}
 .group .toggle,
 .line,
 .row summary {

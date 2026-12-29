@@ -25,7 +25,7 @@ import styles from "./review.module.css";
 
 type Local = { task: LocalTask; change: Change };
 type Target = Extract<ReviewTarget, { kind: "change" | "diff" }>;
-type Scope = GitChange["stage"] | "git" | "local";
+type Scope = GitChange["stage"] | "git" | "local" | "conversation";
 
 const status = {
   added: "新增",
@@ -336,9 +336,16 @@ export function Changes({
 }) {
   const { project } = context;
   const canCheckGit = project.authorized && project.kind === "worktree";
-  const [filter, setFilter] = useState<Scope>(canCheckGit ? "git" : "local");
-  const source = canCheckGit ? filter : "local";
-  const local = source === "local";
+  const summaryReview = context.summaryReview;
+  const [filter, setFilter] = useState<Scope>(
+    summaryReview ? "conversation" : canCheckGit ? "git" : "local",
+  );
+  const source = !canCheckGit
+    ? filter === "conversation"
+      ? "conversation"
+      : "local"
+    : filter;
+  const local = source === "local" || source === "conversation";
   const [split, setSplit] = useState(false);
   const [search, setSearch] = useState("");
   const { data, error } = useReview(
@@ -347,10 +354,19 @@ export function Changes({
     revision,
   );
   const changes = localChanges(context);
+  const conversationChanges = summaryReview
+    ? changes.filter(
+        ({ task, change }) =>
+          task.conversationId === summaryReview.conversationId &&
+          !change.undone,
+      )
+    : [];
   const staged =
     data?.files.filter((item) => item.stage === "staged").length ?? 0;
   const conflicts = data?.conflicts ?? 0;
-  const rows = local
+  const rows = source === "conversation"
+    ? conversationChanges
+    : local
     ? changes
     : (data?.files ?? []).filter(
         (item) => source === "git" || item.stage === source,
@@ -389,6 +405,11 @@ export function Changes({
                 {label}
               </option>
             ))}
+          {summaryReview && (
+            <option value="conversation">
+              本会话变更 · {conversationChanges.length}
+            </option>
+          )}
           <option value="local">Agent 变更 · {changes.length}</option>
         </select>
         <DiffMode split={split} toggle={() => setSplit(!split)} />

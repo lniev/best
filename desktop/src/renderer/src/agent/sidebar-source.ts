@@ -14,6 +14,7 @@ import type {
 type Entry = { task: LocalTask; texts: string[] };
 
 export function searchTexts(task: LocalTask) {
+  if (task.compact) return [];
   return taskMessages(task).flatMap((message) => {
     const texts = message.parts.filter((part) => part.type === "markdown");
     return [

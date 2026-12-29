@@ -10,6 +10,22 @@ import {
   contextControls,
   contextReading,
 } from "../../../../../src/renderer/src/agent/context-usage";
+import { TaskTurn } from "../../../../../src/renderer/src/agent/transcript";
+
+function renderTurn(task: LocalTask) {
+  return renderToStaticMarkup(
+    <TaskTurn
+      task={task}
+      agentName="Kimi Code"
+      modelName={task.modelId}
+      busy={false}
+      disabled={false}
+      authorized={false}
+      send={vi.fn()}
+      onPreview={vi.fn()}
+    />,
+  );
+}
 
 const usage = {
   used: 194560,
@@ -259,4 +275,205 @@ describe("local context controls", () => {
       taskId: expect.any(String),
     });
   });
+});
+
+describe("Kimi context controls", () => {
+  const agent: LocalAgentInfo = {
+    id: "kimi",
+    name: "Kimi Code",
+    models: [{ id: "m", name: "current" }],
+    resume: true,
+    available: true,
+    autoCompact: false,
+  };
+  const kimi = turn({ agentId: "kimi", usage: { ...usage, scope: "session" } });
+  const start = {
+    seq: 1,
+    kind: "compact",
+    text: "正在压缩上下文",
+    activity: { action: "compact", id: "kc", state: "running" },
+  } as const;
+  const done = {
+    ...start,
+    seq: 2,
+    text: "上下文已压缩 · 13,868 → 25,641 Token",
+    activity: { ...start.activity, state: "completed" },
+  } as const;
+
+  it.each([false, true])(
+    "targets Kimi's last completed model and thread (side=%s)",
+    (side) => {
+      const previous = { ...kimi, modelId: "last" };
+      const foreign = turn({ usage, modelId: "m" });
+      const { send, submit, matches, popover, show } = controls(
+        {
+          agent,
+          agentTurns: [previous, foreign],
+        },
+        side,
+      );
+      const edit = vi.fn();
+      expect(popover.usage).toBeUndefined();
+      expect(matches(" /usage ")).toBe(true);
+      expect(submit("/usage", edit)).toBe(true);
+      expect(show).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      expect(submit("/compact", edit)).toBe(true);
+      expect(send).toHaveBeenCalledExactlyOnceWith({
+        op: "start",
+        ...(side && { side: true }),
+        agentId: "kimi",
+        modelId: "last",
+        projectId: "project",
+        conversationId: "thread",
+        taskId: expect.any(String),
+        permission: "read-only",
+        prompt: "压缩上下文",
+        compact: true,
+      });
+      expect(submit("/auto-compact", edit)).toBe(true);
+      expect(send).toHaveBeenLastCalledWith({
+        op: "setAutoCompact",
+        agentId: "kimi",
+        enabled: true,
+      });
+      popover.setAutoCompact?.(false);
+      expect(send).toHaveBeenLastCalledWith({
+        op: "setAutoCompact",
+        agentId: "kimi",
+        enabled: false,
+      });
+    },
+  );
+
+  it("does not compact unavailable, empty, busy or foreign sessions", () => {
+    for (const blocked of [
+      { agentTurns: [] },
+      { agentTurns: [turn({})] },
+      { agentTurns: [{ ...kimi, resumeIssue: "会话已失效" }] },
+      { agent: { ...agent, resume: false } },
+      { agent: { ...agent, available: false } },
+      {
+        pending: true,
+        running: { ...turn({ status: "running" }), compact: true },
+      },
+    ]) {
+      const { popover, send, show, commands } = controls({
+        agent,
+        agentTurns: [kimi],
+        ...blocked,
+      });
+      expect(popover.compacting).toBe(false);
+      expect(popover.compact).toBeUndefined();
+      expect(popover.compactDisabledReason).toBeTruthy();
+      filterCommands(commands, "compact")[0].run();
+      expect(send).not.toHaveBeenCalled();
+      expect(show).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("shows a native compaction boundary with the reported counts even in a collapsed activity group", () => {
+    const running = turn({
+      agentId: "kimi",
+      status: "running",
+      events: [start],
+    });
+    expect(controls({ agent, running, pending: true }).popover.compacting).toBe(
+      true,
+    );
+    const native = {
+      ...running,
+      status: "completed" as const,
+      events: [start, done],
+    };
+    const markup = renderTurn(native);
+    expect(markup).toContain(done.text);
+    expect(markup).not.toContain("正在压缩");
+    expect(markup).not.toContain("data-activity-trigger");
+    const reading = contextReading([kimi, native], "m");
+    expect(reading.compressed).toBe(true);
+    expect(reading.usage?.used).toBeUndefined();
+    expect(reading.usage?.total).toBe(usage.total);
+    expect(reading.usage?.tokensPerSecond).toBeUndefined();
+    const measured = { used: 25641, window: 128000 };
+    expect(contextReading([kimi, { ...native, usage: measured }], "m")).toEqual(
+      { usage: measured, stale: false, compressed: true },
+    );
+    const stats = renderToStaticMarkup(<ContextUsageStats usage={measured} />);
+    expect(stats).toContain("25,641");
+    expect(stats).not.toContain("累计消耗");
+  });
+
+  it("treats a provider cancellation as cancelled even if command execution rejected", () => {
+    const task = turn({
+      agentId: "kimi",
+      compact: true,
+      status: "failed",
+      events: [
+        start,
+        { ...done, activity: { ...done.activity, state: "cancelled" } },
+      ],
+    });
+    const html = renderTurn(task);
+    expect(html).toContain("已取消压缩");
+    expect(html).not.toContain(done.text);
+    expect(contextReading([kimi, task], "m").compressed).toBe(false);
+  });
+
+  it("uses a fresh Kimi session total after compaction without adding the displayed token counts", () => {
+    const fresh = {
+      used: 25641,
+      window: 128000,
+      scope: "session" as const,
+      input: 31000,
+      output: 100,
+      total: 31100,
+    };
+    const result = contextReading(
+      [kimi, { ...kimi, compact: true, usage: fresh, events: [start, done] }],
+      "m",
+    );
+    expect(result).toEqual({ usage: fresh, compressed: true, stale: false });
+    const html = renderToStaticMarkup(<ContextUsageStats {...result} popup />);
+    expect(html).toContain("25,641");
+    expect(html).toContain("31,100");
+    expect(html).not.toContain("13,868");
+    expect(html).not.toContain("328,410");
+  });
+
+  it.each([
+    ["running", "正在压缩上下文"],
+    ["failed", "压缩失败"],
+    ["cancelled", "已取消压缩"],
+    ["interrupted", "压缩已中断"],
+    ["completed", done.text],
+  ] as const)(
+    "renders a single %s compact row, without a question or private summary",
+    (status, label) => {
+      const task = turn({
+        agentId: "kimi",
+        compact: true,
+        status,
+        prompt: "not a question",
+        events: [
+          start,
+          ...(status === "completed" ? [done] : []),
+          { kind: "summary", seq: 3, text: "private summary" },
+          ...(status === "failed"
+            ? [{ seq: 4, kind: "error" as const, text: "原生会话已过期" }]
+            : []),
+        ],
+      });
+      const html = renderTurn(task);
+      expect(html).toContain(label);
+      expect(html).not.toContain("not a question");
+      expect(html).not.toContain("private summary");
+      if (status === "failed") expect(html).toContain("原生会话已过期");
+      const reading = contextReading([kimi, task], "m");
+      expect(reading.usage?.used).toBe(
+        status === "completed" ? undefined : usage.used,
+      );
+      expect(reading.stale).toBe(true);
+    },
+  );
 });

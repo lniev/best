@@ -18,6 +18,7 @@ export type FileTarget = Extract<ReviewTarget, { kind: "file" }>;
 export type ReviewContext = {
   quote?(item: Extract<LocalContext, { kind: "selection" }>): void;
   project: LocalProject;
+  summaryReview?: { id: string; conversationId: string };
   tasks: LocalTask[];
   fileVersion: string;
   busy: boolean;

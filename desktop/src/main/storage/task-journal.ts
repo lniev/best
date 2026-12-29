@@ -9,6 +9,7 @@ import type { HostAdapter } from '../agent/registry'
 import type { StoredHandle, StoredState } from './persistence'
 import { taskMessages } from '../../shared/task-parts'
 import { conversationText, TurnMemories } from '../tasks/turn-memory'
+import { completedCompaction } from '../tasks/context-usage'
 
 // As with Orca's provider handles, each conversationId/agentId pair is
 // independently authorized for a program. Include the configured command,
@@ -42,6 +43,7 @@ export class TaskJournal {
   private readonly changes = new Map<string, { revision: FileRevision; row: LocalTask['changes'][number] }>()
   private retainedChars = 0
   private readonly sizes = new WeakMap<LocalTask, number>()
+  private readonly subagentChars = new WeakMap<LocalTask, number>()
   private readonly sharedTurns = new WeakSet<LocalTask>()
 
   constructor(saved?: StoredState) {
@@ -137,8 +139,8 @@ export class TaskJournal {
     const room = 196608 - used
     // Keep one bounded compaction boundary even if tool output filled the
     // journal. The last slot in the 2050-event storage limit remains for errors.
-    const boundary = kind === 'compact' && value === '上下文已压缩' &&
-      task.events.length < 2049 && !task.events.some(e => e.kind === kind && e.text === value)
+    const boundary = kind === 'compact' && completedCompaction(value, activity) &&
+      task.events.length < 2049 && !task.events.some(e => e.kind === kind && completedCompaction(e.text, e.activity))
     if (kind !== 'error' && !boundary && (task.events.length >= 2048 || room <= 0)) return
     delete task.partMessages
     const imageIds = executionImageIds?.length ? executionImageIdsSchema.parse(executionImageIds) : undefined
@@ -150,6 +152,15 @@ export class TaskJournal {
           ? value
           : value.slice(0, Math.max(0, limit - 12)) + '\n[输出已截断]'
     this.sizes.set(task, used + text.length)
+    if (activity?.subagent) {
+      const usedSubagent = this.subagentChars.get(task) ??
+        task.events.reduce((n, e) => n + (e.activity?.subagent ? JSON.stringify(e.activity.subagent).length : 0), 0)
+      if (usedSubagent + JSON.stringify(activity.subagent).length > 96 * 1024) {
+        const { key, stage } = activity.subagent
+        activity = { ...activity, subagent: stage === undefined ? { key } : { key, stage } }
+      }
+      this.subagentChars.set(task, usedSubagent + JSON.stringify(activity.subagent).length)
+    }
     const last = task.events.at(-1)
     if (
       !imageIds &&

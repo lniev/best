@@ -40,6 +40,67 @@ export const agentEffortSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,
 export type AgentEffort = z.infer<typeof agentEffortSchema>;
 const permission = z.enum(['read-only', 'workspace-write', 'full-access']);
 const count = z.int().nonnegative();
+const subagentSchema = z.strictObject({
+  key: z.string().min(1).max(64),
+  name: z.string().min(1).max(100).optional(),
+  model: z.string().min(1).max(128).optional(),
+  task: z.string().min(1).max(2000).optional(),
+  result: z.string().min(1).max(6000).optional(),
+  stage: z.enum(['spawn', 'send', 'wait', 'close', 'update']).optional(),
+});
+const activitySchema = z
+  .strictObject({
+    id: z.string().min(1).max(64),
+    action: z.enum([
+      'read',
+      'search',
+      'list',
+      'command',
+      'edit',
+      'tool',
+      'compact',
+      'diff',
+      'dispatch',
+      'model-wait',
+    ]),
+    state: z.enum(['pending', 'running', 'completed', 'failed', 'cancelled']),
+    // Main process only: subagent metadata on progress/tool events.
+    subagent: subagentSchema.optional(),
+  })
+  .refine(
+    (activity) =>
+      activity.subagent === undefined || activity.action === 'tool',
+    { message: 'subagent metadata requires a tool activity', path: ['subagent'] },
+  );
+const taskEventSchema = z
+  .strictObject({
+    seq: z.int().positive(),
+    kind: z.enum([
+      'progress',
+      'output',
+      'answer',
+      'error',
+      'summary',
+      'command',
+      'file',
+      'steer',
+      'compact',
+    ]),
+    text: z.string().max(65536),
+    // Main process only: identifies persisted images shown by this event.
+    executionImageIds: executionImageIdsSchema.optional(),
+    // Optional for journals created before tool updates had per-turn IDs.
+    activity: activitySchema.optional(),
+  })
+  .refine(
+    (event) =>
+      event.activity?.subagent === undefined ||
+      (event.kind === 'progress' && event.activity.action === 'tool'),
+    {
+      message: 'subagent metadata requires a progress/tool event',
+      path: ['activity', 'subagent'],
+    },
+  );
 export const AUTO_COMPACT_PERCENT = 90;
 export const agentUsageSchema = z.strictObject({
   input: count,
@@ -357,44 +418,7 @@ export const localTaskSchema = z.strictObject({
     'failed',
     'interrupted',
   ]),
-  events: z.array(
-    z.strictObject({
-      seq: z.int().positive(),
-      kind: z.enum([
-        'progress',
-        'output',
-        'answer',
-        'error',
-        'summary',
-        'command',
-        'file',
-        'steer',
-        'compact',
-      ]),
-      text: z.string().max(65536),
-      // Main process only: identifies persisted images shown by this event.
-      executionImageIds: executionImageIdsSchema.optional(),
-      // Optional for journals created before tool updates had per-turn IDs.
-      activity: z
-        .strictObject({
-          id: z.string().min(1).max(64),
-          action: z.enum([
-            'read',
-            'search',
-            'list',
-            'command',
-            'edit',
-            'tool',
-            'compact',
-            'diff',
-            'dispatch',
-            'model-wait',
-          ]),
-          state: z.enum(['pending', 'running', 'completed', 'failed', 'cancelled']),
-        })
-        .optional(),
-    }),
-  ),
+  events: z.array(taskEventSchema),
   imageOutputs: z.array(relative).max(24).optional(),
   changeNotice: z.string().max(256).optional(),
   changes: z.array(
@@ -490,7 +514,7 @@ export const localStreamChangeSchema = z.union([
   z.strictObject({
     taskId: id,
     from: z.int().min(0).max(65536),
-    event: localTaskSchema.shape.events.element,
+    event: taskEventSchema,
   }),
   z.strictObject({ taskId: id, usage: localAgentUsageSchema }),
 ]);

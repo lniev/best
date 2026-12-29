@@ -92,6 +92,75 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     }
   }
   if (behavior && method && behavior !== 'project-read-only') appendFileSync('requests', method + '\n')
+  if (behavior.startsWith('kimi-context-')) {
+    const mode = behavior.slice('kimi-context-'.length)
+    const update = (update, target = sessionId) =>
+      send({ method: 'session/update', params: { sessionId: target, update } })
+    const chunk = (text, target) => update({
+      sessionUpdate: 'agent_message_chunk', content: { type: 'text', text },
+    }, target)
+    const commands = (names, target) => update({
+      sessionUpdate: 'available_commands_update',
+      availableCommands: names.map(name => ({ name, description: 'Built-in' })),
+    }, target)
+    const usage = (used) => update({ sessionUpdate: 'usage_update', used, size: 10000 })
+    const end = () => ok({ stopReason: 'end_turn' })
+    if (method === 'initialize')
+      return ok({ protocolVersion: params.protocolVersion, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } })
+    if (method === 'session/cancel') return
+    assert.equal(params.sessionId, sessionId)
+    if (method === 'session/load') {
+      assert.deepEqual(params.mcpServers, [])
+      usage(9800)
+      chunk('Compaction completed.\n- Messages compacted: 99\n- Tokens before: 1\n- Tokens after: 2')
+      commands(['compact', 'usage'], 'other')
+      if (mode === 'late') commands([])
+      else if (mode === 'unsupported') commands(['usage'])
+      else if (mode !== 'delayed-catalog') commands(['compact', 'usage'])
+      ok({})
+      if (mode === 'delayed-catalog') setTimeout(() => commands(['compact', 'usage']), 25)
+      return
+    }
+    assert.equal(method, 'session/prompt')
+    const text = params.prompt[0].text
+    assert.deepEqual(params.prompt, [{ type: 'text', text }])
+    appendFileSync('commands', text + '\n')
+    if (text === '/usage') {
+      chunk('Context: 9922 / 10000 tokens (99%)\nSession total: 800 input, 12 output', 'other')
+      chunk('Context: 600 / 10000 tokens (6%)\nSession total: 3220 input, 108 output')
+      return end()
+    }
+    if (mode === 'late') {
+      assert.equal(text, 'Review files')
+      chunk('Compaction completed.')
+      end()
+      return setTimeout(() => usage(1700), 25)
+    }
+    if (mode === 'native') {
+      assert.equal(text, 'Review files')
+      const label = 'Compacting conversation context…'
+      update({ sessionUpdate: 'agent_message_chunk', messageId: 'answer', content: { type: 'text', text: label } })
+      chunk(label)
+      chunk('Compaction completed.\n- Messages compacted: 2\n- Tokens before: 1,000\n- Tokens after: 1,200')
+      chunk('继续回答')
+      return end()
+    }
+    assert.equal(text, '/compact')
+    if (mode === 'fail') {
+      chunk('/compact failed: PRIVATE ERROR')
+      return end()
+    }
+    chunk('Context compaction started — it runs in the background and the compacted context applies once it finishes.')
+    end()
+    if (mode === 'exit') return setTimeout(() => process.exit(0), 15)
+    if (mode === 'pending') return
+    chunk('Compaction failed: private', 'other')
+    usage(9900)
+    return setTimeout(() => {
+      if (mode === 'cancel') return chunk('Compaction cancelled.')
+      chunk('Compaction completed.\n- Messages compacted: 12\n- Tokens before: 9,204\n- Tokens after: 608')
+    }, 30)
+  }
   if (behavior === 'acp-usage') {
     const update = (value, target = sessionId) =>
       send({ method: 'session/update', params: { sessionId: target, update: value } })

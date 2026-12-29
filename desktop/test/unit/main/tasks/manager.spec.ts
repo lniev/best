@@ -364,7 +364,7 @@ it('dispatches queued prompts and compaction without launch prompts, retaining t
   expect(confirm).not.toHaveBeenCalled()
 })
 
-it('compacts at 90% before dispatching queued input once, without changing its model, permissions or history', async () => {
+it.each(['codex', 'kimi'] as const)('%s compacts at 90% before dispatching queued input once, without changing its model, permissions or history', async (agentId) => {
   const gate = Promise.withResolvers<void>()
   const run = vi.fn(async (turn: HostTurn) => {
     turn.bind('thread')
@@ -381,8 +381,8 @@ it('compacts at 90% before dispatching queued input once, without changing its m
     }
   })
   const { request, start, snapshot } = await setup(run)
-  const { activeConversationId: conversationId } = await request({ ...start, permission: 'read-only' })
-  const follow = { ...start, taskId: randomUUID(), conversationId, queue: true, prompt: '后续', modelId: 'other' }
+  const { activeConversationId: conversationId } = await request({ ...start, agentId, permission: 'read-only' })
+  const follow = { ...start, agentId, taskId: randomUUID(), conversationId, queue: true, prompt: '后续', modelId: 'other' }
   await request(follow)
   const waiting = await snapshot()
   expect(waiting.tasks[0].usage).toMatchObject({ total: 92, used: 90, window: 100 })
@@ -400,7 +400,7 @@ it('compacts at 90% before dispatching queued input once, without changing its m
   expect(run.mock.calls[2][0].history.map(m => m.content)).toEqual([start.prompt, '答复'])
 })
 
-it('waits for a fresh low reading before repeating compaction and does not replace the main selection', async () => {
+it.each(['codex', 'kimi'] as const)('%s waits for a fresh low reading before repeating compaction and does not replace the main selection', async (agentId) => {
   const reads = [8999, 9000, 9900, 5000, 9001]
   const { request, start, snapshot } = await setup(async (turn) => {
     turn.bind(turn.task.conversationId)
@@ -409,7 +409,7 @@ it('waits for a fresh low reading before repeating compaction and does not repla
   })
   const main = (await request(start)).activeConversationId
   const conversationId = (await snapshot()).tasks[0].conversationId
-  const side = { ...start, side: true, prompt: '侧聊' } as const
+  const side = { ...start, agentId, side: true, prompt: '侧聊' } as const
   let sideId: string | undefined
   for (const count of [0, 1, 1, 1, 2]) {
     await request({ ...side, conversationId: sideId, taskId: randomUUID() })
@@ -446,13 +446,125 @@ it('respects an in-flight opt-out, permits manual compaction and ignores estimat
     await request({ ...start, taskId: randomUUID(), prompt })
     await snapshot()
   }
-  await request({ ...start, taskId: randomUUID(), agentId: 'kimi' })
+  await request({ ...start, taskId: randomUUID(), agentId: 'claude' })
   const done = await snapshot()
   expect(done.tasks.filter(t => t.compact).map(t => t.prompt)).toEqual(['手动'])
   expect(done.tasks.find(t => t.prompt === '原生')?.usage).toBeUndefined()
 })
 
-it('keeps the completed answer and stops pending sends when automatic compaction fails', async () => {
+it('sends only /compact to the existing Kimi session, ignores pre-compression usage and protects tool capabilities', async () => {
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.bind(turn.task.agentId + '-thread')
+    if (!turn.task.compact) {
+      turn.emit('answer', 'private history')
+      return
+    }
+    turn.usage?.({ used: 8750, window: 10000 })
+    turn.emit('compact', '正在压缩上下文', { action: 'compact', id: 'c', state: 'running' })
+    turn.emit('answer', 'Context compaction started')
+    turn.emit('summary', 'private compaction summary')
+    turn.emit('compact', '上下文已压缩', { action: 'compact', id: 'c', state: 'completed' })
+  })
+  const { request, start, snapshot, confirm } = await setup(run)
+  const { activeConversationId: conversationId } = await request(start)
+  await snapshot()
+  const agentId = 'kimi' as const
+  await request({ op: 'selectAgent', conversationId: conversationId!, agentId })
+  const input = { ...start, agentId, conversationId, taskId: randomUUID(), modelId: 'other' }
+  const compact = { ...input, taskId: randomUUID(), compact: true, prompt: '生成图片', permission: 'full-access' } as const
+  await expect(request(compact)).rejects.toThrow('压缩')
+  await request(input)
+  await snapshot()
+  await expect(request({ ...compact, modelId: 'default' })).rejects.toThrow('模型')
+  await expect(request({ ...compact, guide: true })).rejects.toThrow('导读')
+  await expect(request({ ...compact, delayMinutes: 1 })).rejects.toThrow('压缩')
+  await expect(request({ ...compact, context: [{ kind: 'text', name: 'a.txt', text: 'x' }] })).rejects.toThrow('附件')
+  await request({ op: 'setAutoCompact', agentId, enabled: false })
+  await request(compact)
+  const result = await snapshot()
+  const maintenance = run.mock.calls[2]![0]
+  expect(maintenance.nativeId).toBe('kimi-thread')
+  expect(maintenance.input).toEqual({ text: '/compact', images: [] })
+  expect(maintenance.history).toEqual([])
+  expect(maintenance.browser).toBeUndefined()
+  expect(maintenance.pluginToolsMcp).toBeUndefined()
+  expect(maintenance.terminalServicesMcp).toBeUndefined()
+  expect(maintenance.computerUseMcp).toBeUndefined()
+  expect(result.tasks[2]).toMatchObject({ status: 'completed', permission: 'workspace-write' })
+  expect(result.tasks[2].usage).toBeUndefined()
+  expect(result.tasks[2].events.map(e => e.kind)).toEqual(['progress', 'compact', 'compact'])
+  expect(confirm).not.toHaveBeenCalled()
+})
+
+it('does not mistake a Kimi command acknowledgement for completion or let it repeatedly trigger', async () => {
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.bind('thread')
+    if (!turn.task.compact) {
+      turn.emit('answer', '原回答')
+      turn.usage?.({ used: 90, window: 100 })
+      return
+    }
+    turn.emit('compact', '正在压缩上下文', { action: 'compact', id: 'c', state: 'running' })
+    turn.emit('answer', 'Context compaction started')
+  })
+  const { request, start, snapshot } = await setup(run)
+  const init = { ...start, agentId: 'kimi' } as const
+  const { activeConversationId: conversationId } = await request(init)
+  const initial = await snapshot()
+  expect(initial.tasks.map(t => t.status)).toEqual(['completed', 'failed'])
+  expect(initial.tasks[1].events.at(-1)?.text).toContain('未确认压缩完成')
+  expect(initial.tasks[0].usage).toMatchObject({ used: 90, window: 100 })
+  await request({ ...init, conversationId, taskId: randomUUID() })
+  expect((await snapshot()).tasks.map(t => t.status)).toEqual(['completed', 'failed', 'completed'])
+})
+
+it('does not revive Kimi compaction after switching away and back during an active turn', async () => {
+  const gate = Promise.withResolvers<void>()
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.bind('kimi-thread')
+    turn.usage?.({ used: 97, window: 100 })
+    await Promise.race([gate.promise, untilStopped(turn)])
+    turn.emit('answer', '完成')
+  })
+  const { request, start, snapshot } = await setup(run)
+  const { activeConversationId } = await request({ ...start, agentId: 'kimi' })
+  await snapshot()
+  for (const agentId of ['codex', 'kimi'] as const)
+    await request({ op: 'selectAgent', conversationId: activeConversationId!, agentId })
+  gate.resolve()
+  const after = await snapshot()
+  expect(after.tasks.map(t => t.status)).toEqual(['completed'])
+  expect(after.agentChoices?.[0].agentId).toBe('kimi')
+  expect(run).toHaveBeenCalledOnce()
+})
+
+it('can cancel Kimi maintenance, discards the temporary window and never replays it', async () => {
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.bind('kimi-thread')
+    if (turn.task.compact) {
+      turn.emit('compact', '正在压缩上下文', { id: 'c', action: 'compact', state: 'running' })
+      turn.usage?.({ used: 777, window: 1000 })
+      await untilStopped(turn)
+      return
+    }
+    turn.emit('answer', '保留原答复')
+    turn.usage?.({ used: 900, window: 1000 })
+  })
+  const { request, start, snapshot } = await setup(run)
+  await request({ ...start, agentId: 'kimi' })
+  const [source, compact] = (await snapshot()).tasks
+  expect(compact).toMatchObject({ compact: true, status: 'running' })
+  await request({ op: 'cancel', taskId: compact.id })
+  const done = await snapshot()
+  expect(done.tasks[0]).toMatchObject({ status: 'completed', usage: { used: 900, window: 1000 } })
+  expect(done.tasks[1].status).toBe('cancelled')
+  expect(done.tasks[1].usage).toBeUndefined()
+  await request({ ...start, agentId: 'kimi', conversationId: source.conversationId, taskId: randomUUID() })
+  expect((await snapshot()).tasks).toHaveLength(3)
+  expect(run).toHaveBeenCalledTimes(3)
+})
+
+it.each(['codex', 'kimi'] as const)('%s keeps the completed answer and stops pending sends when automatic compaction fails', async (agentId) => {
   const gate = Promise.withResolvers<void>()
   const run = vi.fn(async (turn: HostTurn) => {
     if (turn.task.compact) throw new Error('unconfirmed')
@@ -462,14 +574,14 @@ it('keeps the completed answer and stops pending sends when automatic compaction
     await Promise.race([gate.promise, untilStopped(turn)])
   })
   const { request, start, snapshot } = await setup(run)
-  const { activeConversationId: conversationId } = await request(start)
-  await request({ ...start, conversationId, queue: true, taskId: randomUUID(), prompt: '下一步' })
+  const { activeConversationId: conversationId } = await request({ ...start, agentId })
+  await request({ ...start, agentId, conversationId, queue: true, taskId: randomUUID(), prompt: '下一步' })
   gate.resolve()
   const done = await snapshot()
   expect(done.tasks.map(t => t.status)).toEqual(['completed', 'failed', 'interrupted'])
   expect(done.tasks[0].events.at(-1)?.text).toBe('完成')
   expect(done.tasks[2].prompt).toBe('下一步')
-  await request({ ...start, conversationId, taskId: randomUUID() })
+  await request({ ...start, agentId, conversationId, taskId: randomUUID() })
   await snapshot()
   expect(run).toHaveBeenCalledTimes(3)
 })

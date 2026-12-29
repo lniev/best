@@ -14,7 +14,7 @@ export const toolNames = {
   browser: "页面",
   side: "侧边聊天",
   guide: "代码导读",
-  info: "会话信息",
+  info: "摘要",
   progress: "执行进度",
   terminal: "终端",
   preview: "预览",
@@ -70,7 +70,7 @@ const conversationIdPattern =
 
 // The first turn of a bound conversation names its side tab; the title is
 // derived from the journal and never persisted in the layout.
-function sideTab(
+export function sideTab(
   id: string,
   projectId: string,
   conversationId: string,
@@ -157,6 +157,15 @@ export function addTool(
       return (
         !t.taskId &&
         !t.guideId &&
+        t.projectId === tool.projectId &&
+        t.conversationId === tool.conversationId
+      );
+    }
+    if (t.kind === "side" && tool.kind === "side") {
+      // Only bound conversations are reused; unbound drafts always coexist.
+      return (
+        !!t.conversationId &&
+        !!tool.conversationId &&
         t.projectId === tool.projectId &&
         t.conversationId === tool.conversationId
       );

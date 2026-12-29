@@ -16,6 +16,7 @@ import type { ReviewProps } from "./browser-review";
 import { NewTool } from "./new-tool";
 import { ChatLinks } from "./chat-links";
 import { LocalInspector } from "./local-inspector";
+import type { SummaryActions } from "./summary-view";
 import { GuidePane } from "./guide-pane";
 import { ComputerPane } from "../computer-use/surfaces";
 import { cloudScope, type ToolTab, type ToolKind } from "./tool-groups";
@@ -64,6 +65,7 @@ type Props = {
   onOpenComputerSettings?(): void;
   onComputer?(): void;
   onFork?: ComponentProps<typeof SideChat>["onFork"];
+  summaryActions?: SummaryActions;
   currentConversationId?: string;
   canOpenGuide: boolean;
   onGuideInput(
@@ -105,6 +107,7 @@ export function ToolPane({
   onOpenComputerSettings,
   onComputer,
   onFork,
+  summaryActions,
   currentConversationId,
   canOpenGuide,
   onGuideInput,
@@ -244,6 +247,7 @@ export function ToolPane({
           snapshot={snapshot}
           models={models}
           agentName={agentName}
+          {...(tab.kind === "info" ? summaryActions : {})}
         />
       );
     case "computer":

@@ -1,4 +1,5 @@
 import type { LocalTask } from "@best/desktop-sdk";
+import { compactedLabel } from "./compaction";
 
 type Event = LocalTask["events"][number];
 type Activity = NonNullable<Event["activity"]>;
@@ -99,8 +100,12 @@ function update(step: ExecutionStep, event: Event) {
     // A turn diff is a replacement snapshot, even when delivered in chunks.
     if (step.action === "diff") step.output = undefined;
     if (kind === "command") step.command = true;
-    if (kind === "compact" && !activity && text === "上下文已压缩")
-      step.state = "completed";
+    if (kind === "compact" && !activity) {
+      if (compactedLabel(text)) step.state = "completed";
+      else if (text === "正在压缩上下文") step.state = "running";
+      else if (text === "上下文压缩失败") step.state = "failed";
+      else if (text === "已取消上下文压缩") step.state = "cancelled";
+    }
     if (kind === "file" && !activity && fileResult.test(text))
       step.state = text.startsWith("文件修改") ? "failed" : "completed";
     step.title = text;
@@ -137,7 +142,9 @@ function legacyUpdate(last: ExecutionStep | undefined, event: Event) {
         text === "命令未获授权")) ||
     (kind === "compact" &&
       last.action === "compact" &&
-      text === "上下文已压缩") ||
+      (!!compactedLabel(text) ||
+        text === "上下文压缩失败" ||
+        text === "已取消上下文压缩")) ||
     (kind === "file" &&
       last.title.startsWith("正在修改文件") &&
       fileResult.test(text))
@@ -163,6 +170,7 @@ export function transcriptBlocks({
   let generated: Group | undefined;
   const calls = new Map<string, ExecutionStep>();
   for (const event of events) {
+    if (event.activity?.subagent) continue;
     const { seq, kind, text, activity } = event;
     const previous = blocks.at(-1);
     if (kind === "answer" || kind === "steer" || kind === "error") {

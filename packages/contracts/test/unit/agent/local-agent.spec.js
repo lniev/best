@@ -4,7 +4,9 @@ import {
   agentUsageSchema,
   localAgentUsageSchema,
   localCommandSchema,
+  localSnapshotSchema,
   localStreamChangeSchema,
+  localTaskSchema,
 } from '@best/contracts';
 
 test('local usage accepts a window independently of complete consumption counters', () => {
@@ -29,4 +31,109 @@ test('only the agent and explicit toggle are accepted for automatic compaction',
   assert.deepEqual(localCommandSchema.parse(command), command);
   assert.equal(localCommandSchema.safeParse({ ...command, enabled: 1 }).success, false);
   assert.equal(localCommandSchema.safeParse({ ...command, threshold: 1 }).success, false);
+});
+
+test('subagent metadata survives task snapshots and stream events on progress/tool', () => {
+  const task = {
+    id: crypto.randomUUID(),
+    conversationId: crypto.randomUUID(),
+    projectId: crypto.randomUUID(),
+    modelId: 'gpt-5',
+    agentId: 'codex',
+    prompt: 'run subagents',
+    createdAt: 1,
+    status: 'running',
+    events: [
+      {
+        seq: 1,
+        kind: 'progress',
+        text: '',
+        activity: {
+          id: 'a1',
+          action: 'tool',
+          state: 'running',
+          subagent: {
+            key: 'sub-1',
+            name: 'worker',
+            model: 'gpt-5-mini',
+            task: 'inspect',
+            result: 'done',
+            stage: 'spawn',
+          },
+        },
+      },
+    ],
+    changes: [],
+  };
+  const snapshot = { userId: 1, revision: 1, agents: [], projects: [], tasks: [task] };
+  assert.deepEqual(localSnapshotSchema.parse(snapshot), snapshot);
+  assert.deepEqual(localTaskSchema.parse(task), task);
+  const change = { taskId: task.id, from: 0, event: task.events[0] };
+  assert.deepEqual(localStreamChangeSchema.parse(change), change);
+
+  const legacy = {
+    ...task.events[0],
+    activity: { id: 'a2', action: 'tool', state: 'completed' },
+  };
+  assert.deepEqual(
+    localStreamChangeSchema.parse({ taskId: task.id, from: 1, event: legacy }),
+    { taskId: task.id, from: 1, event: legacy },
+  );
+  assert.equal(localTaskSchema.safeParse({ ...task, events: [legacy] }).success, true);
+});
+
+test('subagent metadata rejects forged placement, overlong values, and unknown fields', () => {
+  const task = {
+    id: crypto.randomUUID(),
+    conversationId: crypto.randomUUID(),
+    projectId: crypto.randomUUID(),
+    modelId: 'gpt-5',
+    agentId: 'codex',
+    prompt: 'run subagents',
+    createdAt: 1,
+    status: 'running',
+    events: [],
+    changes: [],
+  };
+  const activity = {
+    id: 'a1',
+    action: 'tool',
+    state: 'running',
+    subagent: { key: 'sub-1' },
+  };
+  const event = (kind, action) => ({
+    seq: 1,
+    kind,
+    text: '',
+    activity: { ...activity, action },
+  });
+  assert.equal(localTaskSchema.safeParse({ ...task, events: [event('answer', 'tool')] }).success, false);
+  assert.equal(localTaskSchema.safeParse({ ...task, events: [event('progress', 'command')] }).success, false);
+  assert.equal(localTaskSchema.safeParse({ ...task, events: [event('output', 'tool')] }).success, false);
+  assert.equal(
+    localStreamChangeSchema.safeParse({
+      taskId: task.id,
+      from: 0,
+      event: event('answer', 'tool'),
+    }).success,
+    false,
+  );
+  const validEvent = event('progress', 'tool');
+  for (const subagent of [
+    { key: '' },
+    { key: 'k'.repeat(65) },
+    { key: 'k', name: 'n'.repeat(101) },
+    { key: 'k', model: 'm'.repeat(129) },
+    { key: 'k', task: 't'.repeat(2001) },
+    { key: 'k', result: 'r'.repeat(6001) },
+    { key: 'k', stage: 'unknown' },
+    { key: 'k', extra: true },
+  ]) {
+    const bad = { ...validEvent, activity: { ...validEvent.activity, subagent } };
+    assert.equal(localTaskSchema.safeParse({ ...task, events: [bad] }).success, false);
+    assert.equal(
+      localStreamChangeSchema.safeParse({ taskId: task.id, from: 0, event: bad }).success,
+      false,
+    );
+  }
 });

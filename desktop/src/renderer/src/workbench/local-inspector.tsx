@@ -16,6 +16,7 @@ import { AgentIcon } from "../agent/management/agent-icon";
 import { statusLabels } from "../agent/transcript";
 import { selectedAgentId } from "../agent/selection";
 import { contextReading } from "../agent/context-usage";
+import { compactedLabel } from "../agent/compaction";
 import { ContextUsageStats } from "@best/workspace/context";
 import { actionIcons, stepStates } from "../agent/activity";
 import { actionLabels, transcriptBlocks } from "../agent/activity-groups";
@@ -25,8 +26,9 @@ import {
   modelLabel as historyModelLabel,
 } from "../agent/engine-options";
 import styles from "./local-inspector.module.css";
+import { ConversationSummary, type SummaryActions } from "./summary-view";
 
-type Props = {
+type Props = SummaryActions & {
   view: "info" | "progress";
   snapshot: LocalSnapshot;
   current: ChatTab;
@@ -212,9 +214,13 @@ function progressRows(task: LocalTask) {
   const rows: { seq: number; icon: typeof Activity; label: string }[] = [];
   for (const block of transcriptBlocks(task)) {
     if (block.kind === "activity") {
-      for (const { seq, action, state } of block.steps) {
-        const label =
-          actionLabels[action] + (state ? " · " + stepStates[state] : "");
+      for (const { seq, action, state, title } of block.steps) {
+        const measured =
+          action === "compact" && state === "completed"
+            ? compactedLabel(title)
+            : undefined;
+        const label = measured ??
+          (actionLabels[action] + (state ? " · " + stepStates[state] : ""));
         rows.push({ seq, icon: actionIcons[action], label });
       }
     } else if (block.kind === "answer") {
@@ -326,7 +332,9 @@ export function LocalInspector(props: Props) {
       task.conversationId === current.conversationId,
   );
   const missing =
-    !local || (current.conversationId && (!selected || !tasks.length));
+    !local ||
+    (current.conversationId &&
+      (!selected || (!tasks.length && !snapshot.branches?.some((b) => b.id === current.conversationId && b.projectId === projectId))));
   const agentId =
     current.kind === "local"
       ? current.conversationId
@@ -350,7 +358,7 @@ export function LocalInspector(props: Props) {
         view,
       ])}
       role="tabpanel"
-      aria-label={view === "info" ? "会话信息" : "执行进度"}
+      aria-label={view === "info" ? "摘要" : "执行进度"}
       className={styles.root}
     >
       {missing ? (
@@ -364,12 +372,19 @@ export function LocalInspector(props: Props) {
             </p>
           )}
           {view === "info" ? (
-            <Information
+            <ConversationSummary
               {...props}
-              project={selected}
               tasks={tasks}
-              modelLabel={labelFor(agentId)}
-            />
+              project={selected}
+              conversationId={current.conversationId}
+            >
+              <Information
+                {...props}
+                project={selected}
+                tasks={tasks}
+                modelLabel={labelFor(agentId)}
+              />
+            </ConversationSummary>
           ) : (
             progress(tasks, taskModelLabel)
           )}

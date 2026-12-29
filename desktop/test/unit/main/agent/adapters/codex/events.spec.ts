@@ -1,5 +1,6 @@
 import type { AgentTurn } from '@best/agent-core'
 import { expect, it, vi } from 'vitest'
+import { codexCollab } from '../../../../../../src/main/agent/adapters/codex/collab'
 import { codexEvents } from '../../../../../../src/main/agent/adapters/codex/events'
 
 function capture() {
@@ -128,4 +129,175 @@ it('reports Codex edits once per target, including full files, moves and refresh
     [{ path: 'd', after: null, phase: 'done', id: 'c1' }],
     [{ path: 'e', phase: 'done', id: 'c1' }],
   ])
+})
+
+it('dedupes subAgentActivity reports per item and keys children by agent path', () => {
+  const { send, calls } = capture()
+  const started = {
+    type: 'subAgentActivity',
+    id: 'a',
+    kind: 'started',
+    agentThreadId: 'private-thread',
+    agentPath: '/root/blue',
+    model: 'test-model',
+  }
+  send('item/started', { item: started })
+  send('item/completed', { item: started })
+  const running = calls.filter(([kind, , activity]) => kind === 'progress' && activity?.state === 'running')
+  expect(running).toHaveLength(1)
+  send('item/completed', {
+    item: {
+      type: 'subAgentActivity',
+      id: 'b',
+      kind: 'completed',
+      agentThreadId: 'private-thread',
+      agentPath: '/root/blue',
+    },
+  })
+  const completed = calls.filter(([kind, , activity]) => kind === 'progress' && activity?.state === 'completed')
+  expect(completed).toHaveLength(1)
+  const [kind, , finished] = completed[0]
+  expect(kind).toBe('progress')
+  expect(finished?.subagent).toMatchObject({ key: running[0][2]?.subagent?.key, name: 'blue' })
+  expect(JSON.stringify(calls)).not.toContain('private-thread')
+})
+
+it('tracks legacy collabAgentToolCall spawns by id and leaks no stranger messages', () => {
+  const { send, calls } = capture()
+  const spawn = { type: 'collabAgentToolCall', id: 'spawn', tool: 'spawnAgent' }
+  send('item/started', { item: { ...spawn, prompt: 'fix UI', receiverThreadIds: [] } })
+  send('item/completed', {
+    item: { ...spawn, prompt: 'fix UI', receiverThreadIds: ['worker'], status: 'completed' },
+  })
+  const running = calls.filter(([kind, , activity]) => kind === 'progress' && activity?.state === 'running')
+  expect(running).toHaveLength(1)
+  expect(running[0][2]?.subagent).toMatchObject({ task: 'fix UI' })
+  const key = running[0][2]?.subagent?.key
+  send('item/started', { item: { ...spawn, id: 'spawn-2', prompt: 'fix API', receiverThreadIds: [] } })
+  send('item/completed', {
+    item: { ...spawn, id: 'spawn-2', prompt: 'fix API', receiverThreadIds: ['worker2'], status: 'completed' },
+  })
+  send('item/started', { item: { ...spawn, id: 'wait', tool: 'wait', receiverThreadIds: ['worker', 'worker2'] } })
+  send('item/completed', {
+    item: {
+      ...spawn,
+      id: 'wait',
+      tool: 'wait',
+      receiverThreadIds: ['worker', 'worker2'],
+      agentsStates: {
+        worker: { status: 'completed', message: 'OK' },
+        worker2: { status: 'errored' },
+        stranger: { status: 'completed', message: 'private' },
+      },
+    },
+  })
+  const updates = calls.filter(([kind, , activity]) => kind === 'progress' && activity?.subagent?.key === key)
+  const last = updates[updates.length - 1][2]
+  expect(last?.subagent).toMatchObject({ task: 'fix UI', result: 'OK' })
+  const failed = calls.filter(([kind, , activity]) => kind === 'progress' && activity?.state === 'failed')
+  expect(failed.length).toBeGreaterThan(0)
+  expect(failed.every(([, , activity]) => activity?.subagent?.key !== key)).toBe(true)
+  expect(JSON.stringify(calls)).not.toContain('private')
+})
+
+it('collects child agent messages into the parent result without leaking unrelated turns', () => {
+  const emit = vi.fn<AgentTurn['emit']>()
+  const turn = {
+    root: '/project',
+    task: {
+      id: 'task',
+      projectId: 'project',
+      conversationId: 'conversation',
+      modelId: 'default',
+      agentId: 'codex',
+      prompt: 'check',
+      status: 'running',
+      createdAt: 0,
+      changes: [],
+      events: [],
+    },
+    history: [],
+    signal: new AbortController().signal,
+    active() {},
+    bind() {},
+    approve: async () => false,
+    emit,
+  } as unknown as AgentTurn
+  const { parent, child } = codexCollab(turn)
+  parent('item/started', {
+    type: 'subAgentActivity',
+    id: 'a',
+    kind: 'started',
+    agentThreadId: 'thread',
+    agentPath: '/root/ui',
+  })
+  const key = emit.mock.calls[0]?.[2]?.subagent?.key
+  child('thread', 't1', 'item/completed', { item: { type: 'agentMessage', id: 'm1', text: 'private-sentinel' } })
+  child('thread', 't1', 'turn/started', {})
+  child('thread', 't2', 'item/completed', { item: { type: 'agentMessage', id: 'm2', text: 'private-sentinel' } })
+  child('thread', 't1', 'item/completed', {
+    item: { type: 'agentMessage', id: 'm3', phase: 'commentary', text: 'private-sentinel' },
+  })
+  child('thread', 't1', 'item/completed', { item: { type: 'agentMessage', id: 'm1', text: 'done' } })
+  child('thread', 't1', 'item/completed', {
+    item: {
+      type: 'commandExecution',
+      id: 'cmd1',
+      command: 'cat secret',
+      aggregatedOutput: 'secret-output',
+      exitCode: 0,
+    },
+  })
+  child('thread', 't1', 'turn/completed', { turn: { status: 'completed' } })
+  child('other-thread', 't2', 'item/completed', { item: { type: 'agentMessage', text: 'private-sentinel' } })
+  child('thread', 't9', 'item/completed', { item: { type: 'agentMessage', text: 'private-sentinel' } })
+  const progress = emit.mock.calls.filter(
+    ([kind, , activity]) => kind === 'progress' && activity?.subagent?.key === key,
+  )
+  const last = progress[progress.length - 1][2]
+  expect(last?.state).toBe('completed')
+  expect(last?.subagent).toMatchObject({ name: 'ui', result: 'done' })
+  expect(JSON.stringify(emit.mock.calls)).not.toContain('private-sentinel')
+  expect(JSON.stringify(emit.mock.calls)).not.toContain('secret')
+  const command = emit.mock.calls.find(([kind, text]) => kind === 'progress' && text.includes('已执行命令'))
+  expect(command).toBeTruthy()
+  expect(command?.[1]).toContain('已执行命令')
+  expect(JSON.stringify(command)).not.toContain('secret-output')
+})
+
+it('reports failed receiver-less spawns once and completes registered sub-agent activities', () => {
+  const { send, calls } = capture()
+  const progress = () => calls.filter(([kind]) => kind === 'progress').map(([, , activity]) => activity)
+  const spawn = (id: string, status: string) => {
+    send('item/started', { item: { type: 'collabAgentToolCall', id, tool: 'spawnAgent', prompt: 'p' } })
+    send('item/completed', { item: { type: 'collabAgentToolCall', id, tool: 'spawnAgent', prompt: 'p', status } })
+  }
+  spawn('missing', 'failed')
+  expect(progress().filter((activity) => activity?.state === 'failed')).toHaveLength(1)
+  spawn('ok', 'completed')
+  expect(progress().filter((activity) => activity?.state === 'failed')).toHaveLength(1)
+  const activity = {
+    type: 'subAgentActivity',
+    id: 'child-d',
+    kind: 'started',
+    agentThreadId: 'child-d',
+    agentPath: '/root/d',
+  }
+  send('item/started', { item: activity })
+  send('item/completed', { item: activity })
+  const running = progress().filter(
+    (activity) => activity?.subagent?.name === 'd' && activity?.state === 'running',
+  )
+  expect(running).toHaveLength(1)
+  const key = running[0]?.subagent?.key
+  const wait = { type: 'collabAgentToolCall', id: 'wait-d', tool: 'wait', receiverThreadIds: ['child-d'] }
+  send('item/started', { item: wait })
+  send('item/completed', {
+    item: { ...wait, agentsStates: { 'child-d': { status: 'completed', message: 'OK' } } },
+  })
+  const last = progress()
+    .filter((activity) => activity?.subagent?.key === key)
+    .at(-1)
+  expect(last?.state).toBe('completed')
+  expect(last?.subagent).toMatchObject({ name: 'd', result: 'OK' })
 })

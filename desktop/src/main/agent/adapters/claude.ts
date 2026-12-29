@@ -17,6 +17,7 @@ import { claudeUsage } from './claude-usage'
 import { launch, programEnv, readOnlyLauncher, type Program } from './process'
 import { approveClaude } from './tool-permission'
 import { parseImagePart, recordStructuredImages, type StructuredImage } from './image-recording'
+import { delegate, delegateInfo } from './delegate'
 
 // 识别 CUA 相关工具名；是否放行由 canUseTool 的精确校验决定。
 function isCuaName(name: string, sourceName: unknown) {
@@ -173,7 +174,7 @@ function claudeTools(turn: AgentTurn) {
   const calls = new Map<string, ClaudeToolCall>()
   function report(title: string, activity: AgentActivity) {
     const { action } = activity
-    turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', title, activity)
+    turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', activity.subagent ? '子智能体' : title, activity)
   }
   return {
     start(key: string, name: string, input: unknown) {
@@ -182,6 +183,14 @@ function claudeTools(turn: AgentTurn) {
       if (!call) {
         const [action, title] = claudeTool(name)
         const activity: AgentActivity = { id: 't' + (calls.size + 1), action, state: 'running' }
+        if (activity.action === 'tool') {
+          const meta = delegate(turn.task.id, activity.id, name)
+          if (meta) {
+            // Only the description of an Agent/Task tool input becomes the task summary.
+            const info = delegateInfo('claude', name, input)
+            activity.subagent = info ? { ...meta, ...info } : meta
+          }
+        }
         call = { title, activity, name }
         calls.set(key, call)
         report(title, activity)
@@ -205,6 +214,7 @@ function claudeTools(turn: AgentTurn) {
         if (images.length) recordStructuredImages(turn, images)
       }
       call.activity = { ...call.activity, state }
+      if (call.activity.subagent) call.activity.subagent = { ...call.activity.subagent, stage: 'update' }
       finishEdit(turn, call, result)
       report(call.title, call.activity)
     },

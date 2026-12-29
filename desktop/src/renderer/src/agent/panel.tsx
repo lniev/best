@@ -584,6 +584,7 @@ export function AgentWorkspace({
       approval
     ),
   });
+  const contextAction = contextUsage.matches(draft) && !!project?.authorized && !picker.pending;
   const valid =
     !skills.blocked &&
     !disabled &&
@@ -1460,7 +1461,7 @@ export function AgentWorkspace({
             viewport={scroll}
             active={visible}
             target={find?.conversation === first?.conversationId ? find : undefined}
-            read={() => turns.flatMap(taskMessages)}
+            read={() => turns.flatMap((task) => task.compact ? [] : taskMessages(task))}
             onJump={() => { follow.current = false; }}
             onClose={() => setFind(undefined)}
           />
@@ -1585,15 +1586,15 @@ export function AgentWorkspace({
                   }}
                 >
                   <ChatInput
-                    canSend={!!valid}
+                    canSend={contextAction || !!valid}
                     sending={false}
-                    canStop={!!selectedTask && !valid}
-                    submitLabel={queueable && !steerId ? "加入队列" : undefined}
+                    canStop={!!selectedTask && !valid && !contextAction}
+                    submitLabel={queueable && !steerId && !contextAction ? "加入队列" : undefined}
                     onStop={() =>
                       selectedTask &&
                       submitCommand({ op: "cancel", taskId: selectedTask.id })
                     }
-                    scheduled={!!delay}
+                    scheduled={!!delay && !contextAction}
                     disabled={disabled}
                     controls={
                       project && (
@@ -1783,6 +1784,15 @@ export function AgentWorkspace({
             requestAnimationFrame(() => field.current?.focus());
           }}
           onGuideInput={onGuideInput}
+          onAddSource={
+            showingLocal &&
+            project?.authorized &&
+            !historyOnly &&
+            !disabled &&
+            !picker.pending
+              ? () => picker.pickFiles()
+              : undefined
+          }
           onFork={onFork}
           sessionActions={sessions}
           onSessions={showSessions}

@@ -18,7 +18,7 @@ import {
   Quote,
 } from "lucide-react";
 import { display as visible } from "../review/review";
-import { ActivityGroup } from "./activity";
+import { ActivityGroup, CompactionTurn } from "./activity";
 import { TurnChangeCard } from "./turn-change-card";
 import { SkillUses } from "./chat-skills";
 import { transcriptBlocks } from "./activity-groups";
@@ -233,7 +233,12 @@ function GuideCards({
   );
 }
 
-export const TaskTurn = memo(function TaskTurn({
+export const TaskTurn = memo(function TaskTurn(props: Parameters<typeof MessageTurn>[0]) {
+  if (props.task.compact) return <CompactionTurn task={props.task} />;
+  return <MessageTurn {...props} />;
+});
+
+function MessageTurn({
   task,
   agentName,
   modelName,
@@ -327,11 +332,9 @@ export const TaskTurn = memo(function TaskTurn({
       <header className={styles.activity}>
         <AgentIcon agent={task.agentId} size={15} />
         <strong>{agentName}</strong>
-        {!task.compact && (
-          <bdi title={modelName} className={step.model}>
-            {modelName}
-          </bdi>
-        )}
+        <bdi title={modelName} className={step.model}>
+          {modelName}
+        </bdi>
         <span className={styles.status} data-status={task.status} role="status">
           {statusLabels[task.status]}
         </span>
@@ -388,7 +391,13 @@ export const TaskTurn = memo(function TaskTurn({
             const row = steps.get(part.sourceSeq ?? -1);
             return row ? [row] : [];
           });
-          return rows.length ? <ActivityGroup steps={rows} completed={task.status === "completed"} /> : null;
+          return rows.length ? (
+            <ActivityGroup
+              steps={rows}
+              completed={task.status === "completed"}
+              compactRows={task.agentId === "kimi" || task.agentId === "codex"}
+            />
+          ) : null;
         },
         image(part, items) {
           if (!active || !authorized) return null;
@@ -459,4 +468,4 @@ export const TaskTurn = memo(function TaskTurn({
       )}
     </article>
   );
-});
+}

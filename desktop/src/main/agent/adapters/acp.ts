@@ -24,6 +24,8 @@ import { claimsCua, cuaTitleLabel, resolveCuaCall } from './cui-acp'
 import { computerUseServer } from './computer-use'
 import { parseImagePart, recordStructuredImages, type StructuredImage } from './image-recording'
 import { contextWindow } from './usage'
+import { KimiContext } from './kimi-context'
+import { delegate, delegateInfo, delegateResult } from './delegate'
 
 // Prompt image blocks adapted from Orca acp-prompt-content.ts (MIT, desktop/third-party/orca-LICENSE.txt).
 // Only host-validated turn.input.images (data:image/...;base64,...) are forwarded.
@@ -38,6 +40,12 @@ function acpImageBlocks(images: readonly string[]): AcpImageBlock[] {
 }
 
 export async function runAcp(program: Program, turn: AgentTurn, negotiated?: (resume: boolean) => void) {
+  if (turn.task.compact) {
+    ensure(turn.task.agentId === 'kimi' && turn.nativeId?.trim() && !turn.input?.images.length,
+      '仅可压缩已建立的 Kimi 会话')
+    await connectAcp(program, turn.root, turn.signal, { turn, negotiated, selected: 'default' })
+    return
+  }
   // Images are only rejected once the ACP agent's prompt capability is known.
   let selected = turn.task.modelId
   let defaultEffort = turn.model?.defaultEffort
@@ -148,11 +156,23 @@ function acpToolImages(update: ToolCallUpdate): StructuredImage[] {
   return images
 }
 
+// Final Kimi Agent output: only public text content parts; never rawOutput,
+// thoughts or intermediate statuses.
+function acpFinalText(update: ToolCallUpdate): string | undefined {
+  const parts: string[] = []
+  for (const item of Array.isArray(update.content) ? update.content : []) {
+    if (item.type !== 'content') continue
+    const inner = item.content as unknown as { type?: unknown; text?: unknown }
+    if (inner?.type === 'text' && typeof inner.text === 'string') parts.push(inner.text)
+  }
+  return parts.join('\n').trim() || undefined
+}
+
 // A summary chunk can precede the first status. Only publish the lifecycle,
 // keeping the provider ID, summarized history and error details off the journal.
 function acpCompactions(turn: AgentTurn) {
   const seen = new Map<string, AgentActivity>()
-  return (key: string, status: string) => {
+  return (key: string, status: string, detail?: string) => {
     if (typeof key !== 'string' || !key.trim() || key.length > 1024) return
     const previous = seen.get(key)
     if (previous && (previous.state !== 'running' || status === 'in_progress')) return
@@ -170,7 +190,7 @@ function acpCompactions(turn: AgentTurn) {
       state: status === 'in_progress' ? 'running' : status,
     }
     seen.set(key, activity)
-    turn.emit('compact', text, activity)
+    turn.emit('compact', detail ? text + ' · ' + detail : text, activity)
   }
 }
 
@@ -182,6 +202,9 @@ function acpTools(turn: AgentTurn) {
     activity: AgentActivity
     kind?: ToolKind
     cua: boolean
+    // Recognized subagent name kept for follow-up updates (e.g. Kimi's first
+    // update only has title "Agent", later ones drop the tool name).
+    delegateName?: string
   }
   const calls = new Map<string, AcpCall>()
   const edits = new Map<string, Map<string, AcpFile>>()
@@ -223,6 +246,30 @@ function acpTools(turn: AgentTurn) {
           ? 'running'
           : (update.status ?? previous?.state ?? 'running')
     const activity: AgentActivity = { id: previous?.id ?? 'a' + ++sequence, action, state }
+    const delegateName = prior?.delegateName ?? toolName ?? update.title?.trim()
+    if (action === 'tool' && !cua) {
+      const meta = previous?.subagent ?? delegate(turn.task.id, activity.id, delegateName)
+      if (meta) {
+        const next = { ...meta, stage: previous?.subagent ? ('update' as const) : ('spawn' as const) }
+        // Only the official Kimi Agent tool supplies a task summary, and only a
+        // completed update supplies its public text result.
+        // Kimi may only reveal the exact tool name on a later update, so use the
+        // recognized delegate name; never guess from a non-exact title.
+        if (turn.task.agentId === 'kimi' && (delegateName === 'Agent' || delegateName === 'Task')) {
+          const info = delegateInfo('kimi', delegateName, update.rawInput)
+          if (info) {
+            if (info.task) next.task = info.task
+            if (info.name) next.name = info.name
+            if (info.model) next.model = info.model
+          }
+          if (phase !== 'denied' && update.status === 'completed') {
+            const result = delegateResult(acpFinalText(update))
+            if (result) next.result = result
+          }
+        }
+        activity.subagent = next
+      }
+    }
     const { id } = activity
     // An update can add locations or a diff without changing the visible row.
     if (turn.fileEdit && action === 'edit') {
@@ -244,9 +291,18 @@ function acpTools(turn: AgentTurn) {
       activity,
       kind,
       cua,
+      // Persist only an explicitly recognized subagent; ordinary tools stay unchanged.
+      ...(activity.subagent ? { delegateName } : {}),
     })
-    if (previous?.state === state && previous.action === action && prior?.title === title) return
-    turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', title, activity)
+    if (
+      previous?.state === state &&
+      previous.action === action &&
+      prior?.title === title &&
+      // A task description first appearing on an otherwise identical row is new info.
+      previous?.subagent?.task === activity.subagent?.task &&
+      !activity.subagent?.result
+    ) return
+    turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', activity.subagent ? '子智能体' : title, activity)
   }
 }
 
@@ -485,9 +541,11 @@ async function connectAcp(
   const previews = acpCommandPreviews()
   let id: string | undefined
   let sending = false
+  let kimi: KimiContext | undefined
   const injectedNames = new Set<string>()
   const connection = client({ name: 'Best' })
     .onRequest('session/request_permission', async ({ params }) => {
+      if (!sending || turn?.task.compact) return { outcome: { outcome: 'cancelled' as const } }
       // Orca acp-structured-permission-handler.ts (MIT). Best owns scoped
       // grants. Even a confirmed full-access turn never persists allow_always.
       const option = params.options.find((p) => p.kind === 'allow_once')
@@ -545,9 +603,10 @@ async function connectAcp(
       return { outcome: { outcome: 'cancelled' as const } }
     })
     .onNotification('session/update', ({ params }) => {
-      if (!turn || !id || !sending || params.sessionId !== id || signal.aborted) return
       const update = params.update
-      if (!update) return
+      if (!turn || !update || signal.aborted) return
+      if (kimi?.update(params.sessionId, update)) return
+      if (!id || !sending || params.sessionId !== id) return
       if (update.sessionUpdate === 'usage_update') {
         const context = contextWindow(update.used, update.size)
         if (context) turn.usage?.(context)
@@ -578,6 +637,8 @@ async function connectAcp(
       ),
     )
   const agent = connection.agent
+  if (turn?.task.agentId === 'kimi' && compact)
+    kimi = new KimiContext(turn, AbortSignal.any([signal, connection.signal]), compact)
   async function writeConfig(sessionId: string, configId: string, value: string | boolean) {
     const reply = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
       'session/set_config_option',
@@ -637,7 +698,7 @@ async function connectAcp(
       computerUseMcp,
     ].filter((item): item is { name: string; url: string; token: string } => item != null)
     const mcpServers =
-      capabilities?.mcpCapabilities?.http === true
+      !turn?.task.compact && capabilities?.mcpCapabilities?.http === true
       ? mcpList.map((item) => ({
           name: item.name,
           type: 'http' as const,
@@ -714,6 +775,23 @@ async function connectAcp(
       config = created.configOptions
     }
     turn.active()
+    const sessionId = id
+    ensure(sessionId?.trim(), 'Agent 未返回有效会话，本轮未发送')
+    const command = async (name: 'compact' | 'usage', cancellationSignal: AbortSignal) => {
+      const result = await agent.request<PromptResponse>(
+        'session/prompt',
+        { sessionId, prompt: [{ type: 'text', text: '/' + name }] },
+        { cancellationSignal, stopWaitingOnCancel: true },
+      )
+      ensure(result.stopReason === 'end_turn', 'Kimi 命令未正常结束')
+    }
+    if (turn.task.compact) {
+      ensure(kimi && sessionId === turn.nativeId, '无法确认原 Kimi 会话')
+      kimi.ready(sessionId)
+      await kimi.compact(command)
+      await kimi.finish(command)
+      return
+    }
     // Orca kimi-acp-launch-spec.ts and acp-live-permission-mode.ts (MIT).
     // A resumed Kimi session can report default while actually enforcing auto.
     // Reset on every handshake, before sending input. The host answers
@@ -743,8 +821,6 @@ async function connectAcp(
       }
     }
     const { selected, defaultEffort } = action
-    const sessionId = id
-    ensure(sessionId?.trim(), 'Agent 未返回有效会话，本轮未发送')
     const write = (key: string, value: string | boolean) => writeConfig(sessionId, key, value)
     if (selected !== 'default') config = await selectAcpModel(config, selected, write, signal)
     await applyAcpControls(turn, config, defaultEffort, write)
@@ -757,6 +833,7 @@ async function connectAcp(
     const text = visualActive
       ? [turn.input?.text ?? turn.task.prompt, visual.instructions].join('\n')
       : turn.input?.text ?? turn.task.prompt
+    kimi?.ready(sessionId)
     sending = true
     if (visualActive) turn.emit('progress', '启用技能 · 视觉验收')
     const response = await agent.request<PromptResponse>(
@@ -768,6 +845,8 @@ async function connectAcp(
       options,
     )
     ensure(response.stopReason === 'end_turn', 'ACP 任务未正常结束')
+    sending = false
+    await kimi?.finish(command)
   } finally {
     sending = false
     injectedNames.clear()

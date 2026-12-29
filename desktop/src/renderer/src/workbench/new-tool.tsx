@@ -37,7 +37,7 @@ const tiles = [
 
 const more = [
   ["files", "文件树", Files],
-  ["info", "会话信息", Info],
+  ["info", "摘要", Info],
   ["progress", "执行进度", Activity],
   ["computer", "电脑操作", MonitorCog],
 ] as const;

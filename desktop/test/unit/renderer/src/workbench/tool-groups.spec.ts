@@ -111,6 +111,41 @@ it("opens a fresh side chat without reusing another draft or a live conversation
   expect(group.active).toBe(third.id);
 });
 
+it("reuses a bound side conversation tab after switching away and keeps drafts separate", () => {
+  const conversationId = randomUUID();
+  const side = { kind: "side", id: "bound", projectId, conversationId } as const;
+  const summary = { id: "info", kind: "info", projectId } as const;
+  const opened = addTool(addTool(emptyGroup, side), summary);
+  const reopened = addTool(
+    opened,
+    { kind: "side", id: "another", projectId, conversationId },
+  );
+  expect(reopened.tabs.map((tab) => tab.id)).toEqual([side.id, summary.id]);
+  expect(reopened.active).toBe(side.id);
+  const foreign = addTool(reopened, {
+    kind: "side",
+    id: "foreign",
+    projectId: other,
+    conversationId,
+  });
+  expect(foreign.tabs.map((tab) => tab.id)).toEqual([
+    side.id,
+    summary.id,
+    "foreign",
+  ]);
+  const draftA = { kind: "side", id: "draft-a", projectId } as const;
+  const draftB = { kind: "side", id: "draft-b", projectId } as const;
+  const drafts = addTool(addTool(foreign, draftA), draftB);
+  expect(drafts.tabs.map((tab) => tab.id)).toEqual([
+    side.id,
+    summary.id,
+    "foreign",
+    draftA.id,
+    draftB.id,
+  ]);
+  expect(drafts.active).toBe(draftB.id);
+});
+
 it("swaps split panes, promotes the remaining one on close and hides an empty group", () => {
   const split = {
     ...addTool(addTool(emptyGroup, home), files),

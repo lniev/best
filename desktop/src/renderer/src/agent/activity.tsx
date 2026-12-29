@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import type { LocalTask } from "@best/desktop-sdk";
 import {
   Brain,
   ChevronRight,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { display } from "../review/review";
 import { actionLabels, type ExecutionStep } from "./activity-groups";
+import { compactedLabel, compactionState, isCompaction } from "./compaction";
 import styles from "./activity.module.css";
 
 export const actionIcons = {
@@ -128,13 +130,92 @@ function Step({ item, holdOpen }: { item: ExecutionStep; holdOpen(): void }) {
   );
 }
 
+// Adapted from Orca NativeChatCompactionRow (MIT, desktop/third-party/orca-LICENSE.txt).
+// Keep the provider's boundary visible even when ordinary tool calls collapse.
+function CompactionRow({
+  state,
+  text,
+  detail,
+}: {
+  state: ExecutionStep["state"];
+  text?: string;
+  detail?: string;
+}) {
+  const label = {
+    completed: compactedLabel(text ?? "") ?? "上下文已压缩",
+    running: "正在压缩上下文…",
+    pending: "等待压缩上下文",
+    cancelled: "已取消压缩",
+    failed: "压缩失败",
+    interrupted: "压缩已中断",
+  }[state ?? "interrupted"];
+  const Icon = state === "failed" ? CircleAlert : Minimize2;
+  return (
+    <div className={styles.compaction} data-state={state} role="status">
+      <Icon aria-hidden size={13} />
+      <span>
+        {label}
+        {detail && detail !== label && <small>{display(detail)}</small>}
+      </span>
+    </div>
+  );
+}
+
+export function CompactionTurn({ task }: { task: LocalTask }) {
+  const event = task.events.findLast(isCompaction);
+  const state = compactionState(task);
+  const detail =
+    state === "failed"
+      ? task.events.findLast((row) => row.kind === "error")?.text
+      : undefined;
+  return (
+    <article data-turn-id={task.id}>
+      <CompactionRow state={state} text={event?.text} detail={detail} />
+    </article>
+  );
+}
+
+type GroupProps = {
+  steps: ExecutionStep[];
+  completed: boolean;
+};
+
 export function ActivityGroup({
   steps,
   completed,
-}: {
-  steps: ExecutionStep[];
-  completed: boolean;
-}) {
+  compactRows,
+}: GroupProps & { compactRows?: boolean }) {
+  if (!compactRows || !steps.some((item) => item.action === "compact"))
+    return <ToolGroup steps={steps} completed={completed} />;
+  const groups: ReactNode[] = [];
+  let start = 0;
+  for (const [index, step] of steps.entries()) {
+    if (step.action !== "compact") continue;
+    if (index > start)
+      groups.push(
+        <ToolGroup
+          key={steps[start].seq}
+          steps={steps.slice(start, index)}
+          completed={completed}
+        />,
+      );
+    groups.push(
+      <CompactionRow key={step.seq} state={step.state} text={step.title} />,
+    );
+    start = index + 1;
+  }
+  if (start < steps.length)
+    groups.push(
+      <ToolGroup
+        key={steps[start].seq}
+        steps={steps.slice(start)}
+        completed={completed}
+      />,
+    );
+  return groups;
+}
+
+function ToolGroup({ steps, completed }: GroupProps) {
   const [manual, setManual] = useState<boolean>();
   const id = useId();
   const { label, active, problem } = heading(steps);

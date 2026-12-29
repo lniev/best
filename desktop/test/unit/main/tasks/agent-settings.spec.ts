@@ -137,19 +137,71 @@ const setPath = { op: 'agentPath', agentId, reset: false } as const
 const start = { op: 'start', agentId, modelId: 'default', prompt: 'test' } as const
 
 local('persists the automatic compaction switch per account only for supported agents', async () => {
-  const { open } = fixture()
+  const { open, addPreset } = fixture()
+  addPreset('kimi')
   const first = open()
-  const [codex, acp] = (await first.snapshot()).agents
+  const [codex, acp, kimi] = (await first.snapshot()).agents
   expect(codex.autoCompact).toBe(true)
   expect(acp.autoCompact).toBeUndefined()
+  expect(kimi.autoCompact).toBe(true)
   const toggle = { op: 'setAutoCompact', agentId, enabled: false } as const
   await expect(first.send({ ...toggle, agentId: 'acp' })).rejects.toThrow('不支持')
   expect((await first.send(toggle)).agents[0].autoCompact).toBe(false)
+  expect((await first.snapshot()).agents[2].autoCompact).toBe(true)
+  await first.send({ ...toggle, agentId: 'kimi' })
   await first.close()
   const reopened = open()
   expect((await reopened.snapshot()).agents[0].autoCompact).toBe(false)
-  expect((await open(2).snapshot()).agents[0].autoCompact).toBe(true)
+  expect((await open(2).snapshot()).agents.map(a => a.autoCompact)).toEqual([true, undefined, true])
   expect((await reopened.send({ ...toggle, enabled: true })).agents[0].autoCompact).toBe(true)
+  expect((await reopened.snapshot()).agents[2].autoCompact).toBe(false)
+})
+
+local('does not expose manual or automatic Kimi maintenance without native resume support', async () => {
+  const { open, addPreset, extra } = fixture()
+  addPreset('kimi')
+  extra[0].info.resume = false
+  const one = open()
+  expect((await one.snapshot()).agents[2].autoCompact).toBeUndefined()
+  await expect(one.send({ op: 'setAutoCompact', agentId: 'kimi', enabled: true })).rejects.toThrow('不支持')
+})
+
+local('persists the Kimi post-compaction reading and resumes the same conversation without replay', async () => {
+  const { open, addPreset, run } = fixture()
+  addPreset('kimi')
+  run.mockImplementation(async turn => {
+    turn.bind('kimi-real-handle-fixture')
+    if (!turn.task.compact) {
+      turn.emit('answer', '答复')
+      turn.usage?.({ input: 820, output: 90, total: 910, scope: 'session', used: 910, window: 1000 })
+      return
+    }
+    turn.emit('compact', '正在压缩上下文', { id: 'k', action: 'compact', state: 'running' })
+    turn.usage?.({ input: 16, output: 4, total: 20, scope: 'session', used: 20, window: 1000 })
+    turn.emit('compact', '上下文已压缩 · 910 → 955 Token', { id: 'k', action: 'compact', state: 'completed' })
+    turn.usage?.({ input: 860, output: 95, total: 955, scope: 'session', used: 955, window: 1000 })
+  })
+  const one = open()
+  const projectId = (await one.send({ op: 'pick' })).projects[0].id
+  const input = { ...start, agentId: 'kimi' as const, projectId, taskId: randomUUID() }
+  const { activeConversationId: conversationId } = await one.send(input)
+  expect((await one.snapshot()).tasks.map(t => t.status)).toEqual(['completed', 'completed'])
+  await one.close()
+  const two = open()
+  const after = await two.snapshot()
+  expect(after.tasks[1]).toMatchObject({
+    compact: true, conversationId, agentId: 'kimi', status: 'completed',
+    usage: { input: 860, output: 95, total: 955, scope: 'session', used: 955, window: 1000 },
+  })
+  expect(after.tasks[1].usage?.tokensPerSecond).toBeUndefined()
+  expect(after.tasks[1].events.at(-1)?.text).toContain('910 → 955')
+  expect(run).toHaveBeenCalledTimes(2)
+  await two.send({ ...input, conversationId, taskId: randomUUID() })
+  const latest = (await two.snapshot()).tasks.at(-1)
+  expect(latest?.status).toBe('completed')
+  expect(latest?.usage?.tokensPerSecond).toBeUndefined()
+  expect(run).toHaveBeenCalledTimes(3)
+  expect(run.mock.calls[2][0].nativeId).toBe('kimi-real-handle-fixture')
 })
 
 local(

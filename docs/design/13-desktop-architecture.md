@@ -52,6 +52,10 @@ Best Cloud → Codex App Server → ACP → Claude Agent SDK → 多 Agent 交�
 
 [Codex 适配器](../../desktop/src/main/agent/adapters/codex/index.ts)按请求将文本和图片传入 `turn/start`。主聊和侧聊复用发送入口，当前配置下的纯文字补充只对运行中的同一线程、同一回合调用 `turn/steer`。只读配置需要核对程序应答，拒绝提升权限。[通知处理](../../desktop/src/main/agent/adapters/codex/events.ts)只使用公开摘要，区分累计用量和最近一次上下文占用。压缩调用 `thread/compact/start`，以匹配的实际完成通知为准。排队消息在上一轮成功后直接派发，失败、取消、中断时不重放。Claude SDK 支持图文，其他文本引擎拒绝不支持的图片输入。
 
+[Kimi Code 的 ACP 上下文处理](../../desktop/src/main/agent/adapters/kimi-context.ts)沿用 Orca 的会话命令识别和压缩回合处理。普通回答结束后仍短暂接收同会话的 `usage_update`。Kimi 已明确声明内置 `/usage` 时，在关闭连接前读取当前窗口和会话累计量。此过程不再接受工具权限请求，命令原文不进入消息，采集失败不影响已完成的回答。
+
+压缩要求原生会话可以续接，且 Kimi 声明了内置 `/compact`。主进程仅发送这条命令，不切换模型、不附加图片、指令或工具。Kimi 2.11 的 `end_turn` 可能仅代表后台压缩已启动。只有当前会话明确报告完成才更新边界，并重新读取用量。等待超时、断连、失败或取消时不将排队的消息自动发出。Codex 和 Kimi 各自按本机账号保存开关，主聊和侧聊共享同一 Agent 的开关，按项目、会话和 Agent 独立判断用量。自动阈值为 90%，只接受有效且非估算的最新窗口读数，连续高位不重复派发。
+
 [云端聊天](../../packages/workspace/src/chat/_components/chat-composer.tsx)通过浏览器提供的文件构造本地目录索引，发送时只包含实际选择的内容，不开放原生文件系统。云端正文和附件使用[消息契约](../../packages/contracts/src/agent/message.ts)，普通聊天请求上限 12 MiB。附件与 MCP、插件和重试请求互斥。服务端[校验图片和消息摘要](../../server/src/modules/agent/conversation/attachments.ts)，[模型绑定层](../../server/src/modules/agent/model/bound-chat-model.ts)只在本轮请求组装模型输入。新增的可空 `messages.attachment_meta` 仅包含名称、版本和校验摘要。用量可选帧 `data-usage` 仅在供应商完整报告时发送。共享工作台按登录身份和会话 ID 隔离纯文字队列，并为每个队列项记录选定的模型，核对 SSE 成功终态和历史末条后才取下一条。
 
 ### 聊天消息和产物

@@ -11,6 +11,7 @@ import { computerUseServer, isComputerTool, isComputerUseServer } from '../compu
 import { sampleCodexPrompt } from './composer-predictions'
 import { codexInput } from '../input'
 import { codexEvents, compactionEvent } from './events'
+import { codexCollab } from './collab'
 import { codexImages } from './generated-images'
 import { codexApproval, codexPermissions } from './permissions'
 import { projectSkillExclusions } from './project-skill-exclusions'
@@ -390,7 +391,8 @@ export async function runCodex(program: Program, turn: AgentTurn) {
         let turnId: string | null = null
         const rollout = readString(readRecord(readRecord(start).thread), 'path')
         const images = codexImages(turn, threadId, program.env, rollout)
-        const events = codexEvents(turn, images)
+        const collab = codexCollab(turn)
+        const events = codexEvents(turn, images, collab)
         const announced = new Map<string, Record<string, unknown>>()
         let compacted = false
         const interrupt = () => {
@@ -456,6 +458,13 @@ export async function runCodex(program: Program, turn: AgentTurn) {
               })
               .catch(end.reject)
             return
+          }
+          if (!current && id == null && threadId && turnId && eventTurn && !finished && !turn.signal.aborted) {
+            const childId = readCodexThreadId(params)
+            if (childId) {
+              collab.child(childId, eventTurn, method, params)
+              return
+            }
           }
           if (!current || !eventTurn || eventTurn !== turnId || turn.signal.aborted) return
           if (method === 'turn/completed') {

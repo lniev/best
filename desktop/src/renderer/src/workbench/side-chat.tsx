@@ -331,6 +331,7 @@ function Chat({
     prompt,
     hasContext: !!att.length || !!skills.manual,
   });
+  const contextAction = contextUsage.matches(draft) && !reading;
   const canSend =
     !blocked &&
     !!model &&
@@ -617,7 +618,7 @@ function Chat({
           key={turns[0].conversationId}
           viewport={scroll}
           active={active}
-          read={() => turns.flatMap(taskMessages)}
+          read={() => turns.flatMap((task) => task.compact ? [] : taskMessages(task))}
           onJump={() => { follow.current = false; }}
         />
       )}
@@ -669,13 +670,13 @@ function Chat({
         )}
         <ChatInput
           sending={false}
-          canSend={canSend}
-          canStop={!!current && !canSend}
+          canSend={contextAction || canSend}
+          canStop={!!current && !canSend && !contextAction}
           disabled={blocked}
           onStop={() =>
             current && void send({ op: "cancel", taskId: current.id })
           }
-          submitLabel={queueable && !steerId ? "加入队列" : "发送侧边消息"}
+          submitLabel={queueable && !steerId && !contextAction ? "加入队列" : "发送侧边消息"}
           controls={
             <>
               <button

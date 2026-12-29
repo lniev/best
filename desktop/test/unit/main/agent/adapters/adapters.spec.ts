@@ -10,6 +10,7 @@ import type { AgentTurn } from '@best/agent-core'
 import { JSONRPCClient } from 'json-rpc-2.0'
 import { afterEach, expect, it, vi } from 'vitest'
 import { acpModels, runAcp } from '../../../../../src/main/agent/adapters/acp'
+import { kimiUsage } from '../../../../../src/main/agent/adapters/kimi-context'
 import { runClaude } from '../../../../../src/main/agent/adapters/claude'
 import { runCodex } from '../../../../../src/main/agent/adapters/codex'
 import { codexEvents } from '../../../../../src/main/agent/adapters/codex/events'
@@ -346,6 +347,78 @@ it('can reopen ACP sessions when the provider only advertises session/resume', a
   expect(negotiated).toHaveBeenCalledWith(true)
   expect(turn.bind).toHaveBeenCalledWith(turn.nativeId)
   expect(turn.emit).toHaveBeenCalledExactlyOnceWith('answer', 'reviewed')
+})
+
+it('collects late Kimi usage after end_turn without interpreting model prose or replaying a usage prompt', async () => {
+  const { program, turn } = fixture('acp', true, 'kimi-context-late')
+  const usage = vi.fn()
+  await runAcp(program, { ...turn, task: { ...turn.task, agentId: 'kimi' }, usage })
+  expect(usage).toHaveBeenCalledExactlyOnceWith({ used: 1700, window: 10000 })
+  expect(turn.emit).toHaveBeenCalledExactlyOnceWith('answer', 'Compaction completed.')
+  expect(readFileSync(join(turn.root, 'commands'), 'utf8')).toBe('Review files\n')
+})
+
+it('merges native Kimi compaction notices without swallowing similar text in the answer', async () => {
+  const { program, turn } = fixture('acp', true, 'kimi-context-native')
+  await runAcp(program, { ...turn, task: { ...turn.task, agentId: 'kimi' }, usage: vi.fn() })
+  expect(turn.emit.mock.calls).toEqual([
+    ['answer', 'Compacting conversation context…'],
+    ['compact', '正在压缩上下文', { id: 'ac1', action: 'compact', state: 'running' }],
+    ['compact', '上下文已压缩 · 1,000 → 1,200 Token', { id: 'ac1', action: 'compact', state: 'completed' }],
+    ['answer', '继续回答'],
+  ])
+})
+
+it.each(['ready', 'delayed-catalog'])('waits for Kimi completion and reads the new window without leaking command text (%s)', async (mode) => {
+  const { program, turn } = fixture('acp', true, 'kimi-context-' + mode)
+  const usage = vi.fn()
+  await runAcp(program, {
+    ...turn,
+    task: { ...turn.task, agentId: 'kimi', compact: true },
+    previousModelId: 'previous-model',
+    previousEffort: 'high',
+    input: { text: 'must not be sent', images: [] },
+    usage,
+  })
+  expect(turn.emit.mock.calls).toEqual([
+    ['compact', '正在压缩上下文', { id: 'ac1', action: 'compact', state: 'running' }],
+    ['compact', '上下文已压缩 · 9,204 → 608 Token', { id: 'ac1', action: 'compact', state: 'completed' }],
+  ])
+  expect(usage).toHaveBeenCalledExactlyOnceWith({
+    used: 600, window: 10000, input: 3220, output: 108, total: 3328, scope: 'session',
+  })
+  expect(readFileSync(join(turn.root, 'commands'), 'utf8')).toBe('/compact\n/usage\n')
+  expect(turn.approve).not.toHaveBeenCalled()
+})
+
+it.each(['fail', 'cancel', 'exit', 'unsupported'])('does not accept an unconfirmed Kimi compression: %s', async (mode) => {
+  const { program, turn } = fixture('acp', true, 'kimi-context-' + mode)
+  const usage = vi.fn()
+  await expect(runAcp(program, {
+    ...turn, task: { ...turn.task, agentId: 'kimi', compact: true }, usage,
+  })).rejects.toThrow(/Kimi/)
+  expect(turn.emit.mock.calls.at(-1)?.[2]).toMatchObject({ state: mode === 'cancel' ? 'cancelled' : 'failed' })
+  expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/PRIVATE|started|已压缩/)
+  expect(usage).not.toHaveBeenCalled()
+  if (mode === 'unsupported') expect(existsSync(join(turn.root, 'commands'))).toBe(false)
+})
+
+it('cancels a pending native compaction after Kimi acknowledged the command', async () => {
+  const { program, turn, controller } = fixture('acp', true, 'kimi-context-pending')
+  const done = runAcp(program, { ...turn, task: { ...turn.task, agentId: 'kimi', compact: true } })
+  await vi.waitFor(() => expect(existsSync(join(turn.root, 'commands'))).toBe(true))
+  controller.abort()
+  await expect(done).rejects.toMatchObject({ name: 'AbortError' })
+  expect(turn.emit.mock.calls.at(-1)?.[2]).toMatchObject({ state: 'cancelled' })
+})
+
+it('never fills unknown Kimi token counters with zero or accepts malformed readings', () => {
+  expect(kimiUsage('Context: 0 / 900 tokens (0%)\nSession total: input unknown, 4 output'))
+    .toEqual({ used: 0, window: 900 })
+  expect(kimiUsage('Context: 12 tokens\nSession total: 80 input, 5 output'))
+    .toEqual({ input: 80, output: 5, total: 85, scope: 'session' })
+  expect(kimiUsage('Context: -2 / 0 tokens (0%)\nSession total: no LLM calls yet')).toBeUndefined()
+  expect(kimiUsage('Context: 12 tokens\nSession total: 9007199254740991 input, 1 output')).toBeUndefined()
 })
 
 it('accepts live ACP windows and deduplicates private compaction updates without replaying history', async () => {

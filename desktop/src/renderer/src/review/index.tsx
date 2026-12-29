@@ -60,7 +60,7 @@ export function ReviewPanel({
           )
         ) : (
           <Changes
-            key={String(project.authorized)}
+            key={`${String(project.authorized)}:${context.summaryReview?.id ?? ""}`}
             context={context}
             revision={revision}
             onOpen={onOpen}

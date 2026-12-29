@@ -3,6 +3,7 @@ import { ensure } from '../agent/errors'
 import type { HostAdapter } from '../agent/registry'
 import type { ModelCatalogs } from './model-catalogs'
 import { programPath, type AgentPreferences } from '../storage/persistence'
+import { supportsCompaction } from './context-usage'
 
 type Id = LocalAgentInfo['id']
 type Choice = Extract<LocalCommand, { op: 'agentEnabled' | 'defaultAgent' | 'defaultModel' | 'setAutoCompact' }>
@@ -86,8 +87,8 @@ export class AgentSettings {
   }
 
   autoCompact(id: Id) {
-    // Native compaction notifications alone don't imply an agent can start one.
-    if (id === 'codex') return this.preferences.autoCompact?.[id] ?? true
+    const engine = this.find(id)
+    if (engine && supportsCompaction(engine.info)) return this.preferences.autoCompact?.[id] ?? true
   }
 
   describe(engine: HostAdapter): LocalAgentInfo {

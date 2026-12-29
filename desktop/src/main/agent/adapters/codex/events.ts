@@ -6,6 +6,7 @@ import { parseStructuredImages, recordImagePath, recordStructuredImages } from '
 import { codexImages } from './generated-images'
 import { contextWindow, tokenCount } from '../usage'
 import { readRecord, readString, readTextContent } from './orca/item-fields'
+import { codexCollab } from './collab'
 
 type Params = Record<string, unknown>
 
@@ -107,7 +108,11 @@ function resultState(item: Params): AgentActivity['state'] {
 
 // The caller has already matched the live thread and turn. Only structured
 // public summary fields are read. Never forward raw reasoning content/deltas.
-export function codexEvents(turn: AgentTurn, images = codexImages(turn)) {
+export function codexEvents(
+  turn: AgentTurn,
+  images = codexImages(turn),
+  collab = codexCollab(turn),
+) {
   const answers = new Set<string>()
   const outputs = new Set<string>()
   const commands = new Set<string>()
@@ -211,6 +216,7 @@ export function codexEvents(turn: AgentTurn, images = codexImages(turn)) {
     const itemId = readString(item, 'id')
     if (!itemId || finished.has(itemId)) return
     if (complete) finished.add(itemId)
+    if (collab.parent(method, item)) return
     if (item.type === 'agentMessage' && complete && !answers.has(itemId)) {
       const text = readTextContent(item, 'text')
       if (text) turn.emit('answer', text)

@@ -22,6 +22,7 @@ import {
   BookOpenText,
   Plus,
   Monitor,
+  ListTree,
 } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { GuideContext, resolveGuideSource } from "./guide-context";
@@ -48,6 +49,7 @@ import {
   removeTools,
   pruneGroups,
   reorderTools,
+  sideTab,
   type ToolTab,
   type ToolGroup,
   type ToolKind,
@@ -123,6 +125,7 @@ type Props = {
   undo(taskId: string, changeId: string): void;
   terminalLive(value: boolean): void;
   onFork(task: LocalTask): void;
+  onAddSource?(): void;
   onGuideInput(
     projectId: string,
     conversationId: string | undefined,
@@ -161,6 +164,7 @@ export function Workbench({
   authorize,
   terminalLive,
   onFork,
+  onAddSource,
   onGuideInput,
   onReview,
   reviewImages,
@@ -190,6 +194,10 @@ export function Workbench({
   const [sessions, setSessions] = useState<string[]>([]);
   const [running, setRunning] = useState<string[]>([]);
   const [terminalId, showTerminal] = useState<string>();
+  const [summaryReview, setSummaryReview] = useState<{
+    id: string;
+    conversationId: string;
+  }>();
   const terminalNumber = useRef(0);
   const launching = useRef(false);
   const guideSeen = useRef<Set<string>>(new Set());
@@ -289,18 +297,38 @@ export function Workbench({
         ? "9+"
         : String(Math.floor(dueCount))
       : undefined;
-  const cloudSummary = current.kind === "cloud";
   const computerUse = !!bridge.computerUse;
   const guideHint = dueBadge ? `${dueCount} 个知识点待复习` : "";
   const computerTab = right && selected?.kind === "computer";
+  const infoOpen = right && selected?.kind === "info";
+  const infoAction = !blocked || infoOpen;
+  // The summary view only acts on the focused, authorized project conversation.
+  const localSummary =
+    current.kind === "local" &&
+    !!focused &&
+    focused.id === scope &&
+    focused.id === current.projectId &&
+    focused.authorized &&
+    !(current.conversationId && archivedIds.has(current.conversationId));
+  const infoLocal = infoOpen && localSummary;
+  const [summaryBranch, setSummaryBranch] = useState<{ projectId: string; name?: string }>();
+  const branchOwner =
+    current.kind === "local" &&
+    (infoLocal || (dual && paired?.kind === "info")) &&
+    focused?.kind === "worktree" &&
+    focused.id === current.projectId
+      ? focused.id
+      : undefined;
+  const branchName =
+    summaryBranch?.projectId === branchOwner ? summaryBranch?.name : undefined;
   const sessionItems = [
     <Menu.Item
       key="info"
       disabled={blocked}
-      onClick={() => (cloudTab() ? closeSide() : void launch("info"))}
+      onClick={() => (infoOpen ? closeSide() : void launch("info"))}
     >
       <Info />
-      {cloudSummary ? "摘要" : "会话信息"}
+      摘要
     </Menu.Item>,
     <Menu.Item
       key="progress"
@@ -430,14 +458,6 @@ export function Workbench({
     update(scope, (g) => ({ ...g, open: false }));
     maximize(false);
     toggle.current?.focus();
-  }
-  function cloudTab() {
-    return (
-      current.kind === "cloud" &&
-      right &&
-      selected?.kind === "info" &&
-      selected.projectId === undefined
-    );
   }
   function revealTool(key: string, tab: ToolTab, replace?: string) {
     update(key, (g) => addTool(g, tab, replace));
@@ -867,6 +887,63 @@ export function Workbench({
     if (!focused || !active) return;
     revealTool(scope, previewTab(focused.id, target), replace);
   }
+  // The summary view only acts on the focused, authorized project conversation.
+  function showSide(id: string) {
+    if (
+      blocked ||
+      !localSummary ||
+      current.kind !== "local" ||
+      !focused ||
+      !current.conversationId ||
+      archivedIds.has(id)
+    )
+      return;
+    const branch = snapshot.branches?.find(
+      (item) =>
+        item.id === id &&
+        item.projectId === focused.id &&
+        item.parentConversationId === current.conversationId &&
+        item.kind === "side",
+    );
+    if (!branch) return;
+    const tab = sideTab(crypto.randomUUID(), focused.id, id, snapshot);
+    if (tab) revealTool(scope, tab);
+  }
+  const infoSummaryActions = localSummary
+    ? {
+        onShowChanges: blocked
+          ? undefined
+          : (recorded: boolean) => {
+              const conversationId =
+                current.kind === "local" ? current.conversationId : undefined;
+              if (recorded && conversationId)
+                setSummaryReview({
+                  id: crypto.randomUUID(),
+                  conversationId,
+                });
+              else setSummaryReview(undefined);
+              void launch("changes");
+            },
+        onNewSide:
+          !blocked && sideForkPoint() ? () => void launch("side") : undefined,
+        onShowSide: blocked ? undefined : showSide,
+        onOpenSource: blocked
+          ? undefined
+          : (path: string) => open({ kind: "file", path }),
+        onAddSource:
+          !blocked && onAddSource
+            ? () => {
+                onAddSource();
+                if (full) closeSide();
+              }
+            : undefined,
+        branchName:
+          (infoLocal || (dual && paired?.kind === "info")) &&
+          focused?.kind === "worktree"
+            ? branchName
+            : undefined,
+      }
+    : {};
   async function guideInput(
     projectId: string,
     conversationId: string | undefined,
@@ -1356,8 +1433,36 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
         ),
       ].join("/")
     : "";
+  const branchKey = branchOwner ? branchOwner + "|" + fileVersion : "";
+  useEffect(() => {
+    if (!active || !branchOwner) return;
+    let stale = false;
+    const owner = branchOwner;
+    const timer = window.setTimeout(() => {
+      void bridge.branches(owner).then(
+        (list) => {
+          if (!stale)
+            setSummaryBranch({ projectId: owner, name: list.current ?? "分离 HEAD" });
+        },
+        () => {
+          if (!stale)
+            setSummaryBranch((old) => (old?.projectId === owner ? undefined : old));
+        },
+      );
+    }, 120);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [branchOwner, branchKey, bridge, active]);
   const reviewContext = focused && {
     project: focused,
+    summaryReview:
+      current.kind === "local" &&
+      current.conversationId === summaryReview?.conversationId &&
+      focused.id === current.projectId
+        ? summaryReview
+        : undefined,
     quote:
       !blocked && focused.authorized && current.kind === "local"
         ? async (item: Extract<LocalContext, { kind: "selection" }>) => {
@@ -1546,6 +1651,16 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
             >
               <SquareTerminal />
               {running.length > 0 && <i />}
+            </button>
+            <button
+              type="button"
+              aria-label="摘要"
+              aria-pressed={infoOpen}
+              title={infoOpen ? "收起摘要" : "摘要"}
+              disabled={!infoAction}
+              onClick={() => (infoOpen ? closeSide() : void launch("info"))}
+            >
+              <ListTree aria-hidden />
             </button>
 
             <ComputerButton
@@ -1781,6 +1896,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                     }
                     onReopen={reopenLast}
                     onFork={onFork}
+                    summaryActions={tab.kind === "info" ? infoSummaryActions : undefined}
                     currentConversationId={
                       current.kind === "local"
                         ? current.conversationId

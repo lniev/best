@@ -61,3 +61,29 @@ it('settles unfinished tools and errors when an interrupted task is restored', (
     { type: 'notice', text: '已停止', level: 'error' },
   ])
 })
+
+it('hides subagent progress from message parts without touching the event history', () => {
+  const tool = { id: 'tc', action: 'tool', state: 'running' } as const
+  const image = randomUUID()
+  const subagent = { key: 'k1', stage: 'wait', task: '内部子任务', result: '子任务结果' } as const
+  const sub = { id: 'sa', action: 'tool', state: 'running', subagent } as const
+  const task = turn([
+    { seq: 1, kind: 'progress', text: '读取 a.ts', activity: tool },
+    { seq: 2, kind: 'progress', text: '子智能体开始', activity: sub, executionImageIds: [image] },
+    { seq: 3, kind: 'answer', text: '前' },
+    { seq: 4, kind: 'progress', text: '读取 a.ts', activity: { ...tool, state: 'completed' } },
+    { seq: 5, kind: 'progress', text: '已生成图片', executionImageIds: [image] },
+    { seq: 6, kind: 'answer', text: '后' },
+  ])
+  const original = structuredClone(task)
+  const messages = projectTaskMessages(task)
+  expect(task).toEqual(original)
+  expect(messages.map(m => m.role)).toEqual(['user', 'assistant'])
+  expect(messages[1].parts).toEqual([
+    { type: 'tool', sourceSeq: 1, id: task.id + ':1', title: '读取 a.ts', status: 'completed', action: 'tool', toolCallId: 'tc' },
+    { type: 'markdown', sourceSeq: 3, id: task.id + ':3:0', text: '前' },
+    { type: 'image', sourceSeq: 5, id: task.id + ':5:' + image, artifactId: image, generated: true },
+    { type: 'markdown', sourceSeq: 6, id: task.id + ':6:0', text: '后' },
+  ])
+  expect(JSON.stringify(messages)).not.toContain('子任务')
+})

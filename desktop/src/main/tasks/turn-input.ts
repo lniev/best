@@ -2,6 +2,7 @@ import type { LocalAgentInfo, LocalCommand, LocalTask } from '@best/contracts'
 import { inputSignature, prepareInput } from '../agent/context'
 import { ensure } from '../agent/errors'
 import type { Project } from '../projects/access'
+import { supportsCompaction } from './context-usage'
 
 export type Start = Extract<LocalCommand, { op: 'start' }>
 type Prepared = ReturnType<typeof prepareInput>
@@ -25,14 +26,14 @@ export function checkedModel(
 
 export function validateOptions(input: Start, agent: LocalAgentInfo, nativeId?: string) {
   const { compact, context, queue, conversationId, delayMinutes } = input
-  ensure(!compact || !input.skill, '压缩上下文不能同时指定技能')
+  ensure(!compact || (!input.skill && !input.guide && !input.promptSuggestion), '压缩上下文不能同时指定技能、导读或提示建议')
   ensure(!(input.skill && input.skipAutoSkills), '不能同时指定技能并跳过自动技能')
   ensure(!queue || (conversationId && !delayMinutes), '只能在当前执行中的会话排队，不能同时预约')
   ensure(
-    !compact || (nativeId && !queue && !delayMinutes && !context?.length),
-    '压缩需要已打开的空闲 Codex 会话，请先移除附件',
+    !compact || (conversationId && nativeId && !queue && !delayMinutes && !context?.length),
+    '压缩需要可续接的空闲会话，请先移除附件',
   )
-  ensure(agent.id === 'codex' || !compact, '当前 Agent 不支持此项 Codex 设置')
+  ensure(!compact || supportsCompaction(agent), '当前 Agent 不支持手动压缩上下文')
   const model = checkedModel(input, agent)
   if (model?.images === false) ensure(!context?.some((item) => item.kind === 'image'), '当前模型不支持图片')
 }

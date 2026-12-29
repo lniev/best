@@ -6,20 +6,11 @@ import type {
 } from "@best/workspace/context";
 import { CircleFadingArrowUp, Gauge, ToggleLeft } from "lucide-react";
 import type { Action } from "./client";
+import { compacting, finishedCompaction } from "./compaction";
 import type { resolveSelection } from "./selection";
 import type { Permission } from "./permissions";
 
-function finishedCompaction(task: LocalTask) {
-  return (
-    (task.compact && task.status === "completed") ||
-    task.events.some(
-      (event) =>
-        event.kind === "compact" &&
-        (event.activity?.state === "completed" ||
-          event.text === "上下文已压缩"),
-    )
-  );
-}
+const contextCommand = /^\/(usage|compact|auto-compact)$/i;
 
 // Both the composer and inspector pass only the selected conversation's agent.
 // A queued prompt hasn't affected the thread. A completed compaction has, even
@@ -35,7 +26,11 @@ export function contextReading(
     if (task.status === "queued" || task.status === "scheduled") continue;
     if (task.modelId === modelId && task.usage) {
       if (!compressed)
-        return { usage: task.usage, stale, compressed: finishedCompaction(task) };
+        return {
+          usage: task.usage,
+          stale,
+          compressed: finishedCompaction(task),
+        };
       // A pre-compaction session counter remains a useful last reading. Its
       // window, output speed and any per-turn numbers no longer apply.
       const { scope, total, input, output, cached, reasoning } = task.usage;
@@ -47,7 +42,10 @@ export function contextReading(
       };
     }
     if (!compressed && finishedCompaction(task)) compressed = true;
-    if (task.status !== "cancelled" && task.status !== "interrupted")
+    if (
+      task.compact ||
+      (task.status !== "cancelled" && task.status !== "interrupted")
+    )
       stale = true;
   }
   return compressed ? { compressed } : {};
@@ -90,8 +88,9 @@ export function contextControls(
     send(action: Action): void;
   },
 ) {
+  const own = agentTurns.filter((task) => task.agentId === agent?.id);
   const popover: ContextUsagePopoverProps = {
-    ...contextReading(agentTurns, model?.id),
+    ...contextReading(own, model?.id),
     side,
   };
   const commands: Command[] = [
@@ -103,14 +102,26 @@ export function contextControls(
       run: show,
     },
   ];
-  if (agent?.id === "codex") {
-    const previous = agentTurns.findLast(
+  if (
+    agent?.id === "codex" ||
+    (agent?.id === "kimi" && agent.autoCompact !== undefined)
+  ) {
+    const previous = own.findLast(
       (task) => !task.compact && task.status === "completed",
     );
-    popover.compacting = !!running?.compact;
+    const resumeIssue = own.find((task) => task.resumeIssue)?.resumeIssue;
+    popover.compacting = running?.agentId === agent.id && compacting(running);
     if (!authorized) popover.compactDisabledReason = "请先授权项目目录。";
     else if (unavailable) popover.compactDisabledReason = unavailable;
-    else if (pending)
+    else if (
+      !agent.available ||
+      agent.enabled === false ||
+      !agent.resume ||
+      resumeIssue
+    )
+      popover.compactDisabledReason =
+        resumeIssue ?? "当前 Agent 无法续接原会话。";
+    else if (pending || running)
       popover.compactDisabledReason = "请等待本会话的任务全部结束。";
     else if (!previous)
       popover.compactDisabledReason = "完成一轮对话后即可压缩。";
@@ -121,7 +132,7 @@ export function contextControls(
       popover.compact = () =>
         send({
           op: "start",
-          agentId: "codex",
+          agentId: agent.id,
           taskId: crypto.randomUUID(),
           projectId: previous.projectId,
           conversationId: previous.conversationId,
@@ -146,7 +157,13 @@ export function contextControls(
   const autoCompact = agent?.autoCompact;
   if (agent && autoCompact !== undefined) {
     popover.autoCompact = autoCompact;
-    if (!disabled && authorized && agent.available && agent.enabled !== false) {
+    if (
+      !disabled &&
+      authorized &&
+      agent.available &&
+      agent.resume &&
+      agent.enabled !== false
+    ) {
       const toggle = (enabled: boolean) =>
         send({ op: "setAutoCompact", agentId: agent.id, enabled });
       popover.setAutoCompact = toggle;
@@ -162,10 +179,11 @@ export function contextControls(
   return {
     popover,
     commands,
+    matches: (draft: string) => contextCommand.test(draft.trim()),
     // Clicking Send or dismissing the picker with Escape bypasses usePicker.
     // Never forward a local action as a prompt or steer it into a running turn.
     submit(draft: string, edit: (next: string) => void) {
-      const match = /^\/(usage|compact|auto-compact)$/i.exec(draft.trim());
+      const match = contextCommand.exec(draft.trim());
       if (!match) return false;
       edit("");
       const command = commands.find(

@@ -59,6 +59,42 @@ it('keeps the previous valid reading on malformed telemetry and never derives a 
   expect(row.usage).toEqual({ input: 10, output: 5, total: 15 })
 })
 
+it('diffs Kimi session counters only across adjacent confirmed turns on the same model and native thread', () => {
+  const first = { ...task(), agentId: 'kimi' as const }
+  const second = { ...task(), agentId: 'kimi' as const }
+  updateUsage(first, { input: 90, output: 10, total: 100, scope: 'session' })
+  recordOutputRate(first, outputBaseline(first, [first]), 500)
+  expect(first.usage?.tokensPerSecond).toBe(20)
+  const baseline = outputBaseline(second, [first, second], 'kimi-thread')
+  expect(baseline).toBe(10)
+  updateUsage(second, { input: 130, output: 25, total: 155, scope: 'session' })
+  updateUsage(second, { used: 90, window: 100 })
+  recordOutputRate(second, baseline, 1500)
+  expect(second.usage).toMatchObject({ tokensPerSecond: 10, scope: 'session', used: 90 })
+  for (const gap of [
+    task(), { ...first, status: 'failed' as const }, { ...first, compact: true }, { ...first, modelId: 'other' },
+    { ...first, usage: { used: 2, window: 100 } },
+    { ...first, usage: { input: 99, output: 12, total: 111 } },
+    { ...first, usage: { input: 99, output: 12, total: 111, scope: 'turn' as const } },
+  ]) expect(outputBaseline(second, [first, gap, second], 'kimi-thread')).toBeUndefined()
+  expect(outputBaseline(second, [second], 'kimi-thread')).toBeUndefined()
+  updateUsage(second, { input: 3, output: 1, total: 4, scope: 'session' })
+  recordOutputRate(second, baseline, 500)
+  expect(second.usage?.tokensPerSecond).toBeUndefined()
+})
+
+it('retains a Kimi completion carrying token counts after the event budget fills', () => {
+  const row = { ...task(), agentId: 'kimi' as const }
+  const journal = new TaskJournal()
+  for (let i = 0; i < 3; i++) journal.append(row, 'output', 'z'.repeat(65536))
+  const activity = { id: 'ac1', state: 'completed', action: 'compact' } as const
+  expect(journal.append(row, 'compact', '上下文已压缩 · 13,868 → 25,641 Token', activity)).toBeDefined()
+  expect(journal.append(row, 'compact', '上下文已压缩', activity)).toBeUndefined()
+  const next = { ...task(), agentId: 'kimi' as const, usage: { used: 91, window: 100 } }
+  expect(needsCompaction(next, [row, next])).toBe(false)
+  expect(needsCompaction(next, [{ ...row, agentId: 'codex' }, next])).toBe(true)
+})
+
 it('retains a compaction boundary after the log fills and ignores another high reading on that turn', () => {
   const row = task()
   const journal = new TaskJournal()

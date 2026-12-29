@@ -1,4 +1,22 @@
-import { AUTO_COMPACT_PERCENT, localAgentUsageSchema, type LocalAgentUsage, type LocalTask } from '@best/contracts'
+import {
+  AUTO_COMPACT_PERCENT,
+  localAgentUsageSchema,
+  type LocalAgentInfo,
+  type LocalAgentUsage,
+  type LocalTask,
+} from '@best/contracts'
+
+// Orca's kimi-acp-launch-spec.ts opts Kimi in explicitly. Other ACP peers may
+// report a native compaction without supporting a client-initiated command.
+export function supportsCompaction(agent: Pick<LocalAgentInfo, 'id' | 'resume'>) {
+  return agent.resume && (agent.id === 'codex' || agent.id === 'kimi')
+}
+
+export function completedCompaction(text: string, activity?: LocalTask['events'][number]['activity']) {
+  return activity
+    ? activity.action === 'compact' && activity.state === 'completed'
+    : text === '上下文已压缩' || text === '压缩完成'
+}
 
 function atLimit(usage?: LocalAgentUsage) {
   if (usage?.estimated || usage?.used === undefined || !usage.window) return undefined
@@ -15,7 +33,8 @@ export function needsCompaction(task: LocalTask, history: Iterable<LocalTask>) {
   // A successful, failed or cancelled attempt disarms this thread until a
   // fresh reading falls below the threshold. History also covers restarts.
   for (const prior of Array.from(history).reverse()) {
-    if (prior === task || prior.conversationId !== task.conversationId || prior.agentId !== task.agentId)
+    if (prior === task || prior.projectId !== task.projectId ||
+      prior.conversationId !== task.conversationId || prior.agentId !== task.agentId)
       continue
     if (prior.status === 'completed' && atLimit(prior.usage) === false) return true
     if (compacted(prior)) return false
@@ -54,21 +73,28 @@ export function updateUsage(task: LocalTask, value: LocalAgentUsage) {
   return task.usage
 }
 
-// Codex reports a running thread total. A missing readout on the immediately
-// preceding dispatch makes a per-turn delta ambiguous; never skip over it.
+// Only diff continuous, session-scoped counters. Kimi can also send plain
+// window readings and per-turn counts; neither is a running output total.
 export function outputBaseline(task: LocalTask, rows: LocalTask[], nativeId?: string) {
-  if (task.agentId !== 'codex' || task.compact) return
+  if (task.compact || (task.agentId !== 'codex' && task.agentId !== 'kimi')) return
   if (!nativeId) return 0
-  const previous = rows.findLast(
-    (row) => row !== task && row.events.some((e) => e.activity?.action === 'dispatch'),
+  const current = rows.indexOf(task)
+  const kimi = task.agentId === 'kimi'
+  const previous = rows.findLast((row, i) =>
+    (current === -1 || i < current) && row.id !== task.id &&
+    row.projectId === task.projectId && row.conversationId === task.conversationId &&
+    (kimi || (row.agentId === task.agentId && row.events.some(e => e.activity?.action === 'dispatch'))),
   )
-  if (previous?.status === 'completed' && !compacted(previous) && previous.usage?.scope !== 'turn')
-    return previous.usage?.output
+  if (previous?.status !== 'completed' || compacted(previous) || previous.usage?.scope === 'turn') return
+  if (kimi && (previous.agentId !== task.agentId || previous.modelId !== task.modelId ||
+    previous.usage?.scope !== 'session' || previous.usage.estimated)) return
+  return previous.usage?.output
 }
 
 export function recordOutputRate(task: LocalTask, baseline: number | undefined, elapsedMs: number) {
   const usage = task.usage
   if (baseline === undefined || usage?.output === undefined || usage.scope === 'turn') return
+  if (task.agentId === 'kimi' && (usage.scope !== 'session' || usage.estimated)) return
   const output = usage.output - baseline
   // Include model startup and tool waits in the turn average, never queue time.
   if (output > 0 && elapsedMs >= 1 && !compacted(task))

@@ -102,7 +102,9 @@ import { createSkillLibrary, type SkillPreference } from '../skills/library'
 import { prepareGlobalSkills } from '../skills/turn'
 import type { LocalSkillRequest } from '@best/contracts'
 import { StreamUpdates } from './stream-updates'
-import { invalidateWindow, needsCompaction, outputBaseline, recordOutputRate, updateUsage } from './context-usage'
+import {
+  completedCompaction, invalidateWindow, needsCompaction, outputBaseline, recordOutputRate, updateUsage,
+} from './context-usage'
 import { handoffText } from './agent-handoff'
 import { parentPrompt, parentQuery, type ParentQuery } from './parent-context'
 import { branchHistory, makeBranch, latestAnswer } from './conversation-branches'
@@ -129,6 +131,7 @@ type ActiveTurn = Operation & {
   task: LocalTask
   steer?: (text: string) => Promise<void>
   steering?: boolean
+  skipAutoCompact?: boolean
   requests: Set<string>
 }
 type ProjectWriter<T> = (
@@ -1818,6 +1821,14 @@ export class AgentManager {
           else this.agentChoices.set(command.conversationId, previous)
           throw error
         }
+        // An A → B → A selection must not revive maintenance that belonged
+        // to A's earlier active turn, even if dispatch was temporarily blocked.
+        for (const turn of this.active.values())
+          if (turn.task.conversationId === command.conversationId && turn.task.agentId !== command.agentId)
+            turn.skipAutoCompact = true
+        for (const source of this.pendingCompactions)
+          if (source.conversationId === command.conversationId && source.agentId !== command.agentId)
+            this.pendingCompactions.delete(source)
         break
       }
       case 'rename':
@@ -2120,6 +2131,9 @@ export class AgentManager {
   private start(input: Start, compactAfter?: LocalTask) {
     const { agentId, taskId, modelId, projectId, prompt, delayMinutes, queue, effort, fast, compact } = input
     const guide = !compact && (input.guide === true || needsCodeGuide(prompt))
+    // A maintenance command must never carry a full-access tool mode into an
+    // ACP session. Preserve the user's stored preference for the next prompt.
+    const requestedPermission = compact && input.permission === 'full-access' ? 'workspace-write' : input.permission
     const project = this.project(projectId)
     const adapter = this.agents.require(agentId)
     const tasks = this.journal.tasks
@@ -2133,8 +2147,8 @@ export class AgentManager {
           prior.effort === effort &&
           prior.fast === fast &&
           !!prior.guide === !!guide &&
-          (input.permission === undefined ||
-            (prior.permission ?? 'workspace-write') === input.permission) &&
+          (requestedPermission === undefined ||
+            (prior.permission ?? 'workspace-write') === requestedPermission) &&
           !!prior.compact === !!compact &&
           (!input.conversationId || prior.conversationId === input.conversationId),
       )
@@ -2142,7 +2156,7 @@ export class AgentManager {
       return
     }
     const permission =
-      input.permission ??
+      requestedPermission ??
       (!compact && this.fullAccess.allows(projectId, agentId) ? 'full-access' : 'workspace-write')
     ensure(tasks.size < 1000, '本机已保存 1000 条任务，请先移除不再使用的会话')
     ensure(!this.chatBranches.some((b) => b.id === taskId), '任务标识与分支冲突')
@@ -2193,12 +2207,20 @@ export class AgentManager {
           '请先在当前会话选择目标 Agent',
         )
         const own = previous.filter((t) => t.agentId === agentId)
+        if (compact && agentId === 'kimi') {
+          const source = own.findLast(t => !t.compact && t.status === 'completed')
+          ensure(source && (!compactAfter || source === compactAfter), '请先完成一轮 Kimi Code 对话再压缩')
+          ensure(source.modelId === modelId, '压缩不能切换 Kimi Code 会话模型，请使用原会话模型')
+          // The provider compacts its existing session. A catalog refresh
+          // cannot make the active model disappear from that session.
+          continuingModel = true
+        }
         if (own.length) {
           ensure(adapter.info.resume, '此 Agent 不支持续接，请新建会话')
           const latest = own.findLast(
             (t) => !t.compact && t.status !== 'cancelled' && t.status !== 'interrupted' && t.status !== 'queued',
           )
-          continuingModel = latest?.modelId === modelId && info.modelsLoaded === undefined
+          continuingModel ||= latest?.modelId === modelId && info.modelsLoaded === undefined
           const issue = this.journal.resumeIssue(own[0], adapter)
           ensure(!issue, issue)
         }
@@ -2233,7 +2255,7 @@ export class AgentManager {
     this.predictions.prepare(task, input.promptSuggestion === true)
     if (agentId !== 'best-local' && !compact) this.agentChoices.set(conversationId, agentId)
     // Side chats keep history without replacing the primary workspace selection.
-    if (!input.side) this.select(projectId, conversationId)
+    if (!input.side && !compact) this.select(projectId, conversationId)
     if (delayMinutes || queue) {
       this.changed()
       this.next()
@@ -2328,9 +2350,10 @@ export class AgentManager {
     const settled = Promise.resolve()
       .then(() => this.run(task, controller, queued))
       .finally(() => {
+        const skipAutoCompact = this.active.get(task.id)?.skipAutoCompact
         this.active.delete(task.id)
         if (task.status !== 'completed') this.journal.interruptQueue(task.conversationId)
-        else if (this.agents.autoCompact(task.agentId) && needsCompaction(task, this.journal.tasks.values()))
+        else if (!skipAutoCompact && this.agents.autoCompact(task.agentId) && needsCompaction(task, this.journal.tasks.values()))
           this.pendingCompactions.add(task)
         this.changed()
         this.next()
@@ -2348,9 +2371,10 @@ export class AgentManager {
       const owner = this.active.get(task.id)
       ensure(owner && owner.task === task)
       const input = this.inputs.forTurn(task, project)
-      const rows = [...this.journal.tasks.values()].filter(
-        (t) => t.conversationId === task.conversationId && t.agentId === task.agentId,
+      const conversation = [...this.journal.tasks.values()].filter(
+        (t) => t.projectId === task.projectId && t.conversationId === task.conversationId,
       )
+      const rows = conversation.filter(t => t.agentId === task.agentId)
       const guideOverview = this.learningOverview(task.projectId)
       const autoEligible =
         !task.guide &&
@@ -2362,6 +2386,8 @@ export class AgentManager {
         (t) => t !== task && t.events.some((event) => event.kind === 'progress' && event.activity?.action === 'dispatch'),
       )
       const nativeId = this.journal.handle(task.conversationId, task.agentId)
+      const kimiCompact = task.compact && task.agentId === 'kimi'
+      if (kimiCompact) ensure(adapter.info.resume && nativeId, 'Kimi Code 原生会话无法续接，压缩未发送')
       if (queued && dispatched)
         ensure(
           adapter.info.resume && nativeId,
@@ -2389,18 +2415,27 @@ export class AgentManager {
         },
       })
       active()
-      const childBranch = this.chatBranches.find(
+      const childBranch = !task.compact && this.chatBranches.find(
         (item) => item.id === task.conversationId && item.projectId === task.projectId,
       )
+      let confirmedCompact = false
       const emit: HostTurn['emit'] = (kind, text, activity) => {
         // The turn card owns full diff snapshots. Repeated snapshots must not
         // exhaust the streaming text budget or expose unchecked patch paths.
         if (signal.aborted || !text || activity?.action === 'diff') return
+        // Kimi's command acknowledgements arrive as ordinary chat text in
+        // ACP. Only lifecycle events are meaningful on a maintenance turn.
+        if (kimiCompact && kind !== 'compact' && activity?.action !== 'dispatch') return
         const change = this.journal.append(task, kind, text, activity)
-        if (kind === 'compact' && task.usage && (activity?.state === 'completed' || !activity)) {
-          invalidateWindow(task)
-          this.changed(true)
-          return
+        if (kind === 'compact' && completedCompaction(text, activity)) {
+          confirmedCompact = true
+          // Like Orca's acp-context-usage.ts, drop the old window only after
+          // confirmed success. A later actual usage_update remains authoritative.
+          if (task.usage) {
+            invalidateWindow(task)
+            this.changed(true)
+            return
+          }
         }
         if (change) this.changed(true, change)
       }
@@ -2469,7 +2504,7 @@ export class AgentManager {
               },
             )
           : undefined
-      const baseline = outputBaseline(task, rows, nativeId)
+      const baseline = outputBaseline(task, conversation, nativeId)
       let startedAt = 0
       const handoff = handoffText(
         this.journal.tasks.values(), task, skillTurn.text, nativeId !== undefined, this.journal.memories,
@@ -2483,15 +2518,15 @@ export class AgentManager {
         turnDiff: (diff) => files.diff(diff),
         task,
         ...(images && { recordImages: images.recordImages, recordImagePath: images.recordImagePath }),
-        input: { images: input.images, text: (childBranch ? parentPrompt(
+        input: kimiCompact ? { images: [], text: '/compact' } : { images: input.images, text: (childBranch ? parentPrompt(
           childBranch,
           branchHistory(this.journal.tasks.values(), this.chatBranches, childBranch.id),
           handoff,
           this.journal.memories,
-        ) : handoff) + (imageRequest(task) ?
+        ) : handoff) + (!task.compact && imageRequest(task) ?
           '\n\n[Best 桌面端] 生成图片后，在回复中用项目相对路径列出每张成品（含扩展名），由聊天直接预览。除非用户明确要求，不要打开 Finder、图片查看器或其他外部窗口。' : '') },
         usage: (usage) => {
-          if (signal.aborted) return
+          if (signal.aborted || (kimiCompact && !confirmedCompact)) return
           const current = updateUsage(task, usage)
           if (!current) return
           recordOutputRate(task, baseline, performance.now() - startedAt)
@@ -2513,7 +2548,7 @@ export class AgentManager {
         previousEffort: previous?.effort,
         previousFast: previous?.fast,
         model,
-        history: this.journal.previous(task.conversationId, task.agentId),
+        history: task.compact ? [] : this.journal.previous(task.conversationId, task.agentId),
         bind: (id) => {
           active()
           this.journal.bind(task.conversationId, id, adapter)
@@ -2699,6 +2734,9 @@ export class AgentManager {
           ...(pluginMcp && { pluginToolsMcp: pluginMcp.mcp }),
           ...(computerUseBound && { computerUseMcp: computerUseBound.mcp }),
         })
+        // In Kimi 2.11 end_turn acknowledges dispatch; background compaction
+        // has its own completion notification. Never mistake the former for it.
+        if (kimiCompact) ensure(confirmedCompact, 'Kimi Code 未确认压缩完成，请核对会话。不会自动重试。')
         recordOutputRate(task, baseline, performance.now() - startedAt)
         if (review) {
           try {
