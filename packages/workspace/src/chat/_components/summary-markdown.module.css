@@ -1,0 +1,60 @@
+.markdown {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  line-height: 1.6;
+  text-align: start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.markdown :where(p, pre, ol, ul, blockquote, h1, h2, h3, h4, h5, h6, hr) {
+  margin: 0;
+}
+.markdown > * + * {
+  margin-block-start: 0.55em;
+}
+.markdown :is(strong, h1, h2, h3, h4, h5, h6, th) {
+  font-size: inherit;
+  font-weight: 600;
+}
+.markdown :is(ul, ol) {
+  padding-inline-start: 1.45em;
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li + li {
+  margin-top: 0.15em;
+}
+.markdown blockquote {
+  border-inline-start: 2px solid var(--message-rule, var(--line));
+  padding-inline-start: 0.7em;
+}
+.markdown code {
+  font: 0.94em/1.55 var(--font-system-mono, monospace);
+}
+.markdown :not(pre) > code,
+.markdown pre {
+  border-radius: 5px;
+  background: var(--message-code, var(--shade));
+}
+.markdown :not(pre) > code {
+  padding: 0.08em 0.25em;
+}
+.markdown pre {
+  max-width: 100%;
+  padding: 0.55em 0.7em;
+  white-space: pre-wrap;
+}
+.markdown table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.markdown :is(td, th) {
+  text-align: start;
+  padding: 0.2em 0.4em;
+  border: 1px solid var(--message-rule, var(--line));
+}

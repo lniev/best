@@ -11,6 +11,22 @@ function fromPage(path: string, init: RequestInit = {}) {
   return Object.assign(new Request(new URL(path, localOrigin), init), { initiatorOrigin: localOrigin })
 }
 
+it('allows only the exact translation model lookup from the workbench', async () => {
+  const path = '/api/agent/translation-model'
+  const send = vi.fn(async () => Response.json({ data: { model: null } }))
+  const response = await serveApi(fromPage(path), config, send)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  for (const request of [
+    fromPage(path + '?userId=1'), fromPage(path + '/'), fromPage(path + '#other'),
+    fromPage(path, { method: 'POST' }),
+    fromPage('/api/admin/models/' + crypto.randomUUID() + '/translation', { method: 'PUT' }),
+  ]) {
+    expect((await serveApi(request, config, send)).status).toBe(403)
+  }
+  expect(send).toHaveBeenCalledExactlyOnceWith(config.api + path, expect.objectContaining({ method: 'GET' }))
+})
+
 describe('skill tool directory', () => {
   it('forwards only the signed-in GET to the configured API and rejects redirects', async () => {
     const request = fromPage(tools, {

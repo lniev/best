@@ -111,6 +111,8 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
       append({ ...source, type: 'reasoning', text })
       continue
     }
+    // A summary completion updates its timing, not the visible answer or tool list.
+    if (activity?.action === 'summary') continue
     if (activity?.action === 'dispatch' || activity?.action === 'model-wait') continue
     if (activity?.action === 'diff' && task.changes.length) continue
     const previous = activity && tools.get(activity.id)

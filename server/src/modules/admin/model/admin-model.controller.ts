@@ -148,6 +148,23 @@ export class AdminModelController {
     return this.catalog.setDefaultAiModel(params.id);
   }
 
+  @Put('models/:id/translation')
+  @ModelOperation(
+    'setTranslationAiModel',
+    '切换思考摘要翻译模型',
+    aiModelSchema,
+  )
+  @ApiBusinessErrorResponse(ErrorCode.NOT_FOUND)
+  @ApiBusinessErrorResponse(
+    ErrorCode.CONFLICT,
+    '翻译模型必须已启用并且通过测试',
+  )
+  setTranslationAiModel(
+    @Param({ schema: modelParamsSchema }) params: ModelParamsDto,
+  ) {
+    return this.catalog.setTranslationAiModel(params.id);
+  }
+
   @Post('models/:id/test')
   @UseGuards(ThrottlerGuard)
   @Throttle({

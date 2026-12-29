@@ -18,6 +18,7 @@ import { Alert, Button, Empty, Input, Select, Spin, Tabs, Tag, message } from 'a
 import { useRef, useState } from 'react'
 import ModelEditor from './ModelEditor'
 import ModelTable from './ModelTable'
+import TranslationModel from './TranslationModel'
 import ModelConfirmation, { type Confirmation } from './ModelConfirmation'
 import './models.css'
 
@@ -33,6 +34,7 @@ export interface ModelsViewProps {
   onTest: (id: string) => Promise<AiModel>
   onSetEnabled: (id: string, enabled: boolean) => Promise<AiModel>
   onSetDefault: (id: string) => Promise<AiModel>
+  onSetTranslation: (id: string) => Promise<AiModel>
 }
 
 export default function ModelsView(props: ModelsViewProps) {
@@ -51,6 +53,7 @@ export default function ModelsView(props: ModelsViewProps) {
     (model.name.toLowerCase().includes(keyword) || model.modelKey.toLowerCase().includes(keyword)),
   )
   const current = models.find(model => model.isDefault)
+  const translation = models.find(model => model.isTranslationDefault)
   const busy = loading || !!enabling || !!error
 
   async function enable(model: AiModel) {
@@ -70,6 +73,13 @@ export default function ModelsView(props: ModelsViewProps) {
 
   const list = (
     <>
+      <TranslationModel
+        current={translation}
+        models={models}
+        providers={providers}
+        busy={busy}
+        onChoose={model => setConfirmation({ action: 'translation', model })}
+      />
       <div className="models-toolbar">
         <Input
           allowClear
@@ -173,11 +183,12 @@ export default function ModelsView(props: ModelsViewProps) {
       {confirmation && (
         <ModelConfirmation
           confirmation={confirmation}
-          current={current}
+          current={confirmation.action === 'translation' ? translation : current}
           provider={providers.find(provider => provider.id === confirmation.model.providerId)}
           onTest={props.onTest}
           onSetEnabled={props.onSetEnabled}
           onSetDefault={props.onSetDefault}
+          onSetTranslation={props.onSetTranslation}
           onClose={() => setConfirmation(undefined)}
           onSuccess={text => void notice.success(text)}
         />

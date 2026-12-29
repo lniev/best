@@ -67,6 +67,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.toggle .latest {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 12px/1.5 var(--font-system-mono);
+  color: var(--quiet);
+}
+.toggle:has(.latest) span {
+  flex: none;
+  max-width: 55%;
+}
 .group svg {
   width: 15px;
   height: 15px;

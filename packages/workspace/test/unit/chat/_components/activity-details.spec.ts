@@ -81,6 +81,34 @@ test("only success folds automatically and the group owns the only toggle", () =
   }
 });
 
+test("terminal-only groups start closed with the last public operation", () => {
+  const html = renderGroup("running", [
+    { id: "one", label: "已执行终端检查", activity: {
+      kind: "terminal", operation: "check", status: "completed",
+    } },
+    { id: "two", label: "正在执行终端测试", activity: {
+      kind: "terminal", operation: "test", status: "running",
+    } },
+  ]);
+  const trigger = html.match(/<button[^>]*>.*?<\/button>/s)?.[0] ?? "";
+  assert.match(trigger, /aria-expanded="false".*正在执行终端测试/s);
+  assert.doesNotMatch(trigger, /已执行终端检查/);
+});
+
+test("consecutive public summaries preview only the last title and fold on completion", () => {
+  const entry = { id: "summary", label: "思考摘要", activity: {
+    kind: "reasoning-summary", status: "running", summary: "**First****Second**",
+  } } as const;
+  const live = renderGroup("running", [entry]);
+  assert.match(live, /正在思考.*<strong>Second<\/strong>/s);
+  assert.doesNotMatch(live, /First/);
+  const done = renderGroup("completed", [{
+    ...entry, activity: { ...entry.activity, status: "completed", durationMs: 3456 },
+  }]);
+  assert.match(done, /aria-expanded="false".*已思考.*3s/s);
+  assert.doesNotMatch(done, /First|Second/);
+});
+
 test("distinguishes equally named tools and services without exposing invocation data", () => {
   for (const connection of ["local", "remote"] as const) {
     const step = {

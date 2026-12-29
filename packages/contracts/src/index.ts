@@ -173,6 +173,8 @@ export {
   type CloudReasoningEffort,
   availableModelSchema,
   availableModelListSchema,
+  translationModelSchema,
+  type TranslationModel,
   type AvailableModel,
   type AvailableModelList,
 } from './agent/available-model.js';

@@ -18,6 +18,7 @@ model AiModel {
   scope             AiModelScope
   enabled           Boolean           @default(false)
   isDefault         Boolean           @default(false) @map("is_default")
+  isTranslationDefault Boolean        @default(false) @map("is_translation_default")
   pendingTestId     String?           @map("pending_test_id") @db.Uuid
   lastTestStatus    AiModelTestStatus @default(untested) @map("last_test_status")
   lastTestAt        DateTime?         @map("last_test_at") @db.Timestamptz(3)
@@ -33,7 +34,7 @@ model AiModel {
   localTasks         LocalTask[]
   localConversations LocalConversation[]
 
-  // The partial unique index and deferred default check live in SQL.
+  // Both partial unique indexes and the deferred chat default check live in SQL.
   @@unique([providerId, modelKey])
   @@map("ai_models")
 }

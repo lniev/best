@@ -1000,7 +1000,10 @@ it('sends Codex image and text, enforces read-only, and steers just the active t
     window: 100,
   })
   expect(turn.emit.mock.calls).toEqual([
-    ['summary', 'public'],
+    ['summary', 'public', { id: 'cs1', action: 'summary', state: 'running', startedAt: expect.any(Number) }],
+    ['progress', '思考完成', {
+      id: 'cs1', action: 'summary', state: 'completed', startedAt: expect.any(Number), finishedAt: expect.any(Number),
+    }],
     ['command', 'ls', { id: 'c1', action: 'command', state: 'running' }],
     ['output', 'src', { id: 'c1', action: 'command', state: 'running' }],
     ['progress', '退出码 0', { id: 'c1', action: 'command', state: 'completed' }],
@@ -1045,7 +1048,7 @@ it('labels file changes and retains only public reasoning summaries from complet
     },
   })
   expect(turn.emit.mock.calls).toEqual([
-    ['summary', 'summary'],
+    ['summary', 'summary', { id: 'cs1', action: 'summary', state: 'completed' }],
     ['file', '文件修改失败 · file.ts', { id: 'c1', action: 'edit', state: 'failed' }],
   ])
 })

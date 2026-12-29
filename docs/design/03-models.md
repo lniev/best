@@ -31,10 +31,19 @@ Admin 进入 `/models` 时重新请求 `GET /api/admin/model-access`。已登录
 | 测试 | `POST /models/:id/test` | 无请求体，确认可能产生费用后再发起。以保存的测试状态判定结果 |
 | 启停 | `PUT /models/:id/enabled` | 只传布尔字段 `enabled`。启用要求最近测试通过，当前默认模型不能直接停用 |
 | 设为默认 | `PUT /models/:id/default` | 无请求体，确认后切换。目标必须启用且测试通过，原默认模型保持启用 |
+| 切换翻译模型 | `PUT /models/:id/translation` | 无请求体。目标须启用且测试通过，仅改变公开思考摘要的翻译模型 |
 
 名称去首尾空白后为 1–100 个字符。`maxOutputTokens` 为正整数或 `null`，后者表示平台不额外指定上限。全部用户使用 `scope=all` 和空 `userIds`，切换到全部用户时清空名单。指定用户使用 `scope=selected`，至少一个互不重复的有效启用账号 ID。空名单、重复、停用或不存在的用户会导致整次请求被拒绝。
 
 平台模型 UUID 和授权分别保存在 `ai_models` 与 `ai_model_users`。切换默认值时服务端在同一事务中串行清除旧值、设置新值，数据库约束保证只有一个平台默认项且该项启用。用户没有可用默认项时，不另写个人默认值。
+
+## 思考摘要翻译
+
+在管理端「模型管理 → 模型列表」顶部查看或切换平台翻译模型。迁移 `20261229020000_add_translation_model` 按服务商 `deepseek` 和上游标识 `deepseek-flash` 选中已有的 DeepSeek Flash，保留启停、授权、测试记录和聊天默认值。若目录中缺少该条目，翻译模型留空。停用翻译模型会保留选择，重新启用后恢复可用。
+
+用户点击「翻译成中文」时，工作台调用 `GET /api/agent/translation-model`，只返回本人可用的模型 ID 和名称。未设置、已停用、缺少服务商凭据或无权限时返回 `{ model: null }`，保留原文，不使用其他模型代替。
+
+用户确认后，通过 `POST /api/agent/temporary-messages` 提交 `purpose: "translation"`、已确认的模型 ID、客户端消息 ID 和单条翻译文本。服务端重新检查翻译模型与授权，若模型已切换或权限失效则拒绝本次请求。翻译不携带历史、附件或工具，不在会话中保存译文。
 
 ## 连接测试和状态变化
 

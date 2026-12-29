@@ -16,6 +16,7 @@ import type {
   Skill,
   SkillList,
   SkillToolList,
+  TranslationModel,
   UpdateSkillDto,
   UpdateAiModelDto,
   UpdateConversationDto,
@@ -113,6 +114,7 @@ function useModelTypes(
     useListAvailableModels().data;
   const availableHook: AvailableModelList | undefined = availableResult;
   const availableKey: readonly unknown[] = api.getListAvailableModelsQueryKey();
+  const translation: Promise<TranslationModel> = api.getTranslationModel();
   const access: Promise<ModelAccess> = api.getModelAccess({ signal: new AbortController().signal });
   const users: Promise<ModelUserPage> = api.listModelUsers({
     search: "alice",
@@ -125,6 +127,7 @@ function useModelTypes(
   const updated: Promise<AiModel> = api.updateAiModel(id, updateInput, { replay: false });
   const enabled: Promise<AiModel> = api.setAiModelEnabled(id, { enabled: true }, { replay: false });
   const defaulted: Promise<AiModel> = api.setDefaultAiModel(id, { replay: false });
+  const selected: Promise<AiModel> = api.setTranslationAiModel(id, { replay: false });
   const tested: Promise<AiModel> = api.testAiModel(id, { replay: false });
   const accessHook: ModelAccess | undefined = useGetModelAccess().data;
   const usersHook: ModelUserPage | undefined = useListModelUsers({ page: 2 }).data;
@@ -153,6 +156,8 @@ function useModelTypes(
   api.setDefaultAiModel(123);
   // @ts-expect-error Options cannot force the auth adapter to replay a write.
   api.setDefaultAiModel(id, { replay: true });
+  // @ts-expect-error A change of translation model must not be replayed.
+  api.setTranslationAiModel(id, { replay: true });
   // @ts-expect-error Enabling requires a boolean body; no options-only form exists.
   api.setAiModelEnabled(id, { replay: false });
   // @ts-expect-error Generated query params are numeric page/pageSize.
@@ -167,7 +172,7 @@ function useModelTypes(
   api.updateAiModel(id, { ...updateInput, providerId: "deepseek" });
   return {
     available, availableResult, availableHook, availableKey, access, users, providers, models, created, updated,
-    enabled, defaulted, tested, accessHook, usersHook, providersHook, modelsHook,
+    enabled, defaulted, translation, selected, tested, accessHook, usersHook, providersHook, modelsHook,
     modelCount, createdHook, updatedHook, enabledHook, defaultedHook, testedHook,
   };
 }

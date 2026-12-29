@@ -26,6 +26,7 @@ const row = {
   users: [{ user }],
   enabled: false,
   isDefault: false,
+  isTranslationDefault: false,
   lastTestStatus: 'untested',
   lastTestAt: null,
   lastTestLatencyMs: null,
@@ -41,6 +42,7 @@ describe('ModelCatalogService', () => {
       update: vi.fn(),
       updateMany: vi.fn(),
       findMany: vi.fn(),
+      findFirst: vi.fn(),
     },
     aiModelUser: { findUnique: vi.fn(), deleteMany: vi.fn() },
     $transaction: vi.fn(),
@@ -137,6 +139,95 @@ describe('ModelCatalogService', () => {
         },
       }),
     );
+  });
+
+  it('exposes only the selected translation model name and ID to eligible users', async () => {
+    const summary = { id: model.id, name: 'Translation' };
+    db.$queryRaw.mockResolvedValue([user]);
+    db.aiModel.findFirst
+      .mockResolvedValueOnce(summary)
+      .mockResolvedValueOnce(null);
+    await expect(
+      service.getTranslationModel(user.id, ['deepseek']),
+    ).resolves.toEqual({
+      model: summary,
+    });
+    expect(db.$queryRaw).toHaveBeenCalledBefore(db.aiModel.findFirst);
+    expect(db.aiModel.findFirst).toHaveBeenCalledWith({
+      where: {
+        enabled: true,
+        isTranslationDefault: true,
+        providerId: { in: ['deepseek'] },
+        OR: [
+          { scope: 'all' },
+          { scope: 'selected', users: { some: { userId: user.id } } },
+        ],
+      },
+      select: { id: true, name: true },
+    });
+    await expect(service.getTranslationModel(user.id, [])).resolves.toEqual({
+      model: null,
+    });
+    expect(db.aiModel.findFirst).toHaveBeenCalledTimes(2);
+    expect(db.aiModel.findMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects inactive users at translation preview and submission', async () => {
+    db.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...model, scope: 'all' }])
+      .mockResolvedValueOnce([]);
+    const inactive = { code: ErrorCode.TOKEN_INVALID };
+    await expect(
+      service.getTranslationModel(user.id, []),
+    ).rejects.toMatchObject(inactive);
+    expect(db.aiModel.findFirst).not.toHaveBeenCalled();
+    await expect(
+      service.resolveTranslationModel(tx, user.id, model.id),
+    ).rejects.toMatchObject(inactive);
+  });
+
+  it('rechecks the confirmed translation target and grant inside the caller transaction', async () => {
+    db.$queryRaw
+      .mockResolvedValueOnce([{ ...model, scope: 'selected' }])
+      .mockResolvedValueOnce([user]);
+    db.aiModelUser.findUnique.mockResolvedValue({ userId: user.id });
+    await expect(
+      service.resolveTranslationModel(tx, user.id, model.id),
+    ).resolves.toEqual(model);
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.$executeRaw).toHaveBeenCalledBefore(db.$queryRaw);
+    expect(db.$executeRaw.mock.calls[0][0].join('')).toContain(
+      "pg_advisory_xact_lock_shared(hashtext('best.ai_models.default'))",
+    );
+    const [query, target] = db.$queryRaw.mock.calls[0];
+    expect(query.join('?')).toContain('WHERE ? AND enabled FOR SHARE');
+    expect(target.sql).toBe('id = ?::uuid AND is_translation_default');
+    expect(target.values).toEqual([model.id]);
+    expect(db.$queryRaw).toHaveBeenCalledBefore(db.aiModelUser.findUnique);
+    expect(db.aiModelUser.findUnique).toHaveBeenCalledWith({
+      where: { modelId_userId: { modelId: model.id, userId: user.id } },
+      select: { userId: true },
+    });
+  });
+
+  it('never falls back for a changed translation model or revoked grant', async () => {
+    db.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([user])
+      .mockResolvedValueOnce([{ ...model, scope: 'selected' }])
+      .mockResolvedValueOnce([user]);
+    db.aiModelUser.findUnique.mockResolvedValue(null);
+    await expect(
+      service.resolveTranslationModel(tx, user.id, model.id),
+    ).rejects.toMatchObject(forbidden);
+    expect(db.aiModelUser.findUnique).not.toHaveBeenCalled();
+    await expect(
+      service.resolveTranslationModel(tx, user.id, model.id),
+    ).rejects.toMatchObject(forbidden);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(4);
+    expect(db.aiModel.findFirst).not.toHaveBeenCalled();
+    expect(db.aiModel.findMany).not.toHaveBeenCalled();
   });
 
   it('marks only the exact prediction model without exposing routing fields', async () => {
@@ -302,6 +393,73 @@ describe('ModelCatalogService', () => {
       isDefault: true,
     });
     expect(db.$transaction).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [false, 'passed'],
+    [true, 'untested'],
+    [true, 'failed'],
+  ] as const)(
+    'keeps the previous translation model if the target is enabled=%s and tested=%s',
+    async (enabled, lastTestStatus) => {
+      db.$queryRaw.mockResolvedValue([{ ...row, enabled, lastTestStatus }]);
+      await expect(
+        service.setTranslationAiModel(model.id),
+      ).rejects.toMatchObject(conflict);
+      expect(db.aiModel.updateMany).not.toHaveBeenCalled();
+      expect(db.aiModel.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('serializes both default switches before locking their targets and updates only the requested flag', async () => {
+    const ready = { ...row, enabled: true, lastTestStatus: 'passed' };
+    const promoted = { ...ready, isTranslationDefault: true };
+    db.$queryRaw.mockResolvedValue([ready]);
+    db.aiModel.update.mockResolvedValueOnce(promoted);
+    await expect(
+      service.setTranslationAiModel(model.id),
+    ).resolves.toMatchObject({
+      isTranslationDefault: true,
+      isDefault: false,
+    });
+    expect(db.$transaction).toHaveBeenCalledOnce();
+    expect(db.$executeRaw).toHaveBeenCalledBefore(db.$queryRaw);
+    expect(db.$queryRaw.mock.calls[0][0].join('?')).toContain('FOR UPDATE');
+    expect(db.$queryRaw).toHaveBeenCalledBefore(db.aiModel.updateMany);
+    expect(db.aiModel.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { isTranslationDefault: true },
+      data: { isTranslationDefault: false },
+    });
+    expect(db.aiModel.updateMany).toHaveBeenCalledBefore(db.aiModel.update);
+    expect(db.aiModel.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: model.id },
+      data: { isTranslationDefault: true },
+      select: expect.objectContaining({ isTranslationDefault: true }),
+    });
+    await service.setDefaultAiModel(model.id);
+    const locks = db.$executeRaw.mock.calls.map(([query]) => query.join(''));
+    expect(locks).toEqual([
+      "SELECT pg_advisory_xact_lock(hashtext('best.ai_models.default'))",
+      "SELECT pg_advisory_xact_lock(hashtext('best.ai_models.default'))",
+    ]);
+  });
+
+  it('retains a disabled translation selection in the admin list and single-model response', async () => {
+    const disabled = { ...row, isTranslationDefault: true };
+    db.$queryRaw.mockResolvedValue([{ ...disabled, enabled: true }]);
+    db.aiModel.update.mockResolvedValue(disabled);
+    db.aiModel.findMany.mockResolvedValue([disabled]);
+    const result = await service.setAiModelEnabled(model.id, false);
+    expect(db.aiModel.update.mock.calls[0][0].data).toEqual({ enabled: false });
+    expect(result).toMatchObject({
+      isTranslationDefault: true,
+      enabled: false,
+    });
+    await expect(service.listAiModels()).resolves.toEqual({ list: [result] });
+    expect(db.aiModel.findMany.mock.calls[0][0].select).toMatchObject({
+      isDefault: true,
+      isTranslationDefault: true,
+    });
   });
 
   it('stores only a fixed failure message and consumes the pending attempt', async () => {

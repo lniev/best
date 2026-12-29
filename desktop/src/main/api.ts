@@ -60,7 +60,8 @@ function allowed(request: Request, url: URL) {
   if (/^\/api\/agent\/automations\/(command|propose|device)$/.test(path)) {
     return method === 'POST' && !url.search
   }
-  if (path === '/api/agent/skill-tools' || path === '/api/agent/computer-use/devices') {
+  if (path === '/api/agent/skill-tools' || path === '/api/agent/computer-use/devices' ||
+      path === '/api/agent/translation-model') {
     return method === 'GET' && request.url === url.origin + path && !request.body
   }
   if (/^\/api\/auth\/(login|refresh|logout)$/.test(path)) return method === 'POST'

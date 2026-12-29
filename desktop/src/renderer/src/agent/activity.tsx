@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { useId, useState, type ReactNode } from "react";
 import type { LocalTask } from "@best/desktop-sdk";
+import { ReasoningSummary } from "@best/workspace";
 import {
   Brain,
   ChevronRight,
@@ -15,7 +16,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { display } from "../review/review";
-import { actionLabels, type ExecutionStep } from "./activity-groups";
+import { actionLabels, isCommand, type ExecutionStep } from "./activity-groups";
 import { compactedLabel, compactionState, isCompaction } from "./compaction";
 import styles from "./activity.module.css";
 
@@ -85,7 +86,6 @@ function heading(steps: ExecutionStep[]) {
 function Step({ item, holdOpen }: { item: ExecutionStep; holdOpen(): void }) {
   const { action, state, title, output, note, command } = item;
   const Icon = actionIcons[action];
-  const summary = action === "summary";
   const heading = display(
     (action === "edit" ? title.replace(/^准备写入 /, "写入 ") : title) ||
       actionLabels[action],
@@ -102,9 +102,7 @@ function Step({ item, holdOpen }: { item: ExecutionStep; holdOpen(): void }) {
     <li className={styles.row} data-kind={action} data-state={state}>
       <Icon aria-hidden />
       <div>
-        {summary ? (
-          <p>{display(title)}</p>
-        ) : output ? (
+        {output ? (
           <details
             onToggle={(event) => {
               if (event.currentTarget.open) holdOpen();
@@ -178,48 +176,109 @@ export function CompactionTurn({ task }: { task: LocalTask }) {
 type GroupProps = {
   steps: ExecutionStep[];
   completed: boolean;
+  latestCommand?: number;
 };
+
+type ActivityProps = {
+  steps: ExecutionStep[];
+  status: LocalTask["status"];
+  active: boolean;
+  authorized: boolean;
+  latestCommand?: number;
+  tailSeq?: number;
+  compactRows?: boolean;
+};
+
+function SummaryGroup({ steps, status, active, tailSeq }: Pick<ActivityProps, "steps" | "status" | "active" | "tailSeq">) {
+  const latest = steps.at(-1)!;
+  const running = status === "running" && (
+    steps.some(s => s.state === "running" || s.state === "pending") ||
+    (latest.state === undefined && latest.seq === tailSeq)
+  );
+  const interrupted = steps.some(s =>
+    s.state === "failed" || s.state === "interrupted" || s.state === "cancelled",
+  );
+  // Adjacent items may overlap. Measure the span once, never the age of the task.
+  const starts = steps.flatMap(s => s.startedAt === undefined ? [] : [s.startedAt]);
+  const ends = steps.flatMap(s => s.finishedAt === undefined ? [] : [s.finishedAt]);
+  const start = starts.length === steps.length ? Math.min(...starts) : undefined;
+  const duration = start !== undefined && ends.length === steps.length
+    ? Math.max(...ends) - start : undefined;
+  return (
+    <ReasoningSummary
+      active={active}
+      phase={running ? "running" : interrupted ? "interrupted" : "completed"}
+      startedAt={start}
+      durationMs={duration}
+      segments={steps.map(item => display(item.title))}
+    />
+  );
+}
 
 export function ActivityGroup({
   steps,
-  completed,
+  status,
+  active,
+  authorized,
+  latestCommand,
+  tailSeq,
   compactRows,
-}: GroupProps & { compactRows?: boolean }) {
-  if (!compactRows || !steps.some((item) => item.action === "compact"))
-    return <ToolGroup steps={steps} completed={completed} />;
+}: ActivityProps) {
+  const completed = status === "completed";
   const groups: ReactNode[] = [];
-  let start = 0;
-  for (const [index, step] of steps.entries()) {
-    if (step.action !== "compact") continue;
-    if (index > start)
+  // Split only at real boundaries. Tool controls keep their own stable keys,
+  // and translation never receives the command, output or a following reply.
+  for (let start = 0; start < steps.length;) {
+    const step = steps[start];
+    if (compactRows && step.action === "compact") {
       groups.push(
-        <ToolGroup
-          key={steps[start].seq}
-          steps={steps.slice(start, index)}
-          completed={completed}
+        <CompactionRow key={step.seq} state={step.state} text={step.title} />,
+      );
+      start++;
+      continue;
+    }
+    const summary = step.action === "summary";
+    let end = start + 1;
+    while (
+      end < steps.length &&
+      (steps[end].action === "summary") === summary &&
+      !(compactRows && steps[end].action === "compact")
+    ) end++;
+    const rows = steps.slice(start, end);
+    if (summary) {
+      if (authorized) groups.push(
+        <SummaryGroup
+          key={step.seq}
+          steps={rows}
+          active={active}
+          status={status}
+          tailSeq={tailSeq}
         />,
       );
-    groups.push(
-      <CompactionRow key={step.seq} state={step.state} text={step.title} />,
-    );
-    start = index + 1;
+    } else {
+      groups.push(
+        <ToolGroup
+          key={step.seq}
+          steps={rows}
+          completed={completed}
+          latestCommand={authorized ? latestCommand : undefined}
+        />,
+      );
+    }
+    start = end;
   }
-  if (start < steps.length)
-    groups.push(
-      <ToolGroup
-        key={steps[start].seq}
-        steps={steps.slice(start)}
-        completed={completed}
-      />,
-    );
   return groups;
 }
 
-function ToolGroup({ steps, completed }: GroupProps) {
+function ToolGroup({ steps, completed, latestCommand }: GroupProps) {
   const [manual, setManual] = useState<boolean>();
   const id = useId();
   const { label, active, problem } = heading(steps);
-  const open = manual ?? (!completed || problem);
+  const command = steps.findLast(isCommand);
+  const open = manual ?? (!command && (!completed || problem));
+  const preview = !open && command && command.seq === latestCommand
+    ? display(command.title.trim().replace(/\s+/g, " "))
+    : undefined;
   return (
     <section
       className={styles.group}
@@ -230,7 +289,7 @@ function ToolGroup({ steps, completed }: GroupProps) {
         type="button"
         className={styles.toggle}
         data-activity-trigger=""
-        aria-label={"执行过程，" + label}
+        aria-label={"执行过程，" + label + (preview ? "，" + preview : "")}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setManual(!open)}
@@ -238,9 +297,10 @@ function ToolGroup({ steps, completed }: GroupProps) {
         {active ? (
           <LoaderCircle aria-hidden className={styles.spinner} />
         ) : (
-          problem && <CircleAlert aria-hidden />
+          problem ? <CircleAlert aria-hidden /> : command && <Terminal aria-hidden />
         )}
         <span>{label}</span>
+        {preview && <code className={styles.latest} data-latest-command="">{preview}</code>}
         <ChevronRight aria-hidden />
       </button>
       <ol id={id} className={styles.steps} hidden={!open}>

@@ -23,7 +23,7 @@ import { display as visible } from "../review/review";
 import { ActivityGroup, CompactionTurn } from "./activity";
 import { TurnChangeCard } from "./turn-change-card";
 import { SkillUses } from "./chat-skills";
-import { transcriptBlocks } from "./activity-groups";
+import { isCommand, transcriptBlocks } from "./activity-groups";
 import { useStreamReveal } from "./use-stream-reveal";
 import step from "./activity.module.css";
 import { localAttachmentNameSchema, type ContextBadge } from "@best/contracts";
@@ -284,6 +284,10 @@ function MessageTurn({
   // layer; it must not leak into search, handoff, quote or copied replies.
   const steps = useMemo(() => new Map(transcriptBlocks(task).flatMap((block) =>
     block.kind === "activity" ? block.steps.map((step) => [step.seq, step] as const) : [])), [task]);
+  const latestCommand = useMemo(
+    () => Array.from(steps.values()).findLast(isCommand)?.seq,
+    [steps],
+  );
   const answer = useMemo(() => localAnswerText(task), [task]);
   const hasAnswer = task.status === "completed" && hasTaskAnswer(task);
   const canFork =
@@ -349,7 +353,11 @@ function MessageTurn({
       return rows.length ? (
         <ActivityGroup
           steps={rows}
-          completed={task.status === "completed"}
+          status={task.status}
+          active={active}
+          authorized={authorized}
+          latestCommand={latestCommand}
+          tailSeq={tail?.type === "reasoning" ? tail.sourceSeq : undefined}
           compactRows={task.agentId === "kimi" || task.agentId === "codex"}
         />
       ) : null;

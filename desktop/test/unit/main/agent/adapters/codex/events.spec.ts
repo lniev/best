@@ -51,6 +51,86 @@ it('keeps a Codex window including zero usage independently of cumulative counte
   ])
 })
 
+it('maintains local summary identities and durations across interleaved reasoning items', () => {
+  const { send, calls } = capture()
+  const time = 1798510870000
+  const now = vi.spyOn(Date, 'now').mockReturnValue(time)
+  const a = { type: 'reasoning', id: 'private-a' }
+  const b = { type: 'reasoning', id: 'private-b' }
+  const delta = 'item/reasoning/summaryTextDelta'
+  try {
+    send('item/started', { item: a, startedAtMs: time - 5 })
+    send('item/started', { item: a })
+    send(delta, { itemId: a.id, delta: '**甲', summaryIndex: 0 })
+    send(delta, { itemId: b.id, delta: '**乙**' })
+    send(delta, { itemId: a.id, delta: '**' })
+    now.mockReturnValue(time + 100)
+    send('item/reasoning/summaryPartAdded', { itemId: a.id, summaryIndex: 1 })
+    send('item/reasoning/summaryPartAdded', { itemId: a.id, summaryIndex: 1 })
+    send(delta, { itemId: a.id, delta: 'late', summaryIndex: 0 })
+    send(delta, { itemId: a.id, delta: '**丙**' })
+    now.mockReturnValue(time + 200)
+    send('item/completed', { item: { ...b, summary: '**乙**' } })
+    send('item/completed', { item: { ...a, summary: ['**甲**', '**丙**'] } })
+    send('item/completed', { item: { ...a, summary: ['replay'] } })
+    send(delta, { itemId: b.id, delta: 'late' })
+  } finally {
+    now.mockRestore()
+  }
+  const first = { id: 'cs1', action: 'summary', state: 'running', startedAt: time - 5 }
+  const second = { ...first, id: 'cs2', startedAt: time }
+  const third = { ...first, id: 'cs3', startedAt: time + 100 }
+  expect(calls).toEqual([
+    ['summary', '**甲', first],
+    ['summary', '**乙**', second],
+    ['summary', '**', first],
+    ['progress', '思考完成', { ...first, state: 'completed', finishedAt: time + 100 }],
+    ['summary', '**丙**', third],
+    ['progress', '思考完成', { ...second, state: 'completed', finishedAt: time + 200 }],
+    ['progress', '思考完成', { ...third, state: 'completed', finishedAt: time + 200 }],
+  ])
+})
+
+it('closes a summary on an index change and fills in only the missing public segments', () => {
+  const { send, calls } = capture()
+  const itemId = 'private-reasoning'
+  const method = 'item/reasoning/summaryTextDelta'
+  send(method, { itemId, delta: 'first', summaryIndex: 0 })
+  send(method, { itemId, delta: 'third', summaryIndex: 2 })
+  for (const summaryIndex of [-1, 0, 1, 1.2, Infinity, '2']) send(method, { itemId, delta: 'late', summaryIndex })
+  send('item/completed', {
+    item: { type: 'reasoning', id: itemId, summary: ['first', 'second', 'third', null, '', 'fifth'] },
+  })
+  const complete = { action: 'summary', state: 'completed' }
+  expect(calls.map(([kind, text, activity]) => [kind, text, activity?.id])).toEqual([
+    ['summary', 'first', 'cs1'], ['progress', '思考完成', 'cs1'],
+    ['summary', 'third', 'cs2'], ['progress', '思考完成', 'cs2'],
+    ['summary', 'second', 'cs3'], ['summary', 'fifth', 'cs4'],
+  ])
+  expect(calls.at(-1)?.[2]).toEqual({ ...complete, id: 'cs4' })
+})
+
+it('keeps adjacent final-only summaries distinct and never reads private reasoning fields', () => {
+  const { send, calls } = capture()
+  const forbidden = () => { throw new Error('raw reasoning was accessed') }
+  send('item/reasoning/textDelta', { itemId: 'internal', get delta() { return forbidden() } })
+  send('item/completed', {
+    item: { type: 'reasoning', id: 'internal', summary: ['**甲**', '**乙**'], get content() { return forbidden() } },
+  })
+  const startedAt = 1798510870000
+  const finishedAt = startedAt + 500
+  send('item/completed', {
+    item: { type: 'reasoning', id: 'private', summary: '**丙**' }, startedAtMs: startedAt, completedAtMs: finishedAt,
+  })
+  send('item/completed', { item: { type: 'reasoning', id: 'empty', content: ['private'] } })
+  const complete = { action: 'summary', state: 'completed' }
+  expect(calls).toEqual([
+    ['summary', '**甲**', { ...complete, id: 'cs1' }],
+    ['summary', '**乙**', { ...complete, id: 'cs2' }],
+    ['summary', '**丙**', { ...complete, id: 'cs3', startedAt, finishedAt }],
+  ])
+})
+
 it('keeps concurrent identical Codex commands distinct and binds each stream and exit code once', () => {
   const { send, calls } = capture()
   const command = { type: 'commandExecution', command: 'rg foo', commandActions: [{ type: 'search' }] }

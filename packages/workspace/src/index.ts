@@ -1,6 +1,7 @@
 export { createProjectSource } from "./chat/_components/resource-space/projects";
 export { CloudSideChat } from "./chat/_components/cloud-side-chat";
 export { TurnRail, type RailTurn } from "./chat/_components/turn-rail";
+export { ReasoningSummary } from "./chat/_components/reasoning-summary";
 export { ChatScreen } from "./chat/chat-screen";
 export { InspectorHeader } from "./chat/_components/inspector-header";
 export type { LocalMcpBridge } from "./_lib/mcp-api";

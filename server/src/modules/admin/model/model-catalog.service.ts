@@ -7,6 +7,7 @@ import {
   type CreateAiModelDto,
   type ModelUserPage,
   type ModelUserQueryDto,
+  type TranslationModel,
   type UpdateAiModelDto,
 } from '@best/contracts';
 import { Injectable } from '@nestjs/common';
@@ -41,6 +42,7 @@ const adminFields = {
   scope: true,
   enabled: true,
   isDefault: true,
+  isTranslationDefault: true,
   lastTestStatus: true,
   lastTestAt: true,
   lastTestLatencyMs: true,
@@ -69,10 +71,15 @@ async function lockModel(tx: Tx, id: string) {
   const [row] = await tx.$queryRaw<
     Pick<
       AiModel,
-      'enabled' | 'isDefault' | 'lastTestStatus' | 'maxOutputTokens'
+      | 'enabled'
+      | 'isDefault'
+      | 'isTranslationDefault'
+      | 'lastTestStatus'
+      | 'maxOutputTokens'
     >[]
   >`
-    SELECT enabled, is_default AS "isDefault", last_test_status AS "lastTestStatus",
+    SELECT enabled, is_default AS "isDefault", is_translation_default AS "isTranslationDefault",
+           last_test_status AS "lastTestStatus",
            max_output_tokens AS "maxOutputTokens"
     FROM ai_models WHERE id = ${id}::uuid FOR UPDATE
   `;
@@ -85,6 +92,16 @@ async function lockActiveUser(tx: Tx, userId: number) {
     SELECT id FROM users WHERE id = ${userId} AND is_active FOR SHARE
   `;
   if (!user) throw new BusinessException(ErrorCode.TOKEN_INVALID);
+}
+
+function availableTo(userId: number): Prisma.AiModelWhereInput {
+  return {
+    enabled: true,
+    OR: [
+      { scope: 'all' },
+      { scope: 'selected', users: { some: { userId } } },
+    ],
+  };
 }
 
 async function grants(tx: Tx, { scope, userIds }: UpdateAiModelDto) {
@@ -223,23 +240,35 @@ export class ModelCatalogService {
   }
 
   async setDefaultAiModel(id: string): Promise<AiModel> {
+    return this.switchDefault(id, 'isDefault');
+  }
+
+  async setTranslationAiModel(id: string): Promise<AiModel> {
+    return this.switchDefault(id, 'isTranslationDefault');
+  }
+
+  private async switchDefault(
+    id: string,
+    flag: 'isDefault' | 'isTranslationDefault',
+  ): Promise<AiModel> {
     return this.prisma.$transaction(async (tx) => {
-      // Serialize switches across instances, including the gap between the two writes.
+      // Chat and translation can swap the same two rows in opposite order.
+      // Serialize both switches before taking either model lock.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('best.ai_models.default'))`;
       const current = await lockModel(tx, id);
       if (!current.enabled || current.lastTestStatus !== 'passed') {
         throw new BusinessException(ErrorCode.CONFLICT);
       }
-      if (!current.isDefault) {
+      if (!current[flag]) {
         await tx.aiModel.updateMany({
-          where: { isDefault: true },
-          data: { isDefault: false },
+          where: { [flag]: true },
+          data: { [flag]: false },
         });
       }
       return adminModel(
         await tx.aiModel.update({
           where: { id },
-          data: { isDefault: true },
+          data: { [flag]: true },
           select: adminFields,
         }),
       );
@@ -298,13 +327,7 @@ export class ModelCatalogService {
     return this.prisma.$transaction(async (tx) => {
       await lockActiveUser(tx, userId);
       const list = await tx.aiModel.findMany({
-        where: {
-          enabled: true,
-          OR: [
-            { scope: 'all' },
-            { scope: 'selected', users: { some: { userId } } },
-          ],
-        },
+        where: availableTo(userId),
         select: {
           id: true,
           name: true,
@@ -330,6 +353,38 @@ export class ModelCatalogService {
     });
   }
 
+  async getTranslationModel(
+    userId: number,
+    configuredProviders: string[],
+  ): Promise<TranslationModel> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockActiveUser(tx, userId);
+      const model = await tx.aiModel.findFirst({
+        where: {
+          ...availableTo(userId),
+          isTranslationDefault: true,
+          providerId: { in: configuredProviders },
+        },
+        select: { id: true, name: true },
+      });
+      return { model };
+    });
+  }
+
+  async resolveTranslationModel(
+    tx: Tx,
+    userId: number,
+    modelId: string,
+  ): Promise<ModelReference> {
+    // Confirm exactly the model shown to the user, even after an admin switch.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('best.ai_models.default'))`;
+    return this.resolveAuthorizedModel(
+      tx,
+      userId,
+      Prisma.sql`id = ${modelId}::uuid AND is_translation_default`,
+    );
+  }
+
   async resolveModel(
     tx: Tx,
     userId: number,
@@ -342,6 +397,14 @@ export class ModelCatalogService {
       modelId === undefined
         ? Prisma.sql`is_default`
         : Prisma.sql`id = ${modelId}::uuid`;
+    return this.resolveAuthorizedModel(tx, userId, target);
+  }
+
+  private async resolveAuthorizedModel(
+    tx: Tx,
+    userId: number,
+    target: Prisma.Sql,
+  ): Promise<ModelReference> {
     const [row] = await tx.$queryRaw<
       (ModelReference & Pick<AiModel, 'scope'>)[]
     >`

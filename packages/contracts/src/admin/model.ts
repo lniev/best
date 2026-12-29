@@ -243,6 +243,10 @@ export const aiModelSchema = z
       .describe('已授权用户；scope 为 all 时为空数组'),
     enabled: z.boolean().describe('是否启用'),
     isDefault: z.boolean().describe('是否为唯一默认模型'),
+    isTranslationDefault: z
+      .boolean()
+      .optional()
+      .describe('是否为平台指定的思考摘要翻译模型'),
     lastTestStatus: modelTestStatusSchema,
     lastTestAt: isoDateTimeSchema
       .nullable()

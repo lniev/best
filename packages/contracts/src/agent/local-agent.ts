@@ -63,6 +63,7 @@ const activitySchema = z
       'dispatch',
       'model-wait',
       'image-generation',
+      'summary',
     ]),
     state: z.enum(['pending', 'running', 'completed', 'failed', 'cancelled']),
     startedAt: z.int().nonnegative().optional(),
@@ -73,10 +74,11 @@ const activitySchema = z
   })
   .refine(
     ({ action, startedAt, finishedAt, imageCount }) =>
-      action === 'image-generation'
+      (imageCount === undefined || action === 'image-generation') &&
+      (action === 'image-generation' || action === 'summary'
         ? startedAt === undefined || finishedAt === undefined || startedAt <= finishedAt
-        : startedAt === undefined && finishedAt === undefined && imageCount === undefined,
-    { message: 'invalid image generation metadata' },
+        : startedAt === undefined && finishedAt === undefined),
+    { message: 'invalid activity timing or image count' },
   )
   .refine(
     (activity) =>
@@ -116,6 +118,10 @@ const taskEventSchema = z
     },
   )
   .refine(event => event.activity?.action !== 'image-generation' || event.kind === 'progress')
+  .refine(event => event.activity?.action !== 'summary' || (
+    !event.executionImageIds && (event.kind === 'summary' ||
+      (event.kind === 'progress' && event.activity.state === 'completed'))
+  ))
   .refine(event => event.recoveredBefore === undefined || (
     event.kind === 'progress' && event.recoveredBefore < event.seq &&
     (event.activity?.action === 'image-generation' || !!event.executionImageIds)

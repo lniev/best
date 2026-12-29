@@ -34,6 +34,30 @@ test('generation activity carries bounded progress, never provider bytes or file
   assert.equal(generatedImageActionSchema.safeParse({ ...request, action: 'launch' }).success, false);
 });
 
+test('public summary boundaries accept timing only on summary text and completion events', () => {
+  const activity = { id: 'cs1', action: 'summary', state: 'running', startedAt: 30 };
+  const frame = {
+    taskId: crypto.randomUUID(), from: 0,
+    event: { seq: 1, kind: 'summary', text: '**Checking files**', activity },
+  };
+  assert.deepEqual(localStreamChangeSchema.parse(frame), frame);
+  const finished = { ...activity, state: 'completed', finishedAt: 55 };
+  assert.ok(localStreamChangeSchema.safeParse({
+    ...frame, event: { ...frame.event, kind: 'progress', activity: finished },
+  }).success);
+  for (const patch of [
+    { kind: 'output' }, { kind: 'answer' }, { kind: 'progress' },
+    { activity: { ...finished, finishedAt: 20 } },
+    { activity: { ...activity, imageCount: 3 } },
+    { activity: { ...activity, raw: 'not for display' } },
+    { executionImageIds: [crypto.randomUUID()] },
+  ]) {
+    assert.equal(localStreamChangeSchema.safeParse({
+      ...frame, event: { ...frame.event, ...patch },
+    }).success, false);
+  }
+});
+
 test('local usage accepts a window independently of complete consumption counters', () => {
   const windowOnly = { used: 0, window: 100 };
   const legacy = { input: 28, output: 12, total: 40, cached: 4, reasoning: 2 };

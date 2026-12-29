@@ -70,6 +70,10 @@ const temporaryMessageContentSchema = z
 export const temporaryMessageSchema = z.strictObject({
   clientMessageId: uuidSchema.describe('本轮用户消息的客户端标识（UUID）'),
   modelId: uuidSchema.describe('本轮选择的平台模型 UUID'),
+  purpose: z
+    .literal('translation')
+    .optional()
+    .describe('思考摘要翻译，须使用确认时的翻译模型，仅允许单条文本'),
   reasoningEffort: cloudReasoningEffortSchema
     .optional()
     .describe('本轮推理强度，省略时由服务端决定'),
@@ -93,5 +97,9 @@ export const temporaryMessageSchema = z.strictObject({
       },
     )
     .optional(),
-});
+}).refine(
+  ({ purpose, attachments, history, reasoningEffort }) =>
+    !purpose || (!attachments && !history && reasoningEffort === undefined),
+  { message: '翻译仅支持单条文本', path: ['purpose'] },
+);
 export type TemporaryMessage = z.infer<typeof temporaryMessageSchema>;

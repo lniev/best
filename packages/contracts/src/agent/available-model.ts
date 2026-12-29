@@ -39,3 +39,11 @@ export const availableModelListSchema = z
   })
   .describe('当前用户可用模型列表');
 export type AvailableModelList = z.infer<typeof availableModelListSchema>;
+
+export const translationModelSchema = z.strictObject({
+  model: availableModelSchema
+    .pick({ id: true, name: true })
+    .nullable()
+    .describe('当前用户可用的思考摘要翻译模型，未设置、已停用、缺少凭据或无权限时为 null'),
+});
+export type TranslationModel = z.infer<typeof translationModelSchema>;

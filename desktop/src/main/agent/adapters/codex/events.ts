@@ -7,6 +7,7 @@ import { codexImages, generatedImageItem } from './generated-images'
 import { contextWindow, tokenCount } from '../usage'
 import { readRecord, readString, readTextContent } from './orca/item-fields'
 import { codexCollab } from './collab'
+import { codexSummaries } from './summaries'
 
 type Params = Record<string, unknown>
 
@@ -116,7 +117,7 @@ export function codexEvents(
   const answers = new Set<string>()
   const outputs = new Set<string>()
   const commands = new Set<string>()
-  const summaries = new Map<string, number>()
+  const summaries = codexSummaries(turn)
   const activities = new Map<string, AgentActivity>()
   const edits = new Map<string, Map<string, FileHint>>()
   const finished = new Set<string>()
@@ -169,6 +170,15 @@ export function codexEvents(
       return
     }
     const id = readString(params, 'itemId')
+    if (method.startsWith('item/reasoning/')) {
+      if (!id || finished.has(id)) return
+      if (method === 'item/reasoning/summaryPartAdded') summaries.update(id, params.summaryIndex)
+      if (method === 'item/reasoning/summaryTextDelta') {
+        const text = readString(params, 'delta')
+        if (text) summaries.update(id, params.summaryIndex, text)
+      }
+      return
+    }
     if (id && (method === 'item/fileChange/patchUpdated' || method === 'item/fileChange/requestApproval')) {
       if (!finished.has(id) && Array.isArray(params.changes))
         fileChanges(activityFor(id, 'edit'), params.changes, 'start')
@@ -182,11 +192,6 @@ export function codexEvents(
       } else if (method === 'item/commandExecution/outputDelta' && !finished.has(id)) {
         outputs.add(id)
         turn.emit('output', delta, activityFor(id, 'command'))
-      } else if (method === 'item/reasoning/summaryTextDelta') {
-        const index = typeof params.summaryIndex === 'number' ? params.summaryIndex : 0
-        const prior = summaries.get(id)
-        turn.emit('summary', (prior !== undefined && prior !== index ? '\n' : '') + delta)
-        summaries.set(id, index)
       }
       return
     }
@@ -218,11 +223,9 @@ export function codexEvents(
     if (item.type === 'agentMessage' && complete && !answers.has(itemId)) {
       const text = readTextContent(item, 'text')
       if (text) turn.emit('answer', text)
-    } else if (item.type === 'reasoning' && complete && !summaries.has(itemId)) {
-      const summary = Array.isArray(item.summary)
-        ? item.summary.filter((v) => typeof v === 'string').join('\n')
-        : readString(item, 'summary')
-      if (summary) turn.emit('summary', summary)
+    } else if (item.type === 'reasoning') {
+      if (complete) summaries.complete(itemId, item.summary, params.startedAtMs, params.completedAtMs)
+      else summaries.start(itemId, params.startedAtMs)
     } else if (item.type === 'commandExecution') {
       const activity = activityFor(itemId, commandAction(item))
       const command = readString(item, 'command')

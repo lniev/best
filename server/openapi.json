@@ -15013,6 +15013,235 @@
         ]
       }
     },
+    "/api/agent/translation-model": {
+      "get": {
+        "operationId": "getTranslationModel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "nullable": true,
+                          "description": "当前用户可用的思考摘要翻译模型，未设置、已停用、缺少凭据或无权限时为 null",
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "description": "模型标识（UUID）"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "description": "模型显示名称，去除首尾空白后 1–100 个字符"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        10001
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "请求参数校验失败"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少访问令牌、令牌无效或过期、账号不存在或已停用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        20004,
+                        20002,
+                        20003
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "系统内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        90001
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "系统内部错误"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "查询本人可用的思考摘要翻译模型",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
     "/api/agent/skill-tools": {
       "get": {
         "description": "仅返回工具标识、说明、只读属性和当前状态。声明依赖不会授予权限。",
@@ -39750,7 +39979,7 @@
     },
     "/api/agent/temporary-messages": {
       "post": {
-        "description": "不保存消息、附件、检查点或日志正文，只读访问模型。返回 AI SDK UI Message Stream v1，流内错误已脱敏。",
+        "description": "不保存消息、附件、检查点或日志正文。purpose 为 translation 时仅接收单条文本，发送前复核翻译模型与使用权限。返回 AI SDK UI Message Stream v1，流内错误已脱敏。",
         "operationId": "sendTemporaryMessage",
         "parameters": [],
         "requestBody": {
@@ -39771,6 +40000,13 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                     "description": "本轮选择的平台模型 UUID"
+                  },
+                  "purpose": {
+                    "description": "思考摘要翻译，须使用确认时的翻译模型，仅允许单条文本",
+                    "type": "string",
+                    "enum": [
+                      "translation"
+                    ]
                   },
                   "reasoningEffort": {
                     "description": "本轮推理强度，省略时由服务端决定",
@@ -41201,6 +41437,10 @@
                                 "type": "boolean",
                                 "description": "是否为唯一默认模型"
                               },
+                              "isTranslationDefault": {
+                                "description": "是否为平台指定的思考摘要翻译模型",
+                                "type": "boolean"
+                              },
                               "lastTestStatus": {
                                 "type": "string",
                                 "enum": [
@@ -41639,6 +41879,10 @@
                         "isDefault": {
                           "type": "boolean",
                           "description": "是否为唯一默认模型"
+                        },
+                        "isTranslationDefault": {
+                          "description": "是否为平台指定的思考摘要翻译模型",
+                          "type": "boolean"
                         },
                         "lastTestStatus": {
                           "type": "string",
@@ -42111,6 +42355,10 @@
                           "type": "boolean",
                           "description": "是否为唯一默认模型"
                         },
+                        "isTranslationDefault": {
+                          "description": "是否为平台指定的思考摘要翻译模型",
+                          "type": "boolean"
+                        },
                         "lastTestStatus": {
                           "type": "string",
                           "enum": [
@@ -42551,6 +42799,10 @@
                         "isDefault": {
                           "type": "boolean",
                           "description": "是否为唯一默认模型"
+                        },
+                        "isTranslationDefault": {
+                          "description": "是否为平台指定的思考摘要翻译模型",
+                          "type": "boolean"
                         },
                         "lastTestStatus": {
                           "type": "string",
@@ -43014,6 +43266,10 @@
                           "type": "boolean",
                           "description": "是否为唯一默认模型"
                         },
+                        "isTranslationDefault": {
+                          "description": "是否为平台指定的思考摘要翻译模型",
+                          "type": "boolean"
+                        },
                         "lastTestStatus": {
                           "type": "string",
                           "enum": [
@@ -43363,6 +43619,472 @@
         ]
       }
     },
+    "/api/admin/models/{id}/translation": {
+      "put": {
+        "operationId": "setTranslationAiModel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "模型标识（UUID）",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "模型标识（UUID）"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        0
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "description": "模型标识（UUID）"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "description": "模型名称，去除首尾空白后 1–100 个字符"
+                        },
+                        "providerId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[^\\s\\u0000-\\u001F\\u007F-\\u009F]+$",
+                          "description": "服务端模型连接标识，非空且不含空白或控制字符"
+                        },
+                        "modelKey": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "pattern": "^[^\\s\\u0000-\\u001F\\u007F-\\u009F]+$",
+                          "description": "模型标识，非空且不含空白或控制字符，最长 200 个字符"
+                        },
+                        "maxOutputTokens": {
+                          "nullable": true,
+                          "description": "最大输出 Token 数；正整数且不超过 2147483647，不限制时为 null",
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "selected"
+                          ],
+                          "description": "授权范围：all 为全部用户，selected 为指定用户"
+                        },
+                        "users": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "用户 ID（正整数，最大 2147483647）"
+                              },
+                              "username": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "用户名"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "username"
+                            ],
+                            "additionalProperties": false,
+                            "description": "可选模型用户的最小公开信息"
+                          },
+                          "description": "已授权用户；scope 为 all 时为空数组"
+                        },
+                        "enabled": {
+                          "type": "boolean",
+                          "description": "是否启用"
+                        },
+                        "isDefault": {
+                          "type": "boolean",
+                          "description": "是否为唯一默认模型"
+                        },
+                        "isTranslationDefault": {
+                          "description": "是否为平台指定的思考摘要翻译模型",
+                          "type": "boolean"
+                        },
+                        "lastTestStatus": {
+                          "type": "string",
+                          "enum": [
+                            "untested",
+                            "passed",
+                            "failed"
+                          ],
+                          "description": "最近一次连通测试状态"
+                        },
+                        "lastTestAt": {
+                          "nullable": true,
+                          "description": "最近一次连通测试时间（ISO 8601 字符串）；未测试时为 null",
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "lastTestLatencyMs": {
+                          "nullable": true,
+                          "description": "最近一次连通测试耗时（非负整数毫秒）；未测试时为 null",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "lastTestError": {
+                          "nullable": true,
+                          "description": "最近一次测试失败的安全原因；无失败时为 null",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "providerId",
+                        "modelKey",
+                        "maxOutputTokens",
+                        "scope",
+                        "users",
+                        "enabled",
+                        "isDefault",
+                        "lastTestStatus",
+                        "lastTestAt",
+                        "lastTestLatencyMs",
+                        "lastTestError"
+                      ],
+                      "additionalProperties": false,
+                      "description": "模型管理记录"
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        10001
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "请求参数校验失败"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少访问令牌、令牌无效或过期、账号不存在或已停用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        20004,
+                        20002,
+                        20003
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无模型管理权限或跨源请求",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        10002
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "无操作权限"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        10003
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "资源不存在"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "翻译模型必须已启用并且通过测试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        10005
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "资源冲突"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "系统内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "number",
+                      "enum": [
+                        90001
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "系统内部错误"
+                      ]
+                    },
+                    "data": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        null
+                      ]
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "切换思考摘要翻译模型",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/models/{id}/test": {
       "post": {
         "operationId": "testAiModel",
@@ -43475,6 +44197,10 @@
                         "isDefault": {
                           "type": "boolean",
                           "description": "是否为唯一默认模型"
+                        },
+                        "isTranslationDefault": {
+                          "description": "是否为平台指定的思考摘要翻译模型",
+                          "type": "boolean"
                         },
                         "lastTestStatus": {
                           "type": "string",

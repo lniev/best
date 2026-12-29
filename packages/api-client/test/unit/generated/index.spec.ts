@@ -203,6 +203,8 @@ test("available models and admin operations unwrap JSON and keep wire bodies", a
   };
   const enabled = { ...model, enabled: true };
   const defaulted = { ...model, enabled: true, isDefault: true };
+  const translation = { model: { id: modelId, name: model.name } };
+  const selected = { ...enabled, isTranslationDefault: true };
   const tested = {
     ...model,
     lastTestStatus: "failed" as const,
@@ -211,7 +213,8 @@ test("available models and admin operations unwrap JSON and keep wire bodies", a
     lastTestError: "连接超时",
   };
   const replies = [
-    available, access, userPage, providers, models, model, updated, enabled, defaulted, tested,
+    available, translation, { model: null }, access, userPage, providers, models,
+    model, updated, enabled, defaulted, selected, tested,
   ];
   const requests: {
     url: string;
@@ -247,6 +250,8 @@ test("available models and admin operations unwrap JSON and keep wire bodies", a
     userIds: [7],
   };
   assert.deepEqual(await api.listAvailableModels(), available);
+  assert.deepEqual(await api.getTranslationModel(), translation);
+  assert.deepEqual(await api.getTranslationModel(), { model: null });
   assert.deepEqual(await api.getModelAccess(), access);
   assert.deepEqual(
     await api.listModelUsers({ search: "a b", page: 2, pageSize: 20 }),
@@ -258,12 +263,16 @@ test("available models and admin operations unwrap JSON and keep wire bodies", a
   assert.deepEqual(await api.updateAiModel(modelId, updateBody), updated);
   assert.deepEqual(await api.setAiModelEnabled(modelId, { enabled: true }), enabled);
   assert.deepEqual(await api.setDefaultAiModel(modelId), defaulted);
+  assert.deepEqual(await api.setTranslationAiModel(modelId), selected);
   assert.deepEqual(await api.testAiModel(modelId), tested);
   const admin = "/api/admin/models";
   assert.deepEqual(requests, [
     {
       url: "/api/agent/models", method: "GET", body: undefined, contentType: null,
     },
+    ...Array(2).fill({
+      url: "/api/agent/translation-model", method: "GET", body: undefined, contentType: null,
+    }),
     {
       url: "/api/admin/model-access", method: "GET", body: undefined, contentType: null,
     },
@@ -297,6 +306,12 @@ test("available models and admin operations unwrap JSON and keep wire bodies", a
     },
     {
       url: `${admin}/${modelId}/default`,
+      method: "PUT",
+      body: undefined,
+      contentType: null,
+    },
+    {
+      url: `${admin}/${modelId}/translation`,
       method: "PUT",
       body: undefined,
       contentType: null,
@@ -380,6 +395,7 @@ test("model operations validate local inputs and keep HTTP and business failures
     { name: "ZodError" },
   );
   await assert.rejects(untouched.setDefaultAiModel("bad"), { name: "ZodError" });
+  await assert.rejects(untouched.setTranslationAiModel("bad"), { name: "ZodError" });
   await assert.rejects(untouched.testAiModel("bad"), { name: "ZodError" });
   assert.equal(calls, 0);
 });
@@ -486,6 +502,10 @@ test("generated writes send replay:false once through the real auth adapter", as
     { kind: "http", status: 401 },
   );
   await assert.rejects(
+    api.setTranslationAiModel(id, { replay: false }),
+    { kind: "http", status: 401 },
+  );
+  await assert.rejects(
     api.testAiModel(id, { replay: false }),
     { kind: "http", status: 401 },
   );
@@ -508,7 +528,7 @@ test("generated writes send replay:false once through the real auth adapter", as
     api.deleteSkill(id, { expectedVersion: 1 }, { replay: false }),
     { kind: "http", status: 401 },
   );
-  assert.equal(attempts, 9);
+  assert.equal(attempts, 10);
   assert.equal(rotations, 1);
 });
 

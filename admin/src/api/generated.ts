@@ -41,6 +41,10 @@ export const {
   getSetDefaultAiModelUrl,
   getSetDefaultAiModelMutationKey,
   getSetDefaultAiModelMutationOptions,
+  setTranslationAiModel,
+  getSetTranslationAiModelUrl,
+  getSetTranslationAiModelMutationKey,
+  getSetTranslationAiModelMutationOptions,
   testAiModel,
   getTestAiModelUrl,
   getTestAiModelMutationKey,
@@ -57,5 +61,6 @@ export const {
   useUpdateAiModel,
   useSetAiModelEnabled,
   useSetDefaultAiModel,
+  useSetTranslationAiModel,
   useTestAiModel,
 } = generatedApi.bindHooks(reactQuery)

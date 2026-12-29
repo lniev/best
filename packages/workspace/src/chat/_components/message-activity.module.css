@@ -102,10 +102,6 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.summary {
-  white-space: pre-wrap;
-  line-height: 1.7;
-}
 .todos {
   display: grid;
   gap: 6px;

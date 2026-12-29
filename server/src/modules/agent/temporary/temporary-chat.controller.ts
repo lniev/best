@@ -55,7 +55,7 @@ export class TemporaryChatController {
     operationId: 'sendTemporaryMessage',
     summary: '发送无持久化的临时对话消息',
     description:
-      '不保存消息、附件、检查点或日志正文，只读访问模型。返回 AI SDK UI Message Stream v1，流内错误已脱敏。',
+      '不保存消息、附件、检查点或日志正文。purpose 为 translation 时仅接收单条文本，发送前复核翻译模型与使用权限。返回 AI SDK UI Message Stream v1，流内错误已脱敏。',
   })
   @ApiOkResponse({
     description: '以 SSE 返回助手回答增量，流内错误已脱敏。',

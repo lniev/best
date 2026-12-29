@@ -19,6 +19,7 @@ import {
   listModelUsers,
   setAiModelEnabled,
   setDefaultAiModel,
+  setTranslationAiModel,
   testAiModel,
   updateAiModel,
 } from '@/api/generated'
@@ -42,7 +43,14 @@ function modelId(id: string) {
 function mergeModel(models: AiModel[], saved: AiModel) {
   const next = models.map(model => {
     if (model.id === saved.id) return saved
-    return saved.isDefault && model.isDefault ? { ...model, isDefault: false } : model
+    const clearDefault = saved.isDefault && model.isDefault
+    const clearTranslation = saved.isTranslationDefault && model.isTranslationDefault
+    if (!clearDefault && !clearTranslation) return model
+    return {
+      ...model,
+      ...(clearDefault && { isDefault: false }),
+      ...(clearTranslation && { isTranslationDefault: false }),
+    }
   })
   if (!next.includes(saved)) next.push(saved)
   return next
@@ -104,6 +112,7 @@ export default function ModelsPage({ userId, visit }: { userId: number; visit: s
       onSetEnabled={(id, enabled) => write(options =>
         setAiModelEnabled(modelId(id), setAiModelEnabledSchema.parse({ enabled }), options))}
       onSetDefault={id => write(options => setDefaultAiModel(modelId(id), options))}
+      onSetTranslation={id => write(options => setTranslationAiModel(modelId(id), options))}
       onTest={id => write(options => testAiModel(modelId(id), options))}
     />
   )

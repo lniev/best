@@ -4,7 +4,7 @@ import { compactedLabel } from "./compaction";
 type Event = LocalTask["events"][number];
 type Activity = NonNullable<Event["activity"]>;
 type Action =
-  Exclude<Activity["action"], "dispatch" | "model-wait" | "image-generation"> | "summary";
+  Exclude<Activity["action"], "dispatch" | "model-wait" | "image-generation">;
 
 export const actionLabels = {
   read: "读取文件",
@@ -22,11 +22,18 @@ export type ExecutionStep = {
   seq: number;
   action: Action;
   state?: Activity["state"] | "interrupted";
+  startedAt?: number;
+  finishedAt?: number;
   title: string;
   command?: boolean;
   output?: string;
   note?: string;
 };
+
+export function isCommand(step: ExecutionStep) {
+  // A shell command may have been classified as a search, list or read.
+  return step.command === true || step.action === "command";
+}
 
 type Group = {
   kind: "activity";
@@ -66,6 +73,12 @@ const fileResult =
 function update(step: ExecutionStep, event: Event) {
   const { kind, text, activity } = event;
   if (activity) step.state = activity.state;
+  if (activity?.action === "summary") {
+    step.startedAt ??= activity.startedAt;
+    step.finishedAt = activity.finishedAt;
+    if (kind === "summary") step.title += text;
+    return;
+  }
   if (kind === "output") {
     step.output = (step.output ?? "") + text;
   } else if (kind === "summary") {
@@ -222,6 +235,7 @@ export function transcriptBlocks({
       update(existing, event);
       continue;
     }
+    if (action === "summary" && kind !== "summary") continue;
     if (!activity && legacyUpdate(group?.steps.at(-1), event)) continue;
     const step: ExecutionStep = { seq, action, title: "" };
     update(step, event);

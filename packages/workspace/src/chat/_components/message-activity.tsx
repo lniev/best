@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import type { ActivityGroup, ActivityStep } from "../_lib/activity-groups";
 import { activityDetails } from "./activity-details";
+import { ReasoningSummary } from "./reasoning-summary";
+import { SummaryMarkdown } from "./summary-markdown";
 import styles from "./message-activity.module.css";
 
 const stepIcons = {
@@ -108,7 +110,7 @@ function ActivityRow({ step }: { step: ActivityStep }) {
           </p>
         )}
         {activity.kind === "reasoning-summary" && (
-          <p className={styles.summary}>{activity.summary}</p>
+          <SummaryMarkdown text={activity.summary} streaming={activity.status === "running"} />
         )}
         {activity.kind === "todo-list" && activity.status === "completed" && activity.todos && (
           <TodoSnapshot todos={activity.todos} />
@@ -141,9 +143,28 @@ function ActivityRow({ step }: { step: ActivityStep }) {
 }
 
 export function MessageActivity({ group }: { group: ActivityGroup }) {
+  const summaries = group.steps.flatMap(({ activity }) =>
+    activity.kind === "reasoning-summary" ? [activity] : [],
+  );
+  if (summaries.length && summaries.length === group.steps.length && !summaries.some(s => s.error)) {
+    const running = group.status === "running" || group.status === "pending";
+    return (
+      <ReasoningSummary
+        segments={summaries.map(s => s.summary)}
+        phase={running ? "running" : group.status === "completed" ? "completed" : "interrupted"}
+        durationMs={summaries.length === 1 ? summaries[0].durationMs : undefined}
+      />
+    );
+  }
+  return <ActivityDetails group={group} />;
+}
+
+function ActivityDetails({ group }: { group: ActivityGroup }) {
   // The first activity's key keeps the choice across snapshots of this group.
   const [manualOpen, setManualOpen] = useState<boolean>();
-  const open = manualOpen ?? group.status !== "completed";
+  const terminal = group.steps.length && group.steps.every(step => step.activity.kind === "terminal")
+    ? group.steps[group.steps.length - 1] : undefined;
+  const open = manualOpen ?? (!terminal && group.status !== "completed");
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
@@ -169,7 +190,7 @@ export function MessageActivity({ group }: { group: ActivityGroup }) {
         {group.status === "running" && (
           <LoaderCircle aria-hidden className={styles.spinner} />
         )}
-        <bdi>{group.label}</bdi>
+        <bdi>{!open && terminal ? terminal.label : group.label}</bdi>
         <ChevronRight aria-hidden className={styles.arrow} />
       </Collapsible.Trigger>
       <Collapsible.Panel ref={panel} keepMounted>

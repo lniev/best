@@ -6546,6 +6546,120 @@ export type ListAvailableModels500 = {
   requestId: string;
 };
 
+export type GetTranslationModel200Code = typeof GetTranslationModel200Code[keyof typeof GetTranslationModel200Code];
+
+
+export const GetTranslationModel200Code = {
+  NUMBER_0: 0,
+} as const;
+
+/**
+ * 当前用户可用的思考摘要翻译模型，未设置、已停用、缺少凭据或无权限时为 null
+ * @nullable
+ */
+export type GetTranslationModel200DataModel = {
+  /**
+     * 模型标识（UUID）
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+  id: string;
+  /**
+     * 模型显示名称，去除首尾空白后 1–100 个字符
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+} | null;
+
+export type GetTranslationModel200Data = {
+  /**
+     * 当前用户可用的思考摘要翻译模型，未设置、已停用、缺少凭据或无权限时为 null
+     * @nullable
+     */
+  model: GetTranslationModel200DataModel;
+};
+
+export type GetTranslationModel200 = {
+  code: GetTranslationModel200Code;
+  /** @minLength 1 */
+  message: string;
+  data: GetTranslationModel200Data;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type GetTranslationModel400Code = typeof GetTranslationModel400Code[keyof typeof GetTranslationModel400Code];
+
+
+export const GetTranslationModel400Code = {
+  NUMBER_10001: 10001,
+} as const;
+
+export type GetTranslationModel400Message = typeof GetTranslationModel400Message[keyof typeof GetTranslationModel400Message];
+
+
+export const GetTranslationModel400Message = {
+  请求参数校验失败: '请求参数校验失败',
+} as const;
+
+export type GetTranslationModel400ErrorsItem = {
+  field: string;
+  /** @minLength 1 */
+  message: string;
+};
+
+export type GetTranslationModel400 = {
+  code: GetTranslationModel400Code;
+  message: GetTranslationModel400Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+  errors?: GetTranslationModel400ErrorsItem[];
+};
+
+export type GetTranslationModel401Code = typeof GetTranslationModel401Code[keyof typeof GetTranslationModel401Code];
+
+
+export const GetTranslationModel401Code = {
+  NUMBER_20004: 20004,
+  NUMBER_20002: 20002,
+  NUMBER_20003: 20003,
+} as const;
+
+export type GetTranslationModel401 = {
+  code: GetTranslationModel401Code;
+  /** @minLength 1 */
+  message: string;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type GetTranslationModel500Code = typeof GetTranslationModel500Code[keyof typeof GetTranslationModel500Code];
+
+
+export const GetTranslationModel500Code = {
+  NUMBER_90001: 90001,
+} as const;
+
+export type GetTranslationModel500Message = typeof GetTranslationModel500Message[keyof typeof GetTranslationModel500Message];
+
+
+export const GetTranslationModel500Message = {
+  系统内部错误: '系统内部错误',
+} as const;
+
+export type GetTranslationModel500 = {
+  code: GetTranslationModel500Code;
+  message: GetTranslationModel500Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
 export type ListSkillTools200Code = typeof ListSkillTools200Code[keyof typeof ListSkillTools200Code];
 
 
@@ -18674,6 +18788,16 @@ export type ListComputerDevices401 = {
 };
 
 /**
+ * 思考摘要翻译，须使用确认时的翻译模型，仅允许单条文本
+ */
+export type SendTemporaryMessageBodyPurpose = typeof SendTemporaryMessageBodyPurpose[keyof typeof SendTemporaryMessageBodyPurpose];
+
+
+export const SendTemporaryMessageBodyPurpose = {
+  translation: 'translation',
+} as const;
+
+/**
  * 本轮推理强度，省略时由服务端决定
  */
 export type SendTemporaryMessageBodyReasoningEffort = typeof SendTemporaryMessageBodyReasoningEffort[keyof typeof SendTemporaryMessageBodyReasoningEffort];
@@ -18744,6 +18868,8 @@ export type SendTemporaryMessageBody = {
      * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
      */
   modelId: string;
+  /** 思考摘要翻译，须使用确认时的翻译模型，仅允许单条文本 */
+  purpose?: SendTemporaryMessageBodyPurpose;
   /** 本轮推理强度，省略时由服务端决定 */
   reasoningEffort?: SendTemporaryMessageBodyReasoningEffort;
   /**
@@ -19431,6 +19557,8 @@ export type ListAiModels200DataListItem = {
   enabled: boolean;
   /** 是否为唯一默认模型 */
   isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
   /** 最近一次连通测试状态 */
   lastTestStatus: ListAiModels200DataListItemLastTestStatus;
   /**
@@ -19711,6 +19839,8 @@ export type CreateAiModel200Data = {
   enabled: boolean;
   /** 是否为唯一默认模型 */
   isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
   /** 最近一次连通测试状态 */
   lastTestStatus: CreateAiModel200DataLastTestStatus;
   /**
@@ -19992,6 +20122,8 @@ export type UpdateAiModel200Data = {
   enabled: boolean;
   /** 是否为唯一默认模型 */
   isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
   /** 最近一次连通测试状态 */
   lastTestStatus: UpdateAiModel200DataLastTestStatus;
   /**
@@ -20243,6 +20375,8 @@ export type SetAiModelEnabled200Data = {
   enabled: boolean;
   /** 是否为唯一默认模型 */
   isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
   /** 最近一次连通测试状态 */
   lastTestStatus: SetAiModelEnabled200DataLastTestStatus;
   /**
@@ -20509,6 +20643,8 @@ export type SetDefaultAiModel200Data = {
   enabled: boolean;
   /** 是否为唯一默认模型 */
   isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
   /** 最近一次连通测试状态 */
   lastTestStatus: SetDefaultAiModel200DataLastTestStatus;
   /**
@@ -20684,6 +20820,274 @@ export type SetDefaultAiModel500 = {
   requestId: string;
 };
 
+export type SetTranslationAiModel200Code = typeof SetTranslationAiModel200Code[keyof typeof SetTranslationAiModel200Code];
+
+
+export const SetTranslationAiModel200Code = {
+  NUMBER_0: 0,
+} as const;
+
+/**
+ * 授权范围：all 为全部用户，selected 为指定用户
+ */
+export type SetTranslationAiModel200DataScope = typeof SetTranslationAiModel200DataScope[keyof typeof SetTranslationAiModel200DataScope];
+
+
+export const SetTranslationAiModel200DataScope = {
+  all: 'all',
+  selected: 'selected',
+} as const;
+
+/**
+ * 可选模型用户的最小公开信息
+ */
+export type SetTranslationAiModel200DataUsersItem = {
+  /**
+     * 用户 ID（正整数，最大 2147483647）
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  id: number;
+  /**
+     * 用户名
+     * @minLength 1
+     */
+  username: string;
+};
+
+/**
+ * 最近一次连通测试状态
+ */
+export type SetTranslationAiModel200DataLastTestStatus = typeof SetTranslationAiModel200DataLastTestStatus[keyof typeof SetTranslationAiModel200DataLastTestStatus];
+
+
+export const SetTranslationAiModel200DataLastTestStatus = {
+  untested: 'untested',
+  passed: 'passed',
+  failed: 'failed',
+} as const;
+
+/**
+ * 模型管理记录
+ */
+export type SetTranslationAiModel200Data = {
+  /**
+     * 模型标识（UUID）
+     * @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+     */
+  id: string;
+  /**
+     * 模型名称，去除首尾空白后 1–100 个字符
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  /**
+     * 服务端模型连接标识，非空且不含空白或控制字符
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[^\s\u0000-\u001F\u007F-\u009F]+$
+     */
+  providerId: string;
+  /**
+     * 模型标识，非空且不含空白或控制字符，最长 200 个字符
+     * @minLength 1
+     * @maxLength 200
+     * @pattern ^[^\s\u0000-\u001F\u007F-\u009F]+$
+     */
+  modelKey: string;
+  /**
+     * 最大输出 Token 数；正整数且不超过 2147483647，不限制时为 null
+     * @minimum 1
+     * @maximum 2147483647
+     * @nullable
+     */
+  maxOutputTokens: number | null;
+  /** 授权范围：all 为全部用户，selected 为指定用户 */
+  scope: SetTranslationAiModel200DataScope;
+  /** 已授权用户；scope 为 all 时为空数组 */
+  users: SetTranslationAiModel200DataUsersItem[];
+  /** 是否启用 */
+  enabled: boolean;
+  /** 是否为唯一默认模型 */
+  isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
+  /** 最近一次连通测试状态 */
+  lastTestStatus: SetTranslationAiModel200DataLastTestStatus;
+  /**
+     * 最近一次连通测试时间（ISO 8601 字符串）；未测试时为 null
+     * @nullable
+     * @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|([+-](?:[01]\d|2[0-3]):[0-5]\d)))$
+     */
+  lastTestAt: string | null;
+  /**
+     * 最近一次连通测试耗时（非负整数毫秒）；未测试时为 null
+     * @minimum 0
+     * @maximum 9007199254740991
+     * @nullable
+     */
+  lastTestLatencyMs: number | null;
+  /**
+     * 最近一次测试失败的安全原因；无失败时为 null
+     * @minLength 1
+     * @maxLength 500
+     * @nullable
+     */
+  lastTestError: string | null;
+};
+
+export type SetTranslationAiModel200 = {
+  code: SetTranslationAiModel200Code;
+  /** @minLength 1 */
+  message: string;
+  /** 模型管理记录 */
+  data: SetTranslationAiModel200Data;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type SetTranslationAiModel400Code = typeof SetTranslationAiModel400Code[keyof typeof SetTranslationAiModel400Code];
+
+
+export const SetTranslationAiModel400Code = {
+  NUMBER_10001: 10001,
+} as const;
+
+export type SetTranslationAiModel400Message = typeof SetTranslationAiModel400Message[keyof typeof SetTranslationAiModel400Message];
+
+
+export const SetTranslationAiModel400Message = {
+  请求参数校验失败: '请求参数校验失败',
+} as const;
+
+export type SetTranslationAiModel400ErrorsItem = {
+  field: string;
+  /** @minLength 1 */
+  message: string;
+};
+
+export type SetTranslationAiModel400 = {
+  code: SetTranslationAiModel400Code;
+  message: SetTranslationAiModel400Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+  errors?: SetTranslationAiModel400ErrorsItem[];
+};
+
+export type SetTranslationAiModel401Code = typeof SetTranslationAiModel401Code[keyof typeof SetTranslationAiModel401Code];
+
+
+export const SetTranslationAiModel401Code = {
+  NUMBER_20004: 20004,
+  NUMBER_20002: 20002,
+  NUMBER_20003: 20003,
+} as const;
+
+export type SetTranslationAiModel401 = {
+  code: SetTranslationAiModel401Code;
+  /** @minLength 1 */
+  message: string;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type SetTranslationAiModel403Code = typeof SetTranslationAiModel403Code[keyof typeof SetTranslationAiModel403Code];
+
+
+export const SetTranslationAiModel403Code = {
+  NUMBER_10002: 10002,
+} as const;
+
+export type SetTranslationAiModel403Message = typeof SetTranslationAiModel403Message[keyof typeof SetTranslationAiModel403Message];
+
+
+export const SetTranslationAiModel403Message = {
+  无操作权限: '无操作权限',
+} as const;
+
+export type SetTranslationAiModel403 = {
+  code: SetTranslationAiModel403Code;
+  message: SetTranslationAiModel403Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type SetTranslationAiModel404Code = typeof SetTranslationAiModel404Code[keyof typeof SetTranslationAiModel404Code];
+
+
+export const SetTranslationAiModel404Code = {
+  NUMBER_10003: 10003,
+} as const;
+
+export type SetTranslationAiModel404Message = typeof SetTranslationAiModel404Message[keyof typeof SetTranslationAiModel404Message];
+
+
+export const SetTranslationAiModel404Message = {
+  资源不存在: '资源不存在',
+} as const;
+
+export type SetTranslationAiModel404 = {
+  code: SetTranslationAiModel404Code;
+  message: SetTranslationAiModel404Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type SetTranslationAiModel409Code = typeof SetTranslationAiModel409Code[keyof typeof SetTranslationAiModel409Code];
+
+
+export const SetTranslationAiModel409Code = {
+  NUMBER_10005: 10005,
+} as const;
+
+export type SetTranslationAiModel409Message = typeof SetTranslationAiModel409Message[keyof typeof SetTranslationAiModel409Message];
+
+
+export const SetTranslationAiModel409Message = {
+  资源冲突: '资源冲突',
+} as const;
+
+export type SetTranslationAiModel409 = {
+  code: SetTranslationAiModel409Code;
+  message: SetTranslationAiModel409Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
+export type SetTranslationAiModel500Code = typeof SetTranslationAiModel500Code[keyof typeof SetTranslationAiModel500Code];
+
+
+export const SetTranslationAiModel500Code = {
+  NUMBER_90001: 90001,
+} as const;
+
+export type SetTranslationAiModel500Message = typeof SetTranslationAiModel500Message[keyof typeof SetTranslationAiModel500Message];
+
+
+export const SetTranslationAiModel500Message = {
+  系统内部错误: '系统内部错误',
+} as const;
+
+export type SetTranslationAiModel500 = {
+  code: SetTranslationAiModel500Code;
+  message: SetTranslationAiModel500Message;
+  /** @nullable */
+  data: null;
+  /** @minLength 1 */
+  requestId: string;
+};
+
 export type TestAiModel200Code = typeof TestAiModel200Code[keyof typeof TestAiModel200Code];
 
 
@@ -20775,6 +21179,8 @@ export type TestAiModel200Data = {
   enabled: boolean;
   /** 是否为唯一默认模型 */
   isDefault: boolean;
+  /** 是否为平台指定的思考摘要翻译模型 */
+  isTranslationDefault?: boolean;
   /** 最近一次连通测试状态 */
   lastTestStatus: TestAiModel200DataLastTestStatus;
   /**
@@ -22984,6 +23390,51 @@ export const ListAvailableModelsSchema500Response = zod.object({
 });
 export type ListAvailableModelsQueryResult = ResponseData<ListAvailableModels200>;
 export type ListAvailableModelsQueryError = unknown;
+export const getTranslationModel200ResponseMessageMin = 1;
+export const getTranslationModel200ResponseDataModelIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$");
+export const getTranslationModel200ResponseDataModelNameMin = 1;
+export const getTranslationModel200ResponseDataModelNameMax = 100;
+export const getTranslationModel200ResponseRequestIdMin = 1;
+export const GetTranslationModelSchema200Response = zod.object({
+    "code": zod.literal(0),
+    "message": zod.string().min(getTranslationModel200ResponseMessageMin),
+    "data": zod.object({
+        "model": zod.object({
+            "id": zod.uuid().regex(getTranslationModel200ResponseDataModelIdRegExp).describe("\u6A21\u578B\u6807\u8BC6\uFF08UUID\uFF09"),
+            "name": zod.string().min(getTranslationModel200ResponseDataModelNameMin).max(getTranslationModel200ResponseDataModelNameMax).describe("\u6A21\u578B\u663E\u793A\u540D\u79F0\uFF0C\u53BB\u9664\u9996\u5C3E\u7A7A\u767D\u540E 1\u2013100 \u4E2A\u5B57\u7B26")
+        }).nullable().describe("\u5F53\u524D\u7528\u6237\u53EF\u7528\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B\uFF0C\u672A\u8BBE\u7F6E\u3001\u5DF2\u505C\u7528\u3001\u7F3A\u5C11\u51ED\u636E\u6216\u65E0\u6743\u9650\u65F6\u4E3A null")
+    }),
+    "requestId": zod.string().min(getTranslationModel200ResponseRequestIdMin)
+});
+export const getTranslationModel400ResponseRequestIdMin = 1;
+export const getTranslationModel400ResponseErrorsItemMessageMin = 1;
+export const GetTranslationModelSchema400Response = zod.object({
+    "code": zod.literal(10001),
+    "message": zod.enum(["\u8BF7\u6C42\u53C2\u6570\u6821\u9A8C\u5931\u8D25"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(getTranslationModel400ResponseRequestIdMin),
+    "errors": zod.array(zod.object({
+        "field": zod.string(),
+        "message": zod.string().min(getTranslationModel400ResponseErrorsItemMessageMin)
+    })).optional()
+});
+export const getTranslationModel401ResponseMessageMin = 1;
+export const getTranslationModel401ResponseRequestIdMin = 1;
+export const GetTranslationModelSchema401Response = zod.object({
+    "code": zod.union([zod.literal(20004), zod.literal(20002), zod.literal(20003)]),
+    "message": zod.string().min(getTranslationModel401ResponseMessageMin),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(getTranslationModel401ResponseRequestIdMin)
+});
+export const getTranslationModel500ResponseRequestIdMin = 1;
+export const GetTranslationModelSchema500Response = zod.object({
+    "code": zod.literal(90001),
+    "message": zod.enum(["\u7CFB\u7EDF\u5185\u90E8\u9519\u8BEF"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(getTranslationModel500ResponseRequestIdMin)
+});
+export type GetTranslationModelQueryResult = ResponseData<GetTranslationModel200>;
+export type GetTranslationModelQueryError = unknown;
 export const listSkillTools200ResponseMessageMin = 1;
 export const listSkillTools200ResponseDataListItemIdMax = 96;
 export const listSkillTools200ResponseDataListItemIdRegExp = new RegExp("^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9-]*)+@[1-9][0-9]{0,8}$");
@@ -28675,6 +29126,7 @@ export const ListAiModelsSchema200Response = zod.object({
             }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
             "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
             "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+            "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
             "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
             "lastTestAt": zod.iso.datetime({ "offset": true }).regex(listAiModels200ResponseDataListItemLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
             "lastTestLatencyMs": zod.int().min(listAiModels200ResponseDataListItemLastTestLatencyMsMin).max(listAiModels200ResponseDataListItemLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
@@ -28776,6 +29228,7 @@ export const CreateAiModelSchema200Response = zod.object({
         }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
         "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
         "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+        "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
         "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
         "lastTestAt": zod.iso.datetime({ "offset": true }).regex(createAiModel200ResponseDataLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
         "lastTestLatencyMs": zod.int().min(createAiModel200ResponseDataLastTestLatencyMsMin).max(createAiModel200ResponseDataLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
@@ -28883,6 +29336,7 @@ export const UpdateAiModelSchema200Response = zod.object({
         }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
         "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
         "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+        "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
         "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
         "lastTestAt": zod.iso.datetime({ "offset": true }).regex(updateAiModel200ResponseDataLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
         "lastTestLatencyMs": zod.int().min(updateAiModel200ResponseDataLastTestLatencyMsMin).max(updateAiModel200ResponseDataLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
@@ -28982,6 +29436,7 @@ export const SetAiModelEnabledSchema200Response = zod.object({
         }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
         "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
         "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+        "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
         "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
         "lastTestAt": zod.iso.datetime({ "offset": true }).regex(setAiModelEnabled200ResponseDataLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
         "lastTestLatencyMs": zod.int().min(setAiModelEnabled200ResponseDataLastTestLatencyMsMin).max(setAiModelEnabled200ResponseDataLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
@@ -29085,6 +29540,7 @@ export const SetDefaultAiModelSchema200Response = zod.object({
         }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
         "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
         "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+        "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
         "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
         "lastTestAt": zod.iso.datetime({ "offset": true }).regex(setDefaultAiModel200ResponseDataLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
         "lastTestLatencyMs": zod.int().min(setDefaultAiModel200ResponseDataLastTestLatencyMsMin).max(setDefaultAiModel200ResponseDataLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
@@ -29145,6 +29601,108 @@ export type SetDefaultAiModelMutationError = unknown;
 export type SetDefaultAiModelMutationVariables = {
     id: string;
 };
+export const setTranslationAiModelPathIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$");
+export const SetTranslationAiModelSchemaParams = zod.object({
+    "id": zod.uuid().regex(setTranslationAiModelPathIdRegExp).describe("\u6A21\u578B\u6807\u8BC6\uFF08UUID\uFF09")
+});
+export const setTranslationAiModel200ResponseMessageMin = 1;
+export const setTranslationAiModel200ResponseDataIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$");
+export const setTranslationAiModel200ResponseDataNameMin = 1;
+export const setTranslationAiModel200ResponseDataNameMax = 100;
+export const setTranslationAiModel200ResponseDataProviderIdMin = 1;
+export const setTranslationAiModel200ResponseDataProviderIdMax = 100;
+export const setTranslationAiModel200ResponseDataProviderIdRegExp = new RegExp("^[^\\s\\u0000-\\u001F\\u007F-\\u009F]+$");
+export const setTranslationAiModel200ResponseDataModelKeyMin = 1;
+export const setTranslationAiModel200ResponseDataModelKeyMax = 200;
+export const setTranslationAiModel200ResponseDataModelKeyRegExp = new RegExp("^[^\\s\\u0000-\\u001F\\u007F-\\u009F]+$");
+export const setTranslationAiModel200ResponseDataMaxOutputTokensMin = 1;
+export const setTranslationAiModel200ResponseDataMaxOutputTokensMax = 2147483647;
+export const setTranslationAiModel200ResponseDataUsersItemIdMin = 1;
+export const setTranslationAiModel200ResponseDataUsersItemIdMax = 2147483647;
+export const setTranslationAiModel200ResponseDataUsersItemUsernameMin = 1;
+export const setTranslationAiModel200ResponseDataLastTestAtRegExp = new RegExp("^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$");
+export const setTranslationAiModel200ResponseDataLastTestLatencyMsMin = 0;
+export const setTranslationAiModel200ResponseDataLastTestLatencyMsMax = 9007199254740991;
+export const setTranslationAiModel200ResponseDataLastTestErrorMin = 1;
+export const setTranslationAiModel200ResponseDataLastTestErrorMax = 500;
+export const setTranslationAiModel200ResponseRequestIdMin = 1;
+export const SetTranslationAiModelSchema200Response = zod.object({
+    "code": zod.literal(0),
+    "message": zod.string().min(setTranslationAiModel200ResponseMessageMin),
+    "data": zod.object({
+        "id": zod.uuid().regex(setTranslationAiModel200ResponseDataIdRegExp).describe("\u6A21\u578B\u6807\u8BC6\uFF08UUID\uFF09"),
+        "name": zod.string().min(setTranslationAiModel200ResponseDataNameMin).max(setTranslationAiModel200ResponseDataNameMax).describe("\u6A21\u578B\u540D\u79F0\uFF0C\u53BB\u9664\u9996\u5C3E\u7A7A\u767D\u540E 1\u2013100 \u4E2A\u5B57\u7B26"),
+        "providerId": zod.string().min(setTranslationAiModel200ResponseDataProviderIdMin).max(setTranslationAiModel200ResponseDataProviderIdMax).regex(setTranslationAiModel200ResponseDataProviderIdRegExp).describe("\u670D\u52A1\u7AEF\u6A21\u578B\u8FDE\u63A5\u6807\u8BC6\uFF0C\u975E\u7A7A\u4E14\u4E0D\u542B\u7A7A\u767D\u6216\u63A7\u5236\u5B57\u7B26"),
+        "modelKey": zod.string().min(setTranslationAiModel200ResponseDataModelKeyMin).max(setTranslationAiModel200ResponseDataModelKeyMax).regex(setTranslationAiModel200ResponseDataModelKeyRegExp).describe("\u6A21\u578B\u6807\u8BC6\uFF0C\u975E\u7A7A\u4E14\u4E0D\u542B\u7A7A\u767D\u6216\u63A7\u5236\u5B57\u7B26\uFF0C\u6700\u957F 200 \u4E2A\u5B57\u7B26"),
+        "maxOutputTokens": zod.int().min(setTranslationAiModel200ResponseDataMaxOutputTokensMin).max(setTranslationAiModel200ResponseDataMaxOutputTokensMax).nullable().describe("\u6700\u5927\u8F93\u51FA Token \u6570\uFF1B\u6B63\u6574\u6570\u4E14\u4E0D\u8D85\u8FC7 2147483647\uFF0C\u4E0D\u9650\u5236\u65F6\u4E3A null"),
+        "scope": zod.enum(["all", "selected"]).describe("\u6388\u6743\u8303\u56F4\uFF1Aall \u4E3A\u5168\u90E8\u7528\u6237\uFF0Cselected \u4E3A\u6307\u5B9A\u7528\u6237"),
+        "users": zod.array(zod.object({
+            "id": zod.int().min(setTranslationAiModel200ResponseDataUsersItemIdMin).max(setTranslationAiModel200ResponseDataUsersItemIdMax).describe("\u7528\u6237 ID\uFF08\u6B63\u6574\u6570\uFF0C\u6700\u5927 2147483647\uFF09"),
+            "username": zod.string().min(setTranslationAiModel200ResponseDataUsersItemUsernameMin).describe("\u7528\u6237\u540D")
+        }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
+        "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
+        "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+        "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
+        "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
+        "lastTestAt": zod.iso.datetime({ "offset": true }).regex(setTranslationAiModel200ResponseDataLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
+        "lastTestLatencyMs": zod.int().min(setTranslationAiModel200ResponseDataLastTestLatencyMsMin).max(setTranslationAiModel200ResponseDataLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
+        "lastTestError": zod.string().min(setTranslationAiModel200ResponseDataLastTestErrorMin).max(setTranslationAiModel200ResponseDataLastTestErrorMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u6D4B\u8BD5\u5931\u8D25\u7684\u5B89\u5168\u539F\u56E0\uFF1B\u65E0\u5931\u8D25\u65F6\u4E3A null")
+    }).describe("\u6A21\u578B\u7BA1\u7406\u8BB0\u5F55"),
+    "requestId": zod.string().min(setTranslationAiModel200ResponseRequestIdMin)
+});
+export const setTranslationAiModel400ResponseRequestIdMin = 1;
+export const setTranslationAiModel400ResponseErrorsItemMessageMin = 1;
+export const SetTranslationAiModelSchema400Response = zod.object({
+    "code": zod.literal(10001),
+    "message": zod.enum(["\u8BF7\u6C42\u53C2\u6570\u6821\u9A8C\u5931\u8D25"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(setTranslationAiModel400ResponseRequestIdMin),
+    "errors": zod.array(zod.object({
+        "field": zod.string(),
+        "message": zod.string().min(setTranslationAiModel400ResponseErrorsItemMessageMin)
+    })).optional()
+});
+export const setTranslationAiModel401ResponseMessageMin = 1;
+export const setTranslationAiModel401ResponseRequestIdMin = 1;
+export const SetTranslationAiModelSchema401Response = zod.object({
+    "code": zod.union([zod.literal(20004), zod.literal(20002), zod.literal(20003)]),
+    "message": zod.string().min(setTranslationAiModel401ResponseMessageMin),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(setTranslationAiModel401ResponseRequestIdMin)
+});
+export const setTranslationAiModel403ResponseRequestIdMin = 1;
+export const SetTranslationAiModelSchema403Response = zod.object({
+    "code": zod.literal(10002),
+    "message": zod.enum(["\u65E0\u64CD\u4F5C\u6743\u9650"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(setTranslationAiModel403ResponseRequestIdMin)
+});
+export const setTranslationAiModel404ResponseRequestIdMin = 1;
+export const SetTranslationAiModelSchema404Response = zod.object({
+    "code": zod.literal(10003),
+    "message": zod.enum(["\u8D44\u6E90\u4E0D\u5B58\u5728"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(setTranslationAiModel404ResponseRequestIdMin)
+});
+export const setTranslationAiModel409ResponseRequestIdMin = 1;
+export const SetTranslationAiModelSchema409Response = zod.object({
+    "code": zod.literal(10005),
+    "message": zod.enum(["\u8D44\u6E90\u51B2\u7A81"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(setTranslationAiModel409ResponseRequestIdMin)
+});
+export const setTranslationAiModel500ResponseRequestIdMin = 1;
+export const SetTranslationAiModelSchema500Response = zod.object({
+    "code": zod.literal(90001),
+    "message": zod.enum(["\u7CFB\u7EDF\u5185\u90E8\u9519\u8BEF"]),
+    "data": zod.literal(null).nullable(),
+    "requestId": zod.string().min(setTranslationAiModel500ResponseRequestIdMin)
+});
+export type SetTranslationAiModelMutationResult = ResponseData<SetTranslationAiModel200>;
+export type SetTranslationAiModelMutationError = unknown;
+export type SetTranslationAiModelMutationVariables = {
+    id: string;
+};
 export const testAiModelPathIdRegExp = new RegExp("^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$");
 export const TestAiModelSchemaParams = zod.object({
     "id": zod.uuid().regex(testAiModelPathIdRegExp).describe("\u6A21\u578B\u6807\u8BC6\uFF08UUID\uFF09")
@@ -29186,6 +29744,7 @@ export const TestAiModelSchema200Response = zod.object({
         }).describe("\u53EF\u9009\u6A21\u578B\u7528\u6237\u7684\u6700\u5C0F\u516C\u5F00\u4FE1\u606F")).describe("\u5DF2\u6388\u6743\u7528\u6237\uFF1Bscope \u4E3A all \u65F6\u4E3A\u7A7A\u6570\u7EC4"),
         "enabled": zod.boolean().describe("\u662F\u5426\u542F\u7528"),
         "isDefault": zod.boolean().describe("\u662F\u5426\u4E3A\u552F\u4E00\u9ED8\u8BA4\u6A21\u578B"),
+        "isTranslationDefault": zod.boolean().optional().describe("\u662F\u5426\u4E3A\u5E73\u53F0\u6307\u5B9A\u7684\u601D\u8003\u6458\u8981\u7FFB\u8BD1\u6A21\u578B"),
         "lastTestStatus": zod.enum(["untested", "passed", "failed"]).describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u72B6\u6001"),
         "lastTestAt": zod.iso.datetime({ "offset": true }).regex(testAiModel200ResponseDataLastTestAtRegExp).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u65F6\u95F4\uFF08ISO 8601 \u5B57\u7B26\u4E32\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
         "lastTestLatencyMs": zod.int().min(testAiModel200ResponseDataLastTestLatencyMsMin).max(testAiModel200ResponseDataLastTestLatencyMsMax).nullable().describe("\u6700\u8FD1\u4E00\u6B21\u8FDE\u901A\u6D4B\u8BD5\u8017\u65F6\uFF08\u975E\u8D1F\u6574\u6570\u6BEB\u79D2\uFF09\uFF1B\u672A\u6D4B\u8BD5\u65F6\u4E3A null"),
@@ -29696,6 +30255,36 @@ export function createGeneratedApi({ apiFetch }: Pick<import("../index.js").ApiC
         const queryFn: QueryFunction<ResponseData<ListAvailableModels200>> = ({ signal }) => listAvailableModels({ ...requestOptions, signal: requestOptions?.signal ? AbortSignal.any([signal, requestOptions.signal]) : signal });
         return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<ResponseData<ListAvailableModels200>, TError, TData> & {
             queryKey: DataTag<QueryKey, ResponseData<ListAvailableModels200>, TError>;
+        };
+    };
+    const getGetTranslationModelUrl = () => {
+        return `/api/agent/translation-model`;
+    };
+    /**
+     * @summary 查询本人可用的思考摘要翻译模型
+     */
+    const getTranslationModel = async (options?: Parameters<typeof apiFetch>[1]): Promise<ResponseData<GetTranslationModel200>> => {
+        options = { ...options, responseType: "json", responseSchemas: { "200": GetTranslationModelSchema200Response } };
+        return apiFetch<ResponseData<GetTranslationModel200>>(getGetTranslationModelUrl(), {
+            ...options,
+            method: "GET"
+        });
+    };
+    const getGetTranslationModelQueryKey = () => {
+        const queryKey = [
+            `/api/agent/translation-model`
+        ] as const;
+        return queryKey as DataTag<typeof queryKey, ResponseData<GetTranslationModel200>, unknown>;
+    };
+    const getGetTranslationModelQueryOptions = <TData = ResponseData<GetTranslationModel200>, TError = unknown>(options?: {
+        query?: Partial<UseQueryOptions<ResponseData<GetTranslationModel200>, TError, TData>>;
+        request?: SecondParameter<typeof apiFetch>;
+    }) => {
+        const { query: queryOptions, request: requestOptions } = options ?? {};
+        const queryKey = queryOptions?.queryKey ?? getGetTranslationModelQueryKey();
+        const queryFn: QueryFunction<ResponseData<GetTranslationModel200>> = ({ signal }) => getTranslationModel({ ...requestOptions, signal: requestOptions?.signal ? AbortSignal.any([signal, requestOptions.signal]) : signal });
+        return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<ResponseData<GetTranslationModel200>, TError, TData> & {
+            queryKey: DataTag<QueryKey, ResponseData<GetTranslationModel200>, TError>;
         };
     };
     const getListSkillToolsUrl = () => {
@@ -31687,6 +32276,37 @@ export function createGeneratedApi({ apiFetch }: Pick<import("../index.js").ApiC
         };
         return { mutationFn, ...mutationOptions };
     };
+    const getSetTranslationAiModelUrl = (id: string) => {
+        return `/api/admin/models/${id}/translation`;
+    };
+    /**
+     * @summary 切换思考摘要翻译模型
+     */
+    const setTranslationAiModel = async (id: string, options?: Parameters<typeof apiFetch>[1]): Promise<ResponseData<SetTranslationAiModel200>> => {
+        SetTranslationAiModelSchemaParams.parse({ id });
+        options = { ...options, responseType: "json", responseSchemas: { "200": SetTranslationAiModelSchema200Response } };
+        return apiFetch<ResponseData<SetTranslationAiModel200>>(getSetTranslationAiModelUrl(id), {
+            ...options,
+            method: "PUT"
+        });
+    };
+    const getSetTranslationAiModelMutationKey = () => ["setTranslationAiModel"] as const;
+    const getSetTranslationAiModelMutationOptions = <TError = unknown, TContext = unknown>(options?: {
+        mutation?: UseMutationOptions<ResponseData<SetTranslationAiModel200>, TError, SetTranslationAiModelMutationVariables, TContext>;
+        request?: SecondParameter<typeof apiFetch>;
+    }): UseMutationOptions<ResponseData<SetTranslationAiModel200>, TError, SetTranslationAiModelMutationVariables, TContext> => {
+        const mutationKey = getSetTranslationAiModelMutationKey();
+        const { mutation: mutationOptions, request: requestOptions } = options ?
+            options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey ?
+                options
+                : { ...options, mutation: { ...options.mutation, mutationKey } }
+            : { mutation: { mutationKey, }, request: undefined };
+        const mutationFn: MutationFunction<ResponseData<SetTranslationAiModel200>, SetTranslationAiModelMutationVariables> = (props) => {
+            const { id } = props ?? {};
+            return setTranslationAiModel(id, requestOptions);
+        };
+        return { mutationFn, ...mutationOptions };
+    };
     const getTestAiModelUrl = (id: string) => {
         return `/api/admin/models/${id}/test`;
     };
@@ -31996,6 +32616,40 @@ export function createGeneratedApi({ apiFetch }: Pick<import("../index.js").ApiC
             const queryOptions = getListAvailableModelsQueryOptions(options);
             const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
                 queryKey: DataTag<QueryKey, ResponseData<ListAvailableModels200>, TError>;
+            };
+            return withQueryKey(query, queryOptions.queryKey);
+        }
+        /** @summary 查询本人可用的思考摘要翻译模型 */
+        function useGetTranslationModel<TData = ResponseData<GetTranslationModel200>, TError = unknown>(options: {
+            query: Partial<UseQueryOptions<ResponseData<GetTranslationModel200>, TError, TData>> & Pick<DefinedInitialDataOptions<ResponseData<GetTranslationModel200>, TError, ResponseData<GetTranslationModel200>>, "initialData">;
+            request?: SecondParameter<typeof apiFetch>;
+        }, queryClient?: QueryClient): DefinedUseQueryResult<TData, TError> & {
+            queryKey: DataTag<QueryKey, ResponseData<GetTranslationModel200>, TError>;
+        };
+        /** @summary 查询本人可用的思考摘要翻译模型 */
+        function useGetTranslationModel<TData = ResponseData<GetTranslationModel200>, TError = unknown>(options?: {
+            query?: Partial<UseQueryOptions<ResponseData<GetTranslationModel200>, TError, TData>> & Pick<UndefinedInitialDataOptions<ResponseData<GetTranslationModel200>, TError, ResponseData<GetTranslationModel200>>, "initialData">;
+            request?: SecondParameter<typeof apiFetch>;
+        }, queryClient?: QueryClient): UseQueryResult<TData, TError> & {
+            queryKey: DataTag<QueryKey, ResponseData<GetTranslationModel200>, TError>;
+        };
+        /** @summary 查询本人可用的思考摘要翻译模型 */
+        function useGetTranslationModel<TData = ResponseData<GetTranslationModel200>, TError = unknown>(options?: {
+            query?: Partial<UseQueryOptions<ResponseData<GetTranslationModel200>, TError, TData>>;
+            request?: SecondParameter<typeof apiFetch>;
+        }, queryClient?: QueryClient): UseQueryResult<TData, TError> & {
+            queryKey: DataTag<QueryKey, ResponseData<GetTranslationModel200>, TError>;
+        };
+        /** @summary 查询本人可用的思考摘要翻译模型 */
+        function useGetTranslationModel<TData = ResponseData<GetTranslationModel200>, TError = unknown>(options?: {
+            query?: Partial<UseQueryOptions<ResponseData<GetTranslationModel200>, TError, TData>>;
+            request?: SecondParameter<typeof apiFetch>;
+        }, queryClient?: QueryClient): UseQueryResult<TData, TError> & {
+            queryKey: DataTag<QueryKey, ResponseData<GetTranslationModel200>, TError>;
+        } {
+            const queryOptions = getGetTranslationModelQueryOptions(options);
+            const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+                queryKey: DataTag<QueryKey, ResponseData<GetTranslationModel200>, TError>;
             };
             return withQueryKey(query, queryOptions.queryKey);
         }
@@ -33016,6 +33670,13 @@ export function createGeneratedApi({ apiFetch }: Pick<import("../index.js").ApiC
         }, queryClient?: QueryClient): UseMutationResult<ResponseData<SetDefaultAiModel200>, TError, SetDefaultAiModelMutationVariables, TContext> => {
             return useMutation(getSetDefaultAiModelMutationOptions(options), queryClient);
         };
+        /** @summary 切换思考摘要翻译模型 */
+        const useSetTranslationAiModel = <TError = unknown, TContext = unknown>(options?: {
+            mutation?: UseMutationOptions<ResponseData<SetTranslationAiModel200>, TError, SetTranslationAiModelMutationVariables, TContext>;
+            request?: SecondParameter<typeof apiFetch>;
+        }, queryClient?: QueryClient): UseMutationResult<ResponseData<SetTranslationAiModel200>, TError, SetTranslationAiModelMutationVariables, TContext> => {
+            return useMutation(getSetTranslationAiModelMutationOptions(options), queryClient);
+        };
         /** @summary 单次付费连接测试，连接失败也返回最近测试记录 */
         const useTestAiModel = <TError = unknown, TContext = unknown>(options?: {
             mutation?: UseMutationOptions<ResponseData<TestAiModel200>, TError, TestAiModelMutationVariables, TContext>;
@@ -33023,7 +33684,7 @@ export function createGeneratedApi({ apiFetch }: Pick<import("../index.js").ApiC
         }, queryClient?: QueryClient): UseMutationResult<ResponseData<TestAiModel200>, TError, TestAiModelMutationVariables, TContext> => {
             return useMutation(getTestAiModelMutationOptions(options), queryClient);
         };
-        return { useGetHello, useListAutomations, useChangeAutomation, useRunAutomationDevice, useProposeAutomation, useCreateConversation, useListConversations, useGetConversation, useUpdateConversation, useDeleteConversation, useListMessages, useControlCloudTurn, useListAvailableModels, useListSkillTools, useListSkills, useCreateSkill, useGetSkill, useUpdateSkill, useDeleteSkill, useListPlugins, useCreatePlugin, useReplacePluginPins, useListPluginCatalog, useListPluginCatalogV2, useReplacePluginCatalogPins, useInstallPluginPackage, useUpgradePluginPackage, useInstallPluginPackageV2, useUpgradePluginPackageV2, useRenewPluginTaskLease, useReadPluginResources, useReplacePlugin, useSetPluginEnabled, useRemovePlugin, useResolvePlugin, useGetPluginOperation, useListPluginReadOptions, useBindPluginReadTool, useUnbindPluginReadTool, useDescribePluginAppRead, usePreparePluginAppRead, useDecidePluginAppRead, useListMcpConnections, useCreateMcpConnection, useReplaceMcpConnection, useDeleteMcpConnection, useSetMcpConnectionEnabled, useReplaceMcpCredential, useDiscoverMcpTools, useListMcpTools, useSetMcpToolEnabled, useListMcpApprovals, useDecideMcpApproval, useListMcpApprovalsV2, useDecideMcpApprovalV2, useListCloudFiles, useGetCloudFile, useDeleteCloudFile, useGetCloudSpace, useSaveCloudCatalog, useSaveCloudPage, useUploadCloudResource, useGetExecutionImage, useListComputerDevices, usePredictNextPrompt, useGetModelAccess, useListModelUsers, useListModelProviders, useListAiModels, useCreateAiModel, useUpdateAiModel, useSetAiModelEnabled, useSetDefaultAiModel, useTestAiModel };
+        return { useGetHello, useListAutomations, useChangeAutomation, useRunAutomationDevice, useProposeAutomation, useCreateConversation, useListConversations, useGetConversation, useUpdateConversation, useDeleteConversation, useListMessages, useControlCloudTurn, useListAvailableModels, useGetTranslationModel, useListSkillTools, useListSkills, useCreateSkill, useGetSkill, useUpdateSkill, useDeleteSkill, useListPlugins, useCreatePlugin, useReplacePluginPins, useListPluginCatalog, useListPluginCatalogV2, useReplacePluginCatalogPins, useInstallPluginPackage, useUpgradePluginPackage, useInstallPluginPackageV2, useUpgradePluginPackageV2, useRenewPluginTaskLease, useReadPluginResources, useReplacePlugin, useSetPluginEnabled, useRemovePlugin, useResolvePlugin, useGetPluginOperation, useListPluginReadOptions, useBindPluginReadTool, useUnbindPluginReadTool, useDescribePluginAppRead, usePreparePluginAppRead, useDecidePluginAppRead, useListMcpConnections, useCreateMcpConnection, useReplaceMcpConnection, useDeleteMcpConnection, useSetMcpConnectionEnabled, useReplaceMcpCredential, useDiscoverMcpTools, useListMcpTools, useSetMcpToolEnabled, useListMcpApprovals, useDecideMcpApproval, useListMcpApprovalsV2, useDecideMcpApprovalV2, useListCloudFiles, useGetCloudFile, useDeleteCloudFile, useGetCloudSpace, useSaveCloudCatalog, useSaveCloudPage, useUploadCloudResource, useGetExecutionImage, useListComputerDevices, usePredictNextPrompt, useGetModelAccess, useListModelUsers, useListModelProviders, useListAiModels, useCreateAiModel, useUpdateAiModel, useSetAiModelEnabled, useSetDefaultAiModel, useSetTranslationAiModel, useTestAiModel };
     }
-    return { getGetHelloUrl, getHello, getGetHelloQueryKey, getGetHelloQueryOptions, getListAutomationsUrl, listAutomations, getListAutomationsQueryKey, getListAutomationsQueryOptions, getChangeAutomationUrl, changeAutomation, getChangeAutomationMutationKey, getChangeAutomationMutationOptions, getRunAutomationDeviceUrl, runAutomationDevice, getRunAutomationDeviceMutationKey, getRunAutomationDeviceMutationOptions, getProposeAutomationUrl, proposeAutomation, getProposeAutomationMutationKey, getProposeAutomationMutationOptions, getCreateConversationUrl, createConversation, getCreateConversationMutationKey, getCreateConversationMutationOptions, getListConversationsUrl, listConversations, getListConversationsQueryKey, getListConversationsQueryOptions, getGetConversationUrl, getConversation, getGetConversationQueryKey, getGetConversationQueryOptions, getUpdateConversationUrl, updateConversation, getUpdateConversationMutationKey, getUpdateConversationMutationOptions, getDeleteConversationUrl, deleteConversation, getDeleteConversationMutationKey, getDeleteConversationMutationOptions, getListMessagesUrl, listMessages, getListMessagesQueryKey, getListMessagesQueryOptions, getControlCloudTurnUrl, controlCloudTurn, getControlCloudTurnMutationKey, getControlCloudTurnMutationOptions, getListAvailableModelsUrl, listAvailableModels, getListAvailableModelsQueryKey, getListAvailableModelsQueryOptions, getListSkillToolsUrl, listSkillTools, getListSkillToolsQueryKey, getListSkillToolsQueryOptions, getListSkillsUrl, listSkills, getListSkillsQueryKey, getListSkillsQueryOptions, getCreateSkillUrl, createSkill, getCreateSkillMutationKey, getCreateSkillMutationOptions, getGetSkillUrl, getSkill, getGetSkillQueryKey, getGetSkillQueryOptions, getUpdateSkillUrl, updateSkill, getUpdateSkillMutationKey, getUpdateSkillMutationOptions, getDeleteSkillUrl, deleteSkill, getDeleteSkillMutationKey, getDeleteSkillMutationOptions, getListPluginsUrl, listPlugins, getListPluginsQueryKey, getListPluginsQueryOptions, getCreatePluginUrl, createPlugin, getCreatePluginMutationKey, getCreatePluginMutationOptions, getReplacePluginPinsUrl, replacePluginPins, getReplacePluginPinsMutationKey, getReplacePluginPinsMutationOptions, getListPluginCatalogUrl, listPluginCatalog, getListPluginCatalogQueryKey, getListPluginCatalogQueryOptions, getListPluginCatalogV2Url, listPluginCatalogV2, getListPluginCatalogV2QueryKey, getListPluginCatalogV2QueryOptions, getReplacePluginCatalogPinsUrl, replacePluginCatalogPins, getReplacePluginCatalogPinsMutationKey, getReplacePluginCatalogPinsMutationOptions, getInstallPluginPackageUrl, installPluginPackage, getInstallPluginPackageMutationKey, getInstallPluginPackageMutationOptions, getUpgradePluginPackageUrl, upgradePluginPackage, getUpgradePluginPackageMutationKey, getUpgradePluginPackageMutationOptions, getInstallPluginPackageV2Url, installPluginPackageV2, getInstallPluginPackageV2MutationKey, getInstallPluginPackageV2MutationOptions, getUpgradePluginPackageV2Url, upgradePluginPackageV2, getUpgradePluginPackageV2MutationKey, getUpgradePluginPackageV2MutationOptions, getRenewPluginTaskLeaseUrl, renewPluginTaskLease, getRenewPluginTaskLeaseMutationKey, getRenewPluginTaskLeaseMutationOptions, getReadPluginResourcesUrl, readPluginResources, getReadPluginResourcesMutationKey, getReadPluginResourcesMutationOptions, getReplacePluginUrl, replacePlugin, getReplacePluginMutationKey, getReplacePluginMutationOptions, getSetPluginEnabledUrl, setPluginEnabled, getSetPluginEnabledMutationKey, getSetPluginEnabledMutationOptions, getRemovePluginUrl, removePlugin, getRemovePluginMutationKey, getRemovePluginMutationOptions, getResolvePluginUrl, resolvePlugin, getResolvePluginMutationKey, getResolvePluginMutationOptions, getGetPluginOperationUrl, getPluginOperation, getGetPluginOperationQueryKey, getGetPluginOperationQueryOptions, getListPluginReadOptionsUrl, listPluginReadOptions, getListPluginReadOptionsMutationKey, getListPluginReadOptionsMutationOptions, getBindPluginReadToolUrl, bindPluginReadTool, getBindPluginReadToolMutationKey, getBindPluginReadToolMutationOptions, getUnbindPluginReadToolUrl, unbindPluginReadTool, getUnbindPluginReadToolMutationKey, getUnbindPluginReadToolMutationOptions, getDescribePluginAppReadUrl, describePluginAppRead, getDescribePluginAppReadMutationKey, getDescribePluginAppReadMutationOptions, getPreparePluginAppReadUrl, preparePluginAppRead, getPreparePluginAppReadMutationKey, getPreparePluginAppReadMutationOptions, getDecidePluginAppReadUrl, decidePluginAppRead, getDecidePluginAppReadMutationKey, getDecidePluginAppReadMutationOptions, getListMcpConnectionsUrl, listMcpConnections, getListMcpConnectionsQueryKey, getListMcpConnectionsQueryOptions, getCreateMcpConnectionUrl, createMcpConnection, getCreateMcpConnectionMutationKey, getCreateMcpConnectionMutationOptions, getReplaceMcpConnectionUrl, replaceMcpConnection, getReplaceMcpConnectionMutationKey, getReplaceMcpConnectionMutationOptions, getDeleteMcpConnectionUrl, deleteMcpConnection, getDeleteMcpConnectionMutationKey, getDeleteMcpConnectionMutationOptions, getSetMcpConnectionEnabledUrl, setMcpConnectionEnabled, getSetMcpConnectionEnabledMutationKey, getSetMcpConnectionEnabledMutationOptions, getReplaceMcpCredentialUrl, replaceMcpCredential, getReplaceMcpCredentialMutationKey, getReplaceMcpCredentialMutationOptions, getDiscoverMcpToolsUrl, discoverMcpTools, getDiscoverMcpToolsMutationKey, getDiscoverMcpToolsMutationOptions, getListMcpToolsUrl, listMcpTools, getListMcpToolsQueryKey, getListMcpToolsQueryOptions, getSetMcpToolEnabledUrl, setMcpToolEnabled, getSetMcpToolEnabledMutationKey, getSetMcpToolEnabledMutationOptions, getListMcpApprovalsUrl, listMcpApprovals, getListMcpApprovalsQueryKey, getListMcpApprovalsQueryOptions, getDecideMcpApprovalUrl, decideMcpApproval, getDecideMcpApprovalMutationKey, getDecideMcpApprovalMutationOptions, getListMcpApprovalsV2Url, listMcpApprovalsV2, getListMcpApprovalsV2QueryKey, getListMcpApprovalsV2QueryOptions, getDecideMcpApprovalV2Url, decideMcpApprovalV2, getDecideMcpApprovalV2MutationKey, getDecideMcpApprovalV2MutationOptions, getListCloudFilesUrl, listCloudFiles, getListCloudFilesQueryKey, getListCloudFilesQueryOptions, getGetCloudFileUrl, getCloudFile, getGetCloudFileQueryKey, getGetCloudFileQueryOptions, getDeleteCloudFileUrl, deleteCloudFile, getDeleteCloudFileMutationKey, getDeleteCloudFileMutationOptions, getGetCloudSpaceUrl, getCloudSpace, getGetCloudSpaceQueryKey, getGetCloudSpaceQueryOptions, getSaveCloudCatalogUrl, saveCloudCatalog, getSaveCloudCatalogMutationKey, getSaveCloudCatalogMutationOptions, getSaveCloudPageUrl, saveCloudPage, getSaveCloudPageMutationKey, getSaveCloudPageMutationOptions, getUploadCloudResourceUrl, uploadCloudResource, getUploadCloudResourceMutationKey, getUploadCloudResourceMutationOptions, getGetExecutionImageUrl, getExecutionImage, getGetExecutionImageQueryKey, getGetExecutionImageQueryOptions, getListComputerDevicesUrl, listComputerDevices, getListComputerDevicesQueryKey, getListComputerDevicesQueryOptions, getPredictNextPromptUrl, predictNextPrompt, getPredictNextPromptMutationKey, getPredictNextPromptMutationOptions, getGetModelAccessUrl, getModelAccess, getGetModelAccessQueryKey, getGetModelAccessQueryOptions, getListModelUsersUrl, listModelUsers, getListModelUsersQueryKey, getListModelUsersQueryOptions, getListModelProvidersUrl, listModelProviders, getListModelProvidersQueryKey, getListModelProvidersQueryOptions, getListAiModelsUrl, listAiModels, getListAiModelsQueryKey, getListAiModelsQueryOptions, getCreateAiModelUrl, createAiModel, getCreateAiModelMutationKey, getCreateAiModelMutationOptions, getUpdateAiModelUrl, updateAiModel, getUpdateAiModelMutationKey, getUpdateAiModelMutationOptions, getSetAiModelEnabledUrl, setAiModelEnabled, getSetAiModelEnabledMutationKey, getSetAiModelEnabledMutationOptions, getSetDefaultAiModelUrl, setDefaultAiModel, getSetDefaultAiModelMutationKey, getSetDefaultAiModelMutationOptions, getTestAiModelUrl, testAiModel, getTestAiModelMutationKey, getTestAiModelMutationOptions, bindHooks };
+    return { getGetHelloUrl, getHello, getGetHelloQueryKey, getGetHelloQueryOptions, getListAutomationsUrl, listAutomations, getListAutomationsQueryKey, getListAutomationsQueryOptions, getChangeAutomationUrl, changeAutomation, getChangeAutomationMutationKey, getChangeAutomationMutationOptions, getRunAutomationDeviceUrl, runAutomationDevice, getRunAutomationDeviceMutationKey, getRunAutomationDeviceMutationOptions, getProposeAutomationUrl, proposeAutomation, getProposeAutomationMutationKey, getProposeAutomationMutationOptions, getCreateConversationUrl, createConversation, getCreateConversationMutationKey, getCreateConversationMutationOptions, getListConversationsUrl, listConversations, getListConversationsQueryKey, getListConversationsQueryOptions, getGetConversationUrl, getConversation, getGetConversationQueryKey, getGetConversationQueryOptions, getUpdateConversationUrl, updateConversation, getUpdateConversationMutationKey, getUpdateConversationMutationOptions, getDeleteConversationUrl, deleteConversation, getDeleteConversationMutationKey, getDeleteConversationMutationOptions, getListMessagesUrl, listMessages, getListMessagesQueryKey, getListMessagesQueryOptions, getControlCloudTurnUrl, controlCloudTurn, getControlCloudTurnMutationKey, getControlCloudTurnMutationOptions, getListAvailableModelsUrl, listAvailableModels, getListAvailableModelsQueryKey, getListAvailableModelsQueryOptions, getGetTranslationModelUrl, getTranslationModel, getGetTranslationModelQueryKey, getGetTranslationModelQueryOptions, getListSkillToolsUrl, listSkillTools, getListSkillToolsQueryKey, getListSkillToolsQueryOptions, getListSkillsUrl, listSkills, getListSkillsQueryKey, getListSkillsQueryOptions, getCreateSkillUrl, createSkill, getCreateSkillMutationKey, getCreateSkillMutationOptions, getGetSkillUrl, getSkill, getGetSkillQueryKey, getGetSkillQueryOptions, getUpdateSkillUrl, updateSkill, getUpdateSkillMutationKey, getUpdateSkillMutationOptions, getDeleteSkillUrl, deleteSkill, getDeleteSkillMutationKey, getDeleteSkillMutationOptions, getListPluginsUrl, listPlugins, getListPluginsQueryKey, getListPluginsQueryOptions, getCreatePluginUrl, createPlugin, getCreatePluginMutationKey, getCreatePluginMutationOptions, getReplacePluginPinsUrl, replacePluginPins, getReplacePluginPinsMutationKey, getReplacePluginPinsMutationOptions, getListPluginCatalogUrl, listPluginCatalog, getListPluginCatalogQueryKey, getListPluginCatalogQueryOptions, getListPluginCatalogV2Url, listPluginCatalogV2, getListPluginCatalogV2QueryKey, getListPluginCatalogV2QueryOptions, getReplacePluginCatalogPinsUrl, replacePluginCatalogPins, getReplacePluginCatalogPinsMutationKey, getReplacePluginCatalogPinsMutationOptions, getInstallPluginPackageUrl, installPluginPackage, getInstallPluginPackageMutationKey, getInstallPluginPackageMutationOptions, getUpgradePluginPackageUrl, upgradePluginPackage, getUpgradePluginPackageMutationKey, getUpgradePluginPackageMutationOptions, getInstallPluginPackageV2Url, installPluginPackageV2, getInstallPluginPackageV2MutationKey, getInstallPluginPackageV2MutationOptions, getUpgradePluginPackageV2Url, upgradePluginPackageV2, getUpgradePluginPackageV2MutationKey, getUpgradePluginPackageV2MutationOptions, getRenewPluginTaskLeaseUrl, renewPluginTaskLease, getRenewPluginTaskLeaseMutationKey, getRenewPluginTaskLeaseMutationOptions, getReadPluginResourcesUrl, readPluginResources, getReadPluginResourcesMutationKey, getReadPluginResourcesMutationOptions, getReplacePluginUrl, replacePlugin, getReplacePluginMutationKey, getReplacePluginMutationOptions, getSetPluginEnabledUrl, setPluginEnabled, getSetPluginEnabledMutationKey, getSetPluginEnabledMutationOptions, getRemovePluginUrl, removePlugin, getRemovePluginMutationKey, getRemovePluginMutationOptions, getResolvePluginUrl, resolvePlugin, getResolvePluginMutationKey, getResolvePluginMutationOptions, getGetPluginOperationUrl, getPluginOperation, getGetPluginOperationQueryKey, getGetPluginOperationQueryOptions, getListPluginReadOptionsUrl, listPluginReadOptions, getListPluginReadOptionsMutationKey, getListPluginReadOptionsMutationOptions, getBindPluginReadToolUrl, bindPluginReadTool, getBindPluginReadToolMutationKey, getBindPluginReadToolMutationOptions, getUnbindPluginReadToolUrl, unbindPluginReadTool, getUnbindPluginReadToolMutationKey, getUnbindPluginReadToolMutationOptions, getDescribePluginAppReadUrl, describePluginAppRead, getDescribePluginAppReadMutationKey, getDescribePluginAppReadMutationOptions, getPreparePluginAppReadUrl, preparePluginAppRead, getPreparePluginAppReadMutationKey, getPreparePluginAppReadMutationOptions, getDecidePluginAppReadUrl, decidePluginAppRead, getDecidePluginAppReadMutationKey, getDecidePluginAppReadMutationOptions, getListMcpConnectionsUrl, listMcpConnections, getListMcpConnectionsQueryKey, getListMcpConnectionsQueryOptions, getCreateMcpConnectionUrl, createMcpConnection, getCreateMcpConnectionMutationKey, getCreateMcpConnectionMutationOptions, getReplaceMcpConnectionUrl, replaceMcpConnection, getReplaceMcpConnectionMutationKey, getReplaceMcpConnectionMutationOptions, getDeleteMcpConnectionUrl, deleteMcpConnection, getDeleteMcpConnectionMutationKey, getDeleteMcpConnectionMutationOptions, getSetMcpConnectionEnabledUrl, setMcpConnectionEnabled, getSetMcpConnectionEnabledMutationKey, getSetMcpConnectionEnabledMutationOptions, getReplaceMcpCredentialUrl, replaceMcpCredential, getReplaceMcpCredentialMutationKey, getReplaceMcpCredentialMutationOptions, getDiscoverMcpToolsUrl, discoverMcpTools, getDiscoverMcpToolsMutationKey, getDiscoverMcpToolsMutationOptions, getListMcpToolsUrl, listMcpTools, getListMcpToolsQueryKey, getListMcpToolsQueryOptions, getSetMcpToolEnabledUrl, setMcpToolEnabled, getSetMcpToolEnabledMutationKey, getSetMcpToolEnabledMutationOptions, getListMcpApprovalsUrl, listMcpApprovals, getListMcpApprovalsQueryKey, getListMcpApprovalsQueryOptions, getDecideMcpApprovalUrl, decideMcpApproval, getDecideMcpApprovalMutationKey, getDecideMcpApprovalMutationOptions, getListMcpApprovalsV2Url, listMcpApprovalsV2, getListMcpApprovalsV2QueryKey, getListMcpApprovalsV2QueryOptions, getDecideMcpApprovalV2Url, decideMcpApprovalV2, getDecideMcpApprovalV2MutationKey, getDecideMcpApprovalV2MutationOptions, getListCloudFilesUrl, listCloudFiles, getListCloudFilesQueryKey, getListCloudFilesQueryOptions, getGetCloudFileUrl, getCloudFile, getGetCloudFileQueryKey, getGetCloudFileQueryOptions, getDeleteCloudFileUrl, deleteCloudFile, getDeleteCloudFileMutationKey, getDeleteCloudFileMutationOptions, getGetCloudSpaceUrl, getCloudSpace, getGetCloudSpaceQueryKey, getGetCloudSpaceQueryOptions, getSaveCloudCatalogUrl, saveCloudCatalog, getSaveCloudCatalogMutationKey, getSaveCloudCatalogMutationOptions, getSaveCloudPageUrl, saveCloudPage, getSaveCloudPageMutationKey, getSaveCloudPageMutationOptions, getUploadCloudResourceUrl, uploadCloudResource, getUploadCloudResourceMutationKey, getUploadCloudResourceMutationOptions, getGetExecutionImageUrl, getExecutionImage, getGetExecutionImageQueryKey, getGetExecutionImageQueryOptions, getListComputerDevicesUrl, listComputerDevices, getListComputerDevicesQueryKey, getListComputerDevicesQueryOptions, getPredictNextPromptUrl, predictNextPrompt, getPredictNextPromptMutationKey, getPredictNextPromptMutationOptions, getGetModelAccessUrl, getModelAccess, getGetModelAccessQueryKey, getGetModelAccessQueryOptions, getListModelUsersUrl, listModelUsers, getListModelUsersQueryKey, getListModelUsersQueryOptions, getListModelProvidersUrl, listModelProviders, getListModelProvidersQueryKey, getListModelProvidersQueryOptions, getListAiModelsUrl, listAiModels, getListAiModelsQueryKey, getListAiModelsQueryOptions, getCreateAiModelUrl, createAiModel, getCreateAiModelMutationKey, getCreateAiModelMutationOptions, getUpdateAiModelUrl, updateAiModel, getUpdateAiModelMutationKey, getUpdateAiModelMutationOptions, getSetAiModelEnabledUrl, setAiModelEnabled, getSetAiModelEnabledMutationKey, getSetAiModelEnabledMutationOptions, getSetDefaultAiModelUrl, setDefaultAiModel, getSetDefaultAiModelMutationKey, getSetDefaultAiModelMutationOptions, getSetTranslationAiModelUrl, setTranslationAiModel, getSetTranslationAiModelMutationKey, getSetTranslationAiModelMutationOptions, getTestAiModelUrl, testAiModel, getTestAiModelMutationKey, getTestAiModelMutationOptions, bindHooks };
 }

@@ -8,6 +8,7 @@ import {
   modelAccessSchema,
   modelProviderListSchema,
   successResponseSchema,
+  translationModelSchema,
 } from '@best/contracts';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -28,6 +29,7 @@ const users = '/api/admin/model-users';
 const providers = '/api/admin/model-providers';
 const models = '/api/admin/models';
 const available = '/api/agent/models';
+const translation = '/api/agent/translation-model';
 const reference = {
   id: randomUUID(),
   providerId: 'deepseek',
@@ -64,6 +66,7 @@ const mutations = [
   ['patch', item, edit],
   ['put', item + '/enabled', { enabled: true }],
   ['put', item + '/default', undefined],
+  ['put', item + '/translation', undefined],
   ['post', item + '/test', undefined],
 ] as const;
 
@@ -76,7 +79,7 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
-    aiModel: { findMany: vi.fn(), update: vi.fn() },
+    aiModel: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
   };
 
   async function start(ids?: string) {
@@ -158,7 +161,7 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
 
   it('requires a valid JWT and checks the active account again on every request', async () => {
     await start('42');
-    for (const path of [access, models, available]) {
+    for (const path of [access, models, available, translation]) {
       await http().get(path).expect(401);
       await http().get(path).set('Authorization', 'Bearer invalid').expect(401);
       await http()
@@ -179,7 +182,14 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
     for (const account of [null, { isActive: false }]) {
       db.user.findUnique.mockResolvedValue(account);
       db.$queryRaw.mockResolvedValue([]);
-      for (const path of [access, users, models, providers, available]) {
+      for (const path of [
+        access,
+        users,
+        models,
+        providers,
+        available,
+        translation,
+      ]) {
         await http().get(path).set('Authorization', auth).expect(401);
       }
       await http()
@@ -237,7 +247,13 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
             { scope: 'selected', users: { some: { userId: user.id } } },
           ],
         },
-        select: { id: true, name: true, isDefault: true, providerId: true, modelKey: true },
+        select: {
+          id: true,
+          name: true,
+          isDefault: true,
+          providerId: true,
+          modelKey: true,
+        },
       }),
     );
     const none = await http()
@@ -255,6 +271,55 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
     expect(unsafe.body.data).toEqual({ list: [summary] });
     expect(unsafe.text).not.toContain('private-provider');
     expect(unsafe.text).not.toContain('private-model');
+  });
+
+  it('returns only the authorized translation model or null without storing the response', async () => {
+    await start('42');
+    const summary = { id: model.id, name: model.name };
+    db.$queryRaw.mockResolvedValue([{ id: user.id }]);
+    db.aiModel.findFirst
+      .mockResolvedValueOnce(summary)
+      .mockResolvedValueOnce(null);
+    for (const expected of [summary, null]) {
+      const response = await http()
+        .get(translation)
+        .set('Authorization', token(user.id))
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      expect(
+        successResponseSchema(translationModelSchema).parse(response.body).data,
+      ).toEqual({ model: expected });
+    }
+    expect(db.aiModel.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ providerId: { in: ['second'] } }),
+      }),
+    );
+    expect(db.aiModel.findMany).not.toHaveBeenCalled();
+  });
+
+  it('lets an administrator change the translation model without changing the chat default', async () => {
+    await start('42');
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const selected = { ...model, enabled: true, isTranslationDefault: true };
+    const update = vi
+      .spyOn(catalog, 'setTranslationAiModel')
+      .mockResolvedValue(selected);
+    const response = await http()
+      .put(item + '/translation')
+      .set('Authorization', token())
+      .expect(200);
+    expect(
+      successResponseSchema(aiModelSchema).parse(response.body).data,
+    ).toEqual(selected);
+    expect(update).toHaveBeenCalledExactlyOnceWith(model.id);
+    expect(log.mock.calls.map(([event]) => event)).toContainEqual({
+      actor: 42,
+      action: 'setTranslationAiModel',
+      target: model.id,
+      time: expect.any(String),
+      result: 'success',
+    });
   });
 
   it('normalizes user searches and returns only safe connection information', async () => {
@@ -291,7 +356,14 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
   it('refuses invalid grants, credentials, URLs, locked fields, extra parameters and unregistered providers', async () => {
     await start('42');
     const auth = token();
-    for (const path of [access, users, providers, models, available]) {
+    for (const path of [
+      access,
+      users,
+      providers,
+      models,
+      available,
+      translation,
+    ]) {
       await http()
         .get(path)
         .query({ userId: 42 })
@@ -309,6 +381,7 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
       { providerId: 'unknown' },
       { enabled: true },
       { isDefault: true },
+      { isTranslationDefault: true },
       { lastTestStatus: 'passed' },
       { users: [user] },
     ]) {
@@ -491,9 +564,9 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
       new DocumentBuilder().addBearerAuth().build(),
     );
     const operations = Object.entries(paths)
-      .filter(([path]) => path.includes('/model'))
+      .filter(([path]) => path.includes('/model') || path === translation)
       .flatMap(([, entry]) => Object.values(entry));
-    expect(operations).toHaveLength(10);
+    expect(operations).toHaveLength(12);
     for (const operation of operations) {
       expect(operation.security).toEqual([{ bearer: [] }]);
       expect(operation.responses).toHaveProperty('200');
@@ -502,5 +575,8 @@ describe('Model administration and discovery (HTTP, stubbed Prisma)', () => {
     expect(paths[models + '/{id}/test'].post!.requestBody).toBeUndefined();
     expect(paths[models + '/{id}/test'].post!.responses).toHaveProperty('429');
     expect(paths[models + '/{id}/default'].put!.requestBody).toBeUndefined();
+    expect(
+      paths[models + '/{id}/translation'].put!.requestBody,
+    ).toBeUndefined();
   });
 });

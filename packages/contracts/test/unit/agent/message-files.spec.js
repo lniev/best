@@ -5,7 +5,32 @@ import {
   chatMessageSchema,
   cloudFileQuerySchema,
   readMessageListSchema,
+  temporaryMessageSchema,
+  translationModelSchema,
 } from '@best/contracts';
+
+test('summary translation uses only a confirmed model and one text prompt', () => {
+  const model = { id: randomUUID(), name: 'DeepSeek Flash' };
+  assert.deepEqual(translationModelSchema.parse({ model }), { model });
+  assert.deepEqual(translationModelSchema.parse({ model: null }), { model: null });
+  assert.equal(translationModelSchema.safeParse({ model: { ...model, users: [] } }).success, false);
+  const prompt = {
+    purpose: 'translation',
+    clientMessageId: randomUUID(),
+    modelId: model.id,
+    content: '翻译这段摘要',
+  };
+  assert.deepEqual(temporaryMessageSchema.parse(prompt), prompt);
+  for (const change of [
+    { purpose: 'other' },
+    { modelId: undefined },
+    { history: [{ role: 'user', content: '历史' }, { role: 'assistant', content: '回答' }] },
+    { attachments: [{ kind: 'text', name: 'file.txt', text: '附件' }] },
+    { reasoningEffort: 'high' },
+  ]) {
+    assert.equal(temporaryMessageSchema.safeParse({ ...prompt, ...change }).success, false);
+  }
+});
 
 const time = new Date().toISOString();
 const generated = (overrides = {}) => ({

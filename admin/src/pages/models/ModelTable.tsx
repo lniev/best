@@ -64,6 +64,7 @@ export default function ModelTable({
                   <div>
                     <button type="button" disabled={busy} onClick={() => onEdit(model)}>{model.name}</button>
                     {model.isDefault && <Tag color="blue" variant="filled">默认</Tag>}
+                    {model.isTranslationDefault && <Tag color="cyan" variant="filled">翻译</Tag>}
                     <code>{model.modelKey}</code>
                     {model.maxOutputTokens !== null && <small>最大输出 {model.maxOutputTokens} Token</small>}
                   </div>

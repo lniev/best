@@ -158,6 +158,7 @@ export default function ModelEditor({
         <Alert
           type="info"
           showIcon
+          description={model?.isTranslationDefault ? '这是平台翻译模型。移除授权的用户将无法使用摘要翻译。' : undefined}
           title={model
             ? '移除授权后，已有会话只能查看历史。修改输出上限会清除测试结果，对下一次请求生效。正在生成的回复不受影响。'
             : '新模型默认停用。保存后请先测试连接，通过后才能启用并设为默认。'}

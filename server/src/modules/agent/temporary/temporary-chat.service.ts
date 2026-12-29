@@ -53,7 +53,9 @@ export class TemporaryChatService {
   ): Promise<Response> {
     if (!login) throw new BusinessException(ErrorCode.UNAUTHORIZED);
     const reference = await this.prisma.$transaction((tx) =>
-      this.catalog.resolveModel(tx, login.userId, parsed.modelId),
+      parsed.purpose === 'translation'
+        ? this.catalog.resolveTranslationModel(tx, login.userId, parsed.modelId)
+        : this.catalog.resolveModel(tx, login.userId, parsed.modelId),
     );
     const model = {
       ...reference,
