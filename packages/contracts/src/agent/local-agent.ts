@@ -66,12 +66,19 @@ const activitySchema = z
       'summary',
     ]),
     state: z.enum(['pending', 'running', 'completed', 'failed', 'cancelled']),
+    // Turn-local target identity for display only. Never a path or raw query.
+    groupKey: z.string().regex(/^g[1-9]\d{0,8}$/).optional(),
     startedAt: z.int().nonnegative().optional(),
     finishedAt: z.int().nonnegative().optional(),
     imageCount: z.int().min(1).max(24).optional(),
     // Main process only: subagent metadata on progress/tool events.
     subagent: subagentSchema.optional(),
   })
+  .refine(
+    ({ action, groupKey }) => groupKey === undefined ||
+      action === 'read' || action === 'edit' || action === 'search',
+    { message: 'invalid activity group', path: ['groupKey'] },
+  )
   .refine(
     ({ action, startedAt, finishedAt, imageCount }) =>
       (imageCount === undefined || action === 'image-generation') &&
@@ -396,7 +403,11 @@ export const localCommandSchema = z.discriminatedUnion('op', [
     requestId: id,
     prompt: z.string().trim().min(1).max(8000),
   }),
-  z.strictObject({ op: z.literal('cancel'), taskId: id }),
+  z.strictObject({
+    op: z.literal('cancel'), taskId: id,
+    // Removing an unsent item must never stop a turn that has since started.
+    expectedStatus: z.enum(['queued', 'scheduled']).optional(),
+  }),
   z.strictObject({ op: z.literal('clearPermissions'), conversationId: id }),
   z.strictObject({ op: z.literal('forgetPermission'), id }),
   z.strictObject({

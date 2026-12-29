@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { CodeGuide, CodeGuidePosition } from "@best/contracts";
 import {
   ChevronLeft,
@@ -449,7 +449,14 @@ function GuideBody({
 }
 
 export function CodeGuideReader({ guide, position, onPosition, onQuote, active }: Props) {
+  const overviewId = useId();
+  const [overviewOpen, setOverviewOpen] = useState(true);
   const steps = guide.steps ?? [];
+  // Older guides and locally inferred guides only have explanations per step.
+  // Keep the fallback within the authorized guide, never the task or its logs.
+  const summary = guide.summary ?? guide.architecture?.summary;
+  const overview = summary ? [summary] : [...new Set(steps.map((entry) => entry.summary))];
+  const fileCount = new Set(steps.flatMap((entry) => entry.files.map((f) => f.path))).size;
   const stepIndex = clamp(position.step, 0, Math.max(0, steps.length - 1));
   const step = steps[stepIndex];
   const files = step?.files ?? [];
@@ -573,6 +580,24 @@ export function CodeGuideReader({ guide, position, onPosition, onQuote, active }
 
   return (
     <div className={css.root}>
+      {overview.length > 0 && (
+        <section className={css.overview} aria-label="导读概要">
+          <button
+            type="button"
+            className={css.overviewToggle}
+            aria-expanded={overviewOpen}
+            aria-controls={overviewId}
+            onClick={() => setOverviewOpen((open) => !open)}
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+            <strong>导读概要</strong>
+            <span>{totalSteps} 个步骤 · {fileCount} 个文件</span>
+          </button>
+          <div id={overviewId} className={css.overviewBody} hidden={!overviewOpen}>
+            {overview.map((paragraph, i) => <p key={i}>{paragraph}</p>)}
+          </div>
+        </section>
+      )}
       <div className={css.bar}>
         <nav className={css.rail} aria-label="实现步骤与相关文件">
           <div className={css.railWrap}>
@@ -662,7 +687,9 @@ export function CodeGuideReader({ guide, position, onPosition, onQuote, active }
             <header className={css.head}>
               <div className={css.headText}>
                 <h2 className={css.stepTitle}>{step.title}</h2>
-                {step.summary ? <p className={css.summary}>{step.summary}</p> : null}
+                {step.summary && !(overviewOpen && overview.includes(step.summary)) && (
+                  <p className={css.summary}>{step.summary}</p>
+                )}
               </div>
               <div className={css.headNav} role="group" aria-label="步骤切换">
                 <button

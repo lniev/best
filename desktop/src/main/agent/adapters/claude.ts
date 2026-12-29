@@ -18,6 +18,7 @@ import { launch, programEnv, readOnlyLauncher, type Program } from './process'
 import { approveClaude } from './tool-permission'
 import { parseImagePart, recordStructuredImages, type StructuredImage } from './image-recording'
 import { delegate, delegateInfo } from './delegate'
+import { activityTargets } from './activity-targets'
 
 // 识别 CUA 相关工具名；是否放行由 canUseTool 的精确校验决定。
 function isCuaName(name: string, sourceName: unknown) {
@@ -172,6 +173,7 @@ function claudeTools(turn: AgentTurn) {
   // Streaming starts and assistant blocks can describe the same invocation.
   // Keep only its public name; neither arguments nor tool_result text are shown.
   const calls = new Map<string, ClaudeToolCall>()
+  const targets = activityTargets(turn.root)
   function report(title: string, activity: AgentActivity) {
     const { action } = activity
     turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', activity.subagent ? '子智能体' : title, activity)
@@ -180,6 +182,7 @@ function claudeTools(turn: AgentTurn) {
     start(key: string, name: string, input: unknown) {
       if (!key || !name) return
       let call = calls.get(key)
+      const first = !call
       if (!call) {
         const [action, title] = claudeTool(name)
         const activity: AgentActivity = { id: 't' + (calls.size + 1), action, state: 'running' }
@@ -193,17 +196,24 @@ function claudeTools(turn: AgentTurn) {
         }
         call = { title, activity, name }
         calls.set(key, call)
-        report(title, activity)
       }
-      if (call.name !== name || call.path || call.activity.action !== 'edit') return
-      if (call.activity.state !== 'running') return
+      if (call.name !== name || call.activity.state !== 'running') return
+      const { action } = call.activity
+      const fields = readRecord(input)
+      const path = name === 'Read' || action === 'edit'
+        ? readFirstString(fields, ['file_path', 'path', 'notebook_path'])
+        : null
+      let groupKey: string | undefined
+      if (path) groupKey = targets.file(name === 'Read' ? 'read' : 'edit', [path])
+      if (name === 'Glob' || name === 'Grep') groupKey = targets.search(fields, name)
+      const learned = groupKey && !call.activity.groupKey
+      if (learned) call.activity = { ...call.activity, groupKey }
+      if (first || learned) report(call.title, call.activity)
+      if (!path || call.path || action !== 'edit') return
       // Orca native-chat-edit-normalize.ts. A streamed start can have no input
       // yet. Edit's old_string/new_string are snippets, never whole files.
-      const path = readFirstString(readRecord(input), ['file_path', 'path', 'notebook_path'])
-      if (path) {
-        call.path = path
-        turn.fileEdit?.({ id: call.activity.id, path, phase: 'start' })
-      }
+      call.path = path
+      turn.fileEdit?.({ id: call.activity.id, path, phase: 'start' })
     },
     finish(key: string, state: 'completed' | 'failed' | 'cancelled', result?: unknown, toolResultContent?: unknown) {
       const call = calls.get(key)

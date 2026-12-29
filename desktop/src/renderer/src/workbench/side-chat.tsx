@@ -11,6 +11,8 @@ import {
 import { useDraftSkills } from "../agent/chat-skills";
 import { ChatModelPicker } from "../agent/chat-model-picker";
 import { contextControls } from "../agent/context-usage";
+import { manualGuideCommand, useAutoGuide } from "../agent/auto-guide";
+import { chatTurns, QueuedMessages } from "../agent/queued-messages";
 import { effectiveOptions, type ModelOptions } from "../agent/model-options";
 import { getLocalAgent } from "@best/desktop-sdk";
 import type { LocalProject, LocalSnapshot, LocalTask } from "@best/desktop-sdk";
@@ -149,6 +151,7 @@ function Chat({
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
+  const focusComposer = useStableAction(() => field.current?.focus());
   const usageTrigger = useRef<HTMLButtonElement>(null);
   const showUsage = useStableAction(() => usageTrigger.current?.click());
   const resolved = resolveSelection(snapshot, selection);
@@ -160,7 +163,6 @@ function Chat({
     model,
     models,
     first,
-    turns,
     agentTurns,
     approval,
     pending,
@@ -171,6 +173,7 @@ function Chat({
     unavailable,
     historyOnly,
   } = resolved;
+  const turns = chatTurns(resolved.turns);
   const authorized =
     project.authorized &&
     snapshot.projects.some((p) => p.id === project.id && p.authorized);
@@ -288,6 +291,7 @@ function Chat({
     images,
     !draft && !att.length && !skills.manual,
   );
+  const autoGuide = useAutoGuide(getLocalAgent(), snapshot.userId, resolved.project);
   const contextUsage = contextControls(resolved, {
     permission: mode,
     disabled: blocked || reading,
@@ -305,6 +309,8 @@ function Chat({
       disabled: blocked || reading || !agentAvailable,
       commands: [
         ...contextUsage.commands,
+        ...(!unavailable ? [manualGuideCommand(edit, focusComposer)] : []),
+        ...autoGuide.commands,
         {
           name: "skills",
           label: "选择技能",
@@ -343,7 +349,7 @@ function Chat({
     prompt,
     hasContext: !!att.length || !!skills.manual,
   });
-  const contextAction = contextUsage.matches(draft) && !reading;
+  const contextAction = (contextUsage.matches(draft) || autoGuide.matches(draft)) && !reading;
   const canSend =
     !blocked &&
     !!model &&
@@ -430,7 +436,7 @@ function Chat({
 
   async function submit() {
     if (posting.current || blocked || reading) return;
-    if (contextUsage.submit(draft, edit) || !canSend || !agent || !model) return;
+    if (autoGuide.submit(draft, edit) || contextUsage.submit(draft, edit) || !canSend || !agent || !model) return;
     posting.current = true;
     warn("");
     const sent = att;
@@ -677,6 +683,11 @@ function Chat({
           void submit();
         }}
       >
+        <QueuedMessages
+          tasks={queued}
+          disabled={blocked}
+          cancel={(taskId) => void send({ op: "cancel", taskId, expectedStatus: "queued" })}
+        />
         {current?.status === "waiting" && !approval && (
           <p role="status">此任务正在排队等待确认。</p>
         )}
@@ -687,6 +698,7 @@ function Chat({
             send={(action) => void send(action)}
           />
         )}
+        {autoGuide.notice && <p role="status">{autoGuide.notice}</p>}
         {(reason || error) && <p role="status">{reason || error}</p>}
         {picker.menu}
         {skills.bar}
@@ -703,7 +715,7 @@ function Chat({
         <ChatInput
           sending={false}
           canSend={contextAction || canSend}
-          canStop={!!current && !canSend && !contextAction}
+          canStop={!!current && !prompt && !att.length && !skills.manual && !reading && !contextAction}
           disabled={blocked}
           onStop={() =>
             current && void send({ op: "cancel", taskId: current.id })

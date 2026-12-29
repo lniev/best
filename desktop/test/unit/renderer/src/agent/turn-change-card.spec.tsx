@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { LocalTask } from "@best/desktop-sdk";
 import { TurnChangeCard } from "../../../../../src/renderer/src/agent/turn-change-card";
+import { TaskTurn } from "../../../../../src/renderer/src/agent/transcript";
+import { GuideContext } from "../../../../../src/renderer/src/workbench/guide-context";
 import { transcriptBlocks } from "../../../../../src/renderer/src/agent/activity-groups";
 import {
   changeTarget,
@@ -29,6 +31,28 @@ const task: LocalTask = {
   events: [],
   changes: [first],
 };
+
+it("explains automatic guide coverage using the same distinct paths as the change card", () => {
+  const changes = Array.from({ length: 25 }, (_, i) => ({
+    ...second, id: "c" + i, path: "src/" + i + ".ts",
+  }));
+  changes.push({ ...changes[0], id: "repeat" });
+  const html = renderToStaticMarkup(
+    <GuideContext.Provider value={() => {}}>
+      <TaskTurn
+        task={{
+          ...task, changes,
+          events: [{ seq: 1, kind: "answer", text: "完成" }],
+          guideSummaries: [{ id: "auto", title: "本轮变更 · 更新价格 等 3 个文件", steps: 3, files: 3, automatic: true }],
+        }}
+        agentName="Codex" modelName="default" busy={false} authorized disabled={false}
+        send={async () => undefined} onPreview={() => {}}
+      />
+    </GuideContext.Provider>,
+  );
+  expect(html).toContain("本轮 25 个文件 · 精选 3 个");
+  expect(html).not.toContain("更新价格 等 3 个文件");
+});
 
 function render(overrides: Partial<LocalTask>, authorized = true) {
   return renderToStaticMarkup(

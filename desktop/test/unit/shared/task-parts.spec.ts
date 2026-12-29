@@ -39,6 +39,17 @@ it('projects legacy events in order, splits user steers and preserves the first 
   expect(taskMessages(restored)).toEqual(projectTaskMessages(task))
 })
 
+it('refines a pending tool into a search without adding a part or leaking target keys', () => {
+  const event = { id: 's1', action: 'read', state: 'pending' } as const
+  const row = turn([
+    { seq: 1, kind: 'progress', text: 'Read', activity: event },
+    { seq: 2, kind: 'progress', text: "Searching for 'price' in src", activity: { ...event, state: 'completed', groupKey: 'g12' } },
+  ])
+  const parts = taskMessages(row)[1].parts
+  expect(parts).toMatchObject([{ sourceSeq: 1, type: 'tool', action: 'search', status: 'completed' }])
+  expect(parts[0]).not.toHaveProperty('groupKey')
+})
+
 it('bounds malformed previews and distinguishes generated images from inspected images', () => {
   const image = turn([{ seq: 1, kind: 'progress', text: '查看图像', executionImageIds: [randomUUID()] }])
   expect(hasTaskAnswer(image)).toBe(false)

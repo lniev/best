@@ -27,7 +27,6 @@ export function steerTarget(
     task?.status !== "running" ||
     !task.steerable ||
     task.compact ||
-    task.agentId !== "codex" ||
     task.agentId !== draft.agentId ||
     task.modelId !== draft.modelId ||
     (task.permission ?? "workspace-write") !== draft.permission ||

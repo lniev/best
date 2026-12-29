@@ -1,5 +1,6 @@
 import type { LocalStreamChange, LocalTask, MessagePart, PartMessage } from '@best/contracts'
 import { MessageReducer } from '@best/message-core'
+import { isSearchTitle } from './tool-label'
 import { splitVisualizations } from './visualizations'
 
 type Event = LocalTask['events'][number]
@@ -116,13 +117,19 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
     if (activity?.action === 'dispatch' || activity?.action === 'model-wait') continue
     if (activity?.action === 'diff' && task.changes.length) continue
     const previous = activity && tools.get(activity.id)
+    const action = activity?.action === 'read' && kind === 'progress' && isSearchTitle(text)
+      ? 'search' : activity?.action ?? kind
     if (previous) {
       previous.status = toolState(event, task.status)
+      // ACP can reveal the operation only after its pending event. Keep the
+      // first part ID and position, even if the classification gets refined.
+      if (kind !== 'output' && !(previous.action === 'search' && action === 'read'))
+        previous.action = action
       continue
     }
     const tool: Tool = {
       ...source, type: 'tool', title: text.trim().slice(0, 4096) || '执行工具',
-      status: toolState(event, task.status), action: activity?.action ?? kind,
+      status: toolState(event, task.status), action,
       ...(activity && { toolCallId: activity.id }),
     }
     if (activity) tools.set(activity.id, tool)

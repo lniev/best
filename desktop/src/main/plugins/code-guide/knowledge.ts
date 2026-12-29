@@ -18,7 +18,7 @@ import { conceptKey, masteryKey, rememberReview, stepConceptId, type Mastery } f
 
 export { conceptKey }
 
-export const defaultGuideSettings: GuideSettings = { auto: 'new', depth: 'adaptive' }
+export const defaultGuideSettings: GuideSettings = { auto: 'off', depth: 'adaptive' }
 
 const scheduler = fsrs({ enable_fuzz: false })
 const grades: readonly GuideGrade[] = ['again', 'hard', 'good', 'easy']

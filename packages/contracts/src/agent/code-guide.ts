@@ -237,9 +237,12 @@ export const guideOverviewSchema = z.strictObject({
   due: z.int().nonnegative(),
 });
 export type GuideOverview = z.infer<typeof guideOverviewSchema>;
+// Only the authorized reader receives the full guide. List entries stay metadata-only.
+const guideSummary = text(600).optional();
 // Must remain a plain strictObject so MCP can derive its JSON schema.
 export const codeGuideInputSchema = z.strictObject({
   title: text(120),
+  summary: guideSummary,
   steps: z
     .array(
       z.strictObject({
@@ -283,6 +286,7 @@ const fileSchema = z.strictObject({
 export const codeGuideSchema = z.strictObject({
   id,
   title: text(120),
+  summary: guideSummary,
   steps: z
     .array(
       z.strictObject({

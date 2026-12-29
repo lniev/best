@@ -384,6 +384,7 @@ describe('createGuideTurn', () => {
       expect(sent).toBe('请为下列内容生成导读。\n' + rest)
       expect(sent).not.toContain('mcp__srv__code_guide')
       expect(turn.instruction('srv')).toContain('mcp__srv__code_guide')
+      expect(turn.instruction('srv')).toContain('顶层 summary')
       expect(row.prompt).toBe(prompt)
     }
     const normal = '架构：登录模块的调用'
@@ -461,7 +462,7 @@ describe('createGuideTurn', () => {
 
 describe('guideSummary', () => {
   it('keeps only id, title, steps and file count', () => {
-    const summary = guideSummary(guide)
+    const summary = guideSummary({ ...guide, summary: '仅在导读里显示的说明' })
     expect(summary).toEqual({ id, title: '登录流程', steps: 1, files: 1 })
     expect(Object.keys(summary).sort()).toEqual(['files', 'id', 'steps', 'title'])
     expect(JSON.stringify(summary)).not.toContain('说明')

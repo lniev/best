@@ -1116,9 +1116,12 @@ export class AgentManager {
     )
   }
 
+  private guideSettings(projectId: string) {
+    return this.projects.records.get(projectId)?.guideSettings ?? defaultGuideSettings
+  }
+
   private learningOverview(projectId: string): GuideOverview {
-    const settings = this.projects.records.get(projectId)?.guideSettings ?? defaultGuideSettings
-    return knowledgeOverview(this.learningTasks(), projectId, settings, Date.now(), this.mastery)
+    return knowledgeOverview(this.learningTasks(), projectId, this.guideSettings(projectId), Date.now(), this.mastery)
   }
 
   private knowledgeProjectNames() {
@@ -2104,6 +2107,7 @@ export class AgentManager {
       case 'cancel': {
         const task = this.journal.tasks.get(command.taskId)
         ensure(task)
+        if (command.expectedStatus && task.status !== command.expectedStatus) break
         if (task.status === 'scheduled' || task.status === 'queued') {
           task.status = 'cancelled'
           this.changed()
@@ -2225,7 +2229,7 @@ export class AgentManager {
   // it to a replacement turn.
   private async steer({ taskId, requestId, prompt }: Extract<LocalCommand, { op: 'steer' }>) {
     const task = this.journal.tasks.get(taskId)
-    ensure(task?.agentId === 'codex' && task.status === 'running', '当前任务暂不能接收补充指令')
+    ensure(task?.status === 'running' && !task.compact, '当前任务暂不能接收补充指令')
     const project = this.project(task.projectId)
     const owner = this.active.get(task.id)
     const send = owner?.steer
@@ -2246,7 +2250,8 @@ export class AgentManager {
       ensure(current() && task.status === 'running' && owner.steer === send, '当前回合已变化，补充指令未发送')
       try {
         await send(prompt)
-      } catch {
+      } catch (error) {
+        if (error instanceof AgentError) throw error
         throw new AgentError('未能确认补充指令的送达状态，请核对会话。不会自动重试。')
       }
       ensure(current(), '原回合已结束，请核对补充指令的执行结果')
@@ -2503,13 +2508,12 @@ export class AgentManager {
         (t) => t.projectId === task.projectId && t.conversationId === task.conversationId,
       )
       const rows = conversation.filter(t => t.agentId === task.agentId)
-      const guideOverview = this.learningOverview(task.projectId)
       const autoEligible =
         !task.guide &&
         !task.compact &&
         task.permission !== 'read-only' &&
         task.agentId !== 'best-local' &&
-        guideOverview.settings.auto !== 'off'
+        this.guideSettings(task.projectId).auto !== 'off'
       const dispatched = rows.some(
         (t) => t !== task && t.events.some((event) => event.kind === 'progress' && event.activity?.action === 'dispatch'),
       )
@@ -2667,7 +2671,7 @@ export class AgentManager {
           this.changed(true, { taskId: task.id, usage: current })
         },
         onSteer: (handler) => {
-          if (signal.aborted || task.agentId !== 'codex' || task.compact) return
+          if (signal.aborted || task.compact || (task.agentId !== 'codex' && task.agentId !== 'kimi')) return
           owner.steer = handler
           this.notify()
         },
@@ -2744,7 +2748,7 @@ export class AgentManager {
           })
         }
         if (task.guide) {
-          guideTurn = createGuideTurn(task, project, guideHistory, signal, active, guideOverview, this.conceptCache, guideContext)
+          guideTurn = createGuideTurn(task, project, guideHistory, signal, active, this.learningOverview(task.projectId), this.conceptCache, guideContext)
         }
         if (
           !task.compact &&
@@ -2768,7 +2772,7 @@ export class AgentManager {
         const optionalGuide = autoEligible && mayRequestGuide(task.prompt)
         if (optionalGuide) {
           try {
-            guideTurn = createGuideTurn(task, project, guideHistory, signal, active, guideOverview, this.conceptCache, guideContext)
+            guideTurn = createGuideTurn(task, project, guideHistory, signal, active, this.learningOverview(task.projectId), this.conceptCache, guideContext)
           } catch {
             guideTurn = undefined
           }
@@ -2933,7 +2937,7 @@ export class AgentManager {
                 !this.archivedIds().has(task.conversationId) &&
                 !this.archives.has(task.conversationId) &&
                 this.project(task.projectId) === project &&
-                this.learningOverview(task.projectId).settings.auto !== 'off'
+                this.guideSettings(task.projectId).auto !== 'off'
               ) {
                 const paths = new Set(guide.steps.flatMap((step) => step.files.map((file) => file.path)))
                 const verified =

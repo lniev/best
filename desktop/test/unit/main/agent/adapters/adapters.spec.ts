@@ -529,6 +529,23 @@ it('collects late ACP edit metadata while leaving file contents out of public to
   expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/old|new|ignored/)
 })
 
+it('classifies Kimi Grep reads as searches and groups only equal targets across partial ACP updates', async () => {
+  const { program, turn } = fixture('acp', false, 'file-activity')
+  const fileEdit = vi.fn<NonNullable<AgentTurn['fileEdit']>>()
+  await runAcp(program, { ...turn, root: realpathSync(turn.root), fileEdit })
+  expect(turn.emit.mock.calls[0][2]).toMatchObject({ action: 'search', state: 'pending' })
+  const completed = turn.emit.mock.calls.flatMap(([, , a]) =>
+    a?.state === 'completed' ? [[a.action, a.groupKey]] : [])
+  expect(completed).toEqual([
+    ['search', 'g1'], ['read', 'g2'], ['edit', 'g3'],
+    ['search', 'g1'], ['read', 'g2'], ['edit', 'g3'],
+    ['search', 'g4'], ['read', 'g5'], ['edit', 'g6'],
+    ['search', 'g7'], ['read', undefined],
+  ])
+  expect(fileEdit.mock.calls.map(([event]) => event.id)).toEqual(['a3', 'a3', 'a6', 'a6', 'a9', 'a9'])
+  expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/private|line_offset|fixture-thread/)
+})
+
 it('keeps ACP permission denial distinct from an execution failure', async () => {
   const { program, turn } = fixture('acp', false, 'deny')
   turn.approve.mockResolvedValue(false)
@@ -751,12 +768,35 @@ it('matches Claude results to streaming and full tool calls once without recordi
   })
   await runClaude(program, turn)
   expect(turn.emit.mock.calls).toEqual([
-    ['progress', '读取文件', { id: 't1', action: 'read', state: 'running' }],
-    ['progress', '读取文件', { id: 't2', action: 'read', state: 'running' }],
-    ['progress', '读取文件', { id: 't2', action: 'read', state: 'failed' }],
-    ['progress', '读取文件', { id: 't1', action: 'read', state: 'completed' }],
+    ['progress', '读取文件', { id: 't1', action: 'read', state: 'running', groupKey: 'g1' }],
+    ['progress', '读取文件', { id: 't2', action: 'read', state: 'running', groupKey: 'g1' }],
+    ['progress', '读取文件', { id: 't2', action: 'read', state: 'failed', groupKey: 'g1' }],
+    ['progress', '读取文件', { id: 't1', action: 'read', state: 'completed', groupKey: 'g1' }],
     ['answer', 'done'],
   ])
+})
+
+it('groups Claude file searches by pattern and scope even when only the later block has input', async () => {
+  const { program, turn } = fixture('claude')
+  const grep = { type: 'tool_use', name: 'Grep', id: 'a', input: { path: 'src', pattern: 'private' } }
+  query.mockClear().mockReturnValueOnce({
+    close() {},
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'stream_event', event: { type: 'content_block_start', content_block: { ...grep, input: {} } } }
+      yield { type: 'assistant', message: { content: [
+        grep,
+        { ...grep, id: 'b' },
+        { ...grep, id: 'c', input: { ...grep.input, glob: '*.ts' } },
+        { ...grep, id: 'd', name: 'Glob' },
+        { ...grep, id: 'e', name: 'WebSearch' },
+      ] } }
+      yield { type: 'result', subtype: 'success', result: 'done', session_id: 'claude' }
+    },
+  })
+  await runClaude(program, turn)
+  expect(turn.emit.mock.calls.filter(([kind]) => kind === 'progress').map(([, , a]) => [a.id, a.groupKey]))
+    .toEqual([['t1', undefined], ['t1', 'g1'], ['t2', 'g1'], ['t3', 'g2'], ['t4', 'g3'], ['t5', undefined]])
+  expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/private|src|\.ts/)
 })
 
 it('uses full Claude file results, never edit snippets, replayed input or an unrelated tool', async () => {
@@ -967,6 +1007,40 @@ it.each([true, false])('never borrows a different Claude model window (explicit 
   else expect(usage).not.toHaveBeenCalled()
 })
 
+it.each(['injected', 'late', 'promptRequired', 'error', 'unknown'])(
+  'steers the live Kimi prompt once and requires an injected receipt (%s)',
+  async (mode) => {
+    const resume = mode === 'late'
+    const { program, turn } = fixture('acp', resume, 'steer-' + mode)
+    const ready = Promise.withResolvers<(text: string) => Promise<void>>()
+    const onSteer = vi.fn((fn?: (text: string) => Promise<void>) => {
+      if (fn) ready.resolve(fn)
+    })
+    const execution = runAcp(program, { ...turn, task: { ...turn.task, agentId: 'kimi' }, onSteer })
+    const steer = await Promise.race([
+      ready.promise,
+      execution.then(() => { throw new Error('no live turn') }),
+    ])
+    const send = steer('追加说明')
+    await expect(steer('duplicate')).rejects.toThrow('等待')
+    if (mode === 'injected' || mode === 'late') await expect(send).resolves.toBeUndefined()
+    else await expect(send).rejects.toThrow(mode === 'promptRequired' ? '未发送' : '未能确认')
+    await execution
+    expect(onSteer).toHaveBeenLastCalledWith(undefined)
+    await expect(steer('late')).rejects.toThrow('结束')
+    expect(readFileSync(join(turn.root, 'requests'), 'utf8').trim().split('\n')).toEqual([
+      'initialize', resume ? 'session/load' : 'session/new', 'session/prompt', '_session/steering',
+    ])
+  },
+)
+
+it.each(['invalid', 'generic', 'missing'])('keeps unsupported ACP turns queue-only (%s)', async (mode) => {
+  const { program, turn } = fixture('acp', false, mode === 'missing' ? 'model-ok' : 'steer-' + mode)
+  const onSteer = vi.fn()
+  await runAcp(program, { ...turn, task: { ...turn.task, agentId: mode === 'generic' ? 'acp' : 'kimi' }, onSteer })
+  expect(onSteer).not.toHaveBeenCalled()
+})
+
 it('sends Codex image and text, enforces read-only, and steers just the active turn', async () => {
   const { program, turn } = fixture('codex', false, 'supplement')
   const usage = vi.fn()
@@ -1049,7 +1123,7 @@ it('labels file changes and retains only public reasoning summaries from complet
   })
   expect(turn.emit.mock.calls).toEqual([
     ['summary', 'summary', { id: 'cs1', action: 'summary', state: 'completed' }],
-    ['file', '文件修改失败 · file.ts', { id: 'c1', action: 'edit', state: 'failed' }],
+    ['file', '文件修改失败 · file.ts', { id: 'c1', action: 'edit', state: 'failed', groupKey: 'g1' }],
   ])
 })
 

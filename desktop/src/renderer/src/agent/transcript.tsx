@@ -209,16 +209,23 @@ function GuideCards({
     !guides?.length
   )
     return null;
+  const total = new Set(task.changes.map((change) => change.path)).size;
   return (
     <div className={styles.guides}>
       {guides.map((guide) => {
-        const title = visible(guide.title);
+        const partial = guide.automatic && total > guide.files;
+        const scope = partial
+          ? `本轮 ${total} 个文件 · 精选 ${guide.files} 个`
+          : `${guide.steps} 步 · ${guide.files} 个文件`;
+        const title = visible(guide.automatic
+          ? guide.title.replace(/^本轮变更 · (.+) 等 \d+ 个文件$/, "$1")
+          : guide.title);
         return (
           <button
             key={guide.id}
             type="button"
             className={styles.guide}
-            aria-label={"打开代码导读 " + title}
+            aria-label={"打开代码导读 " + title + "，" + scope}
             onClick={() => open(task, guide)}
           >
             <BookOpenText aria-hidden />
@@ -226,8 +233,8 @@ function GuideCards({
             <bdi title={title} className={styles.guideTitle}>
               {title}
             </bdi>
-            <small>
-              {guide.steps} 步 · {guide.files} 个文件
+            <small title={partial ? "自动导读最多选取 3 个可核实的变更文件。使用 /guide 可指定其他文件。" : undefined}>
+              {scope}
             </small>
             <ArrowUpRight aria-hidden />
           </button>
@@ -444,13 +451,13 @@ function MessageTurn({
                 minute: "2-digit",
               })}
         </time>
-        {(scheduled || task.status === "queued") && (
+        {scheduled && (
           <button
             type="button"
             disabled={disabled}
-            onClick={() => send({ op: "cancel", taskId: task.id })}
+            onClick={() => send({ op: "cancel", taskId: task.id, expectedStatus: "scheduled" })}
           >
-            {scheduled ? "取消预约" : "取消排队"}
+            取消预约
           </button>
         )}
       </header>

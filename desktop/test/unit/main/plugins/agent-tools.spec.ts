@@ -104,6 +104,7 @@ it('启用 codeGuide 时真实 MCP 回环仅发布 code_guide 并严格校验入
     expect(tools.map((tool) => tool.name)).toEqual(['code_guide'])
     const input: CodeGuideInput = {
       title: '请求链路导读',
+      summary: '客户端按请求分配标识，方便定位出错的调用。',
       steps: [
         {
           title: '发起请求',
@@ -139,6 +140,7 @@ it('启用 codeGuide 时真实 MCP 回环仅发布 code_guide 并严格校验入
     for (const forbidden of [
       { ...input, conversationId: randomUUID() },
       { ...input, source: 'const secret = 1' },
+      { ...input, summary: '字'.repeat(601) },
       { ...input, steps: [] },
       { ...input, steps: [{ ...input.steps[0], extra: true }] },
     ]) {

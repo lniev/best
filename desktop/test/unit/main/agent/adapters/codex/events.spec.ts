@@ -154,6 +154,31 @@ it('keeps concurrent identical Codex commands distinct and binds each stream and
   ])
 })
 
+it('groups single Codex targets by working directory, query and path without changing call identities', () => {
+  const { send, calls } = capture()
+  const read = { type: 'read', path: 'catalog.ts' }
+  const search = { type: 'search', query: 'private', path: 'src' }
+  function run(id: string, cwd: string, ...commandActions: object[]) {
+    send('item/started', { item: { type: 'commandExecution', id, command: 'command', cwd, commandActions } })
+    send('item/completed', { item: { type: 'commandExecution', id, exitCode: 0 } })
+  }
+  run('a', '/project/src', read)
+  run('b', '/project', { ...read, path: 'src/catalog.ts' })
+  run('c', '/project/other', read)
+  run('d', '/project', search)
+  run('e', '/project', { ...search, path: './src' })
+  run('f', '/project', { ...search, path: 'other' })
+  run('g', '/project', { ...search, query: 'private2' })
+  run('h', '/project', read, { ...read, path: 'b' })
+  run('i', '/project', read, search)
+  const starts = calls.filter(([kind]) => kind === 'command').map(([, , activity]) => activity)
+  expect(starts.map(a => a?.groupKey)).toEqual(['g1', 'g1', 'g2', 'g3', 'g3', 'g4', 'g5', undefined, undefined])
+  expect(new Set(starts.map(a => a?.id)).size).toBe(9)
+  expect(calls.filter(([kind]) => kind === 'progress').map(([, , a]) => a?.groupKey))
+    .toEqual(starts.map(a => a?.groupKey))
+  expect(JSON.stringify(calls)).not.toMatch(/private|catalog\.ts/)
+})
+
 it('associates file revisions and diff snapshots without retaining private MCP data or queries', () => {
   const { send, calls, edits, diffs } = capture()
   const change = { type: 'fileChange', id: 'private-file', changes: [{ path: 'file.ts' }] }
@@ -166,8 +191,8 @@ it('associates file revisions and diff snapshots without retaining private MCP d
   send('item/completed', { item: { type: 'webSearch', id: 'private-search', query: 'private' } })
   const diff = { id: 'diff', action: 'diff', state: 'completed' }
   expect(calls).toEqual([
-    ['file', '正在修改文件 · file.ts', { id: 'c1', action: 'edit', state: 'running' }],
-    ['file', '文件修改未获授权 · file.ts', { id: 'c1', action: 'edit', state: 'cancelled' }],
+    ['file', '正在修改文件 · file.ts', { id: 'c1', action: 'edit', state: 'running', groupKey: 'g1' }],
+    ['file', '文件修改未获授权 · file.ts', { id: 'c1', action: 'edit', state: 'cancelled', groupKey: 'g1' }],
     ['file', '本轮文件差异', diff],
     ['output', 'patch', diff],
     ['file', '本轮文件差异', diff],
@@ -184,7 +209,7 @@ it('associates file revisions and diff snapshots without retaining private MCP d
 })
 
 it('reports Codex edits once per target, including full files, moves and refreshed hunks', () => {
-  const { send, edits } = capture()
+  const { send, edits, calls } = capture()
   const item = { type: 'fileChange', id: 'internal' }
   const change = { path: 'a', kind: { type: 'update' } }
   send('item/fileChange/requestApproval', { itemId: item.id, changes: [change] })
@@ -201,6 +226,7 @@ it('reports Codex edits once per target, including full files, moves and refresh
   })
   send('item/completed', { item: { ...item, status: 'completed' } })
   send('item/completed', { item: { ...item, status: 'completed', changes: [change] } })
+  expect(calls.map(([, , a]) => a?.groupKey)).toEqual(['g1', undefined])
   expect(edits.filter(([e]) => e.phase === 'start').map(([e]) => e.path)).toEqual(['a', 'b', 'c', 'd', 'e'])
   expect(edits.filter(([e]) => e.phase === 'done')).toEqual([
     [{ path: 'a', patch, phase: 'done', id: 'c1' }],

@@ -9,7 +9,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  BookOpenText,
   GitPullRequest,
   Layers,
   SquarePen,
@@ -22,6 +21,8 @@ import {
 } from "lucide-react";
 import { ContextUsagePopover, type Command } from "@best/workspace/context";
 import { contextControls } from "./context-usage";
+import { manualGuideCommand, useAutoGuide } from "./auto-guide";
+import { chatTurns, QueuedMessages } from "./queued-messages";
 import {
   AgentSkillPicker,
   ChatInput,
@@ -335,6 +336,7 @@ export function AgentWorkspace({
   const [find, setFind] = useState<{ conversation: string; term: string }>();
   const follow = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
+  const focusComposer = useStableAction(() => field.current?.focus());
   const usageTrigger = useRef<HTMLButtonElement>(null);
   const showUsage = useStableAction(() => usageTrigger.current?.click());
   const resolved = resolveSelection(snapshot, selection);
@@ -346,7 +348,6 @@ export function AgentWorkspace({
     historyOnly,
     models,
     model,
-    turns,
     agentTurns,
     first,
     running: selectedTask,
@@ -358,6 +359,7 @@ export function AgentWorkspace({
     approval,
     unavailable,
   } = resolved;
+  const turns = chatTurns(resolved.turns);
   const disabled = !active || sending;
   const defaultId = defaultChat(snapshot);
   const defaultName = agentLabel(
@@ -409,6 +411,7 @@ export function AgentWorkspace({
     permission: effectivePermission(permission, settingsDraft?.permission),
     ...effectiveOptions(model, agentTurns, settingsDraft),
   };
+  const autoGuide = useAutoGuide(bridge, snapshot.userId, project);
   const contextUsage = contextControls(resolved, {
     permission: options.permission,
     disabled,
@@ -484,23 +487,8 @@ export function AgentWorkspace({
       description: "搜索本机技能或个人技能",
       run: () => showSkills(draftKey),
     },
-    ...(!unavailable
-      ? [
-          {
-            name: "guide",
-            icon: BookOpenText,
-            label: "代码导读",
-            description: "带入代码导读提问，保留原草稿，确认后再发送",
-            run: () => {
-              edit((value) => {
-                const body = value.replace(/^(?:\s*\/guide\s*)+/, "");
-                return "/guide " + body.trimStart();
-              });
-              requestAnimationFrame(() => field.current?.focus());
-            },
-          },
-        ]
-      : []),
+    ...(!unavailable ? [manualGuideCommand(edit, focusComposer)] : []),
+    ...autoGuide.commands,
     {
       name: "review",
       icon: GitPullRequest,
@@ -638,7 +626,7 @@ export function AgentWorkspace({
       approval
     ),
   });
-  const contextAction = contextUsage.matches(draft) && !!project?.authorized && !picker.pending;
+  const contextAction = (contextUsage.matches(draft) || autoGuide.matches(draft)) && !!project?.authorized && !picker.pending;
   const valid =
     !skills.blocked &&
     !disabled &&
@@ -913,7 +901,7 @@ export function AgentWorkspace({
 
   async function submit() {
     if (posting.current || disabled || !project?.authorized) return;
-    if (contextUsage.submit(draft, edit) || !valid) return;
+    if (autoGuide.submit(draft, edit) || contextUsage.submit(draft, edit) || !valid) return;
     posting.current = true;
     try {
       if (!steerId) return await startTurn();
@@ -1615,6 +1603,7 @@ export function AgentWorkspace({
                     {unavailable}
                   </p>
                 )}
+                {autoGuide.notice && <p className={styles.notice} role="status">{autoGuide.notice}</p>}
                 {selectedTask?.status === "waiting" && !approval && (
                   <p className={styles.notice} role="status">
                     此任务正在排队等待确认。
@@ -1625,11 +1614,11 @@ export function AgentWorkspace({
                     {mismatch}
                   </p>
                 )}
-                {queueable && queued.length > 0 && (
-                  <div className={styles.queue} role="status">
-                    已排队 {queued.length} / 10
-                  </div>
-                )}
+                <QueuedMessages
+                  tasks={queued}
+                  disabled={disabled || historyOnly}
+                  cancel={(taskId) => submitCommand({ op: "cancel", taskId, expectedStatus: "queued" })}
+                />
                 {approval && selectedTask && visible && project?.authorized && (
                   <TaskApproval
                     task={selectedTask}
@@ -1646,7 +1635,7 @@ export function AgentWorkspace({
                   <ChatInput
                     canSend={contextAction || !!valid}
                     sending={false}
-                    canStop={!!selectedTask && !valid && !contextAction}
+                    canStop={!!selectedTask && !hasDraft && !picker.pending && !contextAction}
                     submitLabel={queueable && !steerId && !contextAction ? "加入队列" : undefined}
                     onStop={() =>
                       selectedTask &&
@@ -1935,7 +1924,13 @@ export function AgentWorkspace({
               openChat(true);
             }
           }}
-          stopTask={(taskId) => submitCommand({ op: "cancel", taskId })}
+          stopTask={(taskId) => {
+            const status = snapshot.tasks.find((task) => task.id === taskId)?.status;
+            if (status === "queued" || status === "scheduled")
+              submitCommand({ op: "cancel", taskId, expectedStatus: status });
+            else if (status === "running" || status === "waiting")
+              submitCommand({ op: "cancel", taskId });
+          }}
           snapshot={snapshot}
           bridge={bridge}
           project={project}

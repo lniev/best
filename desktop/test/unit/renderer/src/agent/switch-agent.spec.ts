@@ -153,8 +153,8 @@ it("scopes steering and queued turns to the selected conversation while preservi
   expect(resolveSelection(snapshot, restoreSelection(snapshot)).running).toBe(main);
 });
 
-it("steers only plain text intended for this live Codex turn and keeps staged changes for the queue", () => {
-  const live = task({ status: "running", steerable: true });
+it.each(["codex", "kimi"] as const)("steers only plain text intended for this live %s turn and keeps staged changes for the queue", (agentId) => {
+  const live = task({ agentId, status: "running", steerable: true });
   const draft = {
     agentId: live.agentId,
     modelId: live.modelId,
@@ -168,7 +168,7 @@ it("steers only plain text intended for this live Codex turn and keeps staged ch
   expect(steerTarget({ ...live, steerable: false }, draft)).toBeUndefined();
   expect(steerTarget({ ...live, compact: true }, draft)).toBeUndefined();
   for (const change of [
-    { agentId: "kimi" },
+    { agentId: agentId === "kimi" ? "codex" : "kimi" },
     { modelId: "other" },
     { permission: "read-only" },
     { fast: true },

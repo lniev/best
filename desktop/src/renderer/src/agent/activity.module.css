@@ -86,6 +86,7 @@
   stroke-width: 1.65;
 }
 .toggle[aria-expanded="true"] > svg:last-child,
+.series[aria-expanded="true"] > svg:last-child,
 .row details[open] summary > svg {
   transform: rotate(90deg);
 }
@@ -110,6 +111,48 @@
   border-left: 1px solid var(--line);
   margin: 5px 0 7px 6px;
   padding: 3px 0 3px 14px;
+}
+.group .series {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 0;
+  color: var(--label);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.group .series:hover {
+  background: none;
+  color: var(--text);
+}
+.series bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 13px;
+}
+.series [data-state="failed"] {
+  color: var(--danger);
+}
+.series [data-state="running"] {
+  color: var(--active);
+}
+.details:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 7px 0 0 7px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.ordinal {
+  flex: none;
+  color: var(--quiet);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .row {
   display: flex;

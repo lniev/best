@@ -10,6 +10,22 @@ import {
   localTaskSchema,
 } from '@best/contracts';
 
+test('file and search groups carry only short turn-local identifiers', () => {
+  const check = (action, groupKey) => localStreamChangeSchema.safeParse({
+    taskId: crypto.randomUUID(), from: 0,
+    event: {
+      seq: 1, kind: 'progress', text: '标题',
+      activity: { id: 'c1', action, state: 'completed', groupKey },
+    },
+  }).success;
+  for (const action of ['edit', 'read', 'search']) {
+    assert.ok(check(action, 'g1'));
+    assert.ok(check(action, undefined));
+    for (const key of ['src/a.ts', 'g1234567890', 'g0', 'my search']) assert.equal(check(action, key), false);
+  }
+  assert.equal(check('command', 'g1'), false);
+});
+
 test('generation activity carries bounded progress, never provider bytes or file paths', () => {
   const activity = {
     id: 'ig1', action: 'image-generation', state: 'completed',

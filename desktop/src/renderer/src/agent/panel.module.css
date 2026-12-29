@@ -386,14 +386,6 @@
   }
 }
 
-.queue {
-  font-size: 12px;
-  margin: 5px 0;
-  color: var(--label);
-}
-.status[data-status="queued"] {
-  color: var(--label);
-}
 .guides {
   display: flex;
   flex-direction: column;

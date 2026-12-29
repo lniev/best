@@ -40,6 +40,7 @@ export function ChatInput({
       <div className={styles.footrow}>
         {controls}
         <button
+          key={canStop ? "stop" : "send"}
           className={styles.send}
           title={action}
           aria-label={action}

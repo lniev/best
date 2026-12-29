@@ -1,6 +1,7 @@
 import { basename, isAbsolute, relative } from 'node:path'
 import type { AgentActivity, AgentFileEdit, AgentTurn } from '@best/agent-core'
 import { agentUsageSchema } from '@best/contracts'
+import { activityTargets } from '../activity-targets'
 import { computerToolLabel } from '../computer-use'
 import { parseStructuredImages, recordImagePath, recordStructuredImages } from '../image-recording'
 import { codexImages, generatedImageItem } from './generated-images'
@@ -119,6 +120,7 @@ export function codexEvents(
   const commands = new Set<string>()
   const summaries = codexSummaries(turn)
   const activities = new Map<string, AgentActivity>()
+  const targets = activityTargets(turn.root)
   const edits = new Map<string, Map<string, FileHint>>()
   const finished = new Set<string>()
   let sequence = 0
@@ -134,18 +136,18 @@ export function codexEvents(
   // A final item may contain only status. Remember the latest structured
   // patch per file, and take the pre-edit snapshot just once alongside it.
   function fileChanges(activity: AgentActivity, changes: unknown, phase: AgentFileEdit['phase']) {
-    if (!turn.fileEdit) return
     const { id } = activity
     const files = edits.get(id) ?? new Map<string, FileHint>()
     for (const hint of codexFileHints(changes)) {
-      if (phase === 'start' && !files.has(hint.path)) turn.fileEdit({ ...hint, id, phase })
-      files.set(hint.path, { ...files.get(hint.path), ...hint })
+      if (phase === 'start' && !files.has(hint.path)) turn.fileEdit?.({ ...hint, id, phase })
+      files.set(hint.path, turn.fileEdit ? { ...files.get(hint.path), ...hint } : { path: hint.path })
     }
     if (phase === 'start') edits.set(id, files)
     else {
       edits.delete(id)
-      for (const hint of files.values()) turn.fileEdit({ ...hint, id, phase })
+      for (const hint of files.values()) turn.fileEdit?.({ ...hint, id, phase })
     }
+    return targets.file('edit', files.keys())
   }
   let compactId: string | undefined
   let compacted = false
@@ -227,7 +229,21 @@ export function codexEvents(
       if (complete) summaries.complete(itemId, item.summary, params.startedAtMs, params.completedAtMs)
       else summaries.start(itemId, params.startedAtMs)
     } else if (item.type === 'commandExecution') {
-      const activity = activityFor(itemId, commandAction(item))
+      const action = commandAction(item)
+      let activity = activityFor(itemId, action)
+      // Completion may supply the structured command for the first time or
+      // reveal more than one target. Never infer these fields from shell text.
+      if (Array.isArray(item.commandActions) && item.commandActions.length) {
+        const facts = item.commandActions.length === 1 ? readRecord(item.commandActions[0]) : {}
+        const cwd = readString(item, 'cwd')
+        const groupKey = facts.type === 'read'
+          ? targets.file('read', [readString(facts, 'path')], cwd)
+          : facts.type === 'search' ? targets.search(facts, undefined, cwd) : undefined
+        if (groupKey !== activity.groupKey || action !== activity.action) {
+          activity = { id: activity.id, state: activity.state, action, ...(groupKey && { groupKey }) }
+          activities.set(itemId, activity)
+        }
+      }
       const command = readString(item, 'command')
       if (command && !commands.has(itemId)) {
         commands.add(itemId)
@@ -251,7 +267,7 @@ export function codexEvents(
     } else if (item.type === 'fileChange') {
       const activity = activityFor(itemId, 'edit')
       const state = complete ? resultState(item) : 'running'
-      fileChanges(activity, item.changes, !complete ? 'start' : state === 'completed' ? 'done' : 'failed')
+      const groupKey = fileChanges(activity, item.changes, !complete ? 'start' : state === 'completed' ? 'done' : 'failed')
       const names = fileNames(turn, item.changes)
       const action = !complete
         ? '正在修改文件'
@@ -262,7 +278,7 @@ export function codexEvents(
             : item.status === 'declined'
               ? '文件修改未获授权'
               : '文件修改已取消'
-      turn.emit('file', names ? action + ' · ' + names : action, { ...activity, state })
+      turn.emit('file', names ? action + ' · ' + names : action, { ...activity, state, ...(groupKey && { groupKey }) })
     } else if (item.type === 'mcpToolCall' || item.type === 'dynamicToolCall' || item.type === 'webSearch') {
       // Never forward tool arguments, search queries, or raw server replies.
       const search = item.type === 'webSearch'

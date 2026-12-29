@@ -45,7 +45,7 @@ export async function captureCodeGuide(
     const parsed = codeGuideInputSchema.safeParse(input)
     const architectureMessage =
       '架构导读需提供 1 至 20 条有向边，1 至 8 条流程，每条 2 至 16 步；索引从 1 开始，不能自行提供 verified'
-    const formatMessage = '代码导读格式有误，请检查标题、步骤、文件与批注'
+    const formatMessage = '代码导读格式有误，请检查标题、概要、步骤、文件与批注'
     requireTool(
       parsed.success,
       !parsed.success && parsed.error.issues[0]?.path[0] === 'architecture' ? architectureMessage : formatMessage,
@@ -142,6 +142,7 @@ export async function captureCodeGuide(
     const base: CodeGuide = {
       id,
       title: data.title,
+      ...(data.summary && { summary: data.summary }),
       steps,
       ...(architecture && { architecture }),
     }

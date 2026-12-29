@@ -282,6 +282,8 @@ describe('developerHint', () => {
   it('mentions tool, lesson, verification, line constraints and failure behavior', () => {
     const hint = developerHint(overview({ auto: 'new' }), 'code-guide')
     expect(hint).toContain('mcp__code-guide__code_guide')
+    expect(hint).toContain('顶层 summary')
+    expect(hint).toContain('最多 3 个文件')
     expect(hint).toContain('lesson')
     expect(hint).toContain('绝对行号')
     expect(hint).toContain('不得重试')

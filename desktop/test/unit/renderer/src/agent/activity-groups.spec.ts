@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { LocalTask } from "@best/desktop-sdk";
-import { transcriptBlocks } from "../../../../../src/renderer/src/agent/activity-groups";
+import { groupSteps, transcriptBlocks } from "../../../../../src/renderer/src/agent/activity-groups";
 
 type Event = LocalTask["events"][number];
 it("shows generated images after the answer and keeps inspected images with their steps", () => {
@@ -146,6 +146,56 @@ it("keeps just the latest public diff and joins adjacent public summaries", () =
       ],
     },
   ]);
+});
+
+it("corrects historical Kimi searches and counts calls, not lifecycle updates", () => {
+  const first = { id: "a1", action: "read", state: "pending" } as const;
+  const done = { ...first, state: "completed" } as const;
+  const query = "Searching for 'definitions' in src/mocks";
+  const [block] = project([
+    ["progress", "Grep", first],
+    ["progress", query, done],
+    ["progress", "Reading src/catalog.ts (lines 1-8)", { ...done, id: "a2" }],
+    ["progress", query, { ...done, id: "a3", state: "failed" }],
+    ["progress", "Reading src/catalog.ts (lines 9-12)", { ...done, id: "a4" }],
+    ["progress", query + "/admin", { ...done, id: "a5" }],
+    ["progress", "Reading tests/catalog.ts", { ...done, id: "a6" }],
+    ["file", "Editing src/catalog.ts"],
+    ["file", "Writing src/catalog.ts"],
+  ], "completed", "kimi");
+  if (block.kind !== "activity") throw new Error("missing calls");
+  expect(groupSteps(block.steps)).toMatchObject([
+    { label: "搜索「definitions」 · src/mocks", entries: [
+      { ordinal: 1, step: { action: "search", state: "completed" } },
+      { ordinal: 3, step: { action: "search", state: "failed" } },
+    ] },
+    { label: "读取 src/catalog.ts", entries: [{ ordinal: 2 }, { ordinal: 4 }] },
+    { entries: [{ ordinal: 5 }] },
+    { entries: [{ ordinal: 6 }] },
+    { label: "修改 src/catalog.ts", entries: [{ ordinal: 7 }, { ordinal: 8 }] },
+  ]);
+});
+
+it("keeps outputs, generic labels, multi-file edits and different target keys distinct", () => {
+  const read = { id: "1", action: "read", state: "running" } as const;
+  const tagged = { ...read, groupKey: "g1", state: "completed" } as const;
+  const [block] = project([
+    ["command", "cat a.ts", read],
+    ["output", "Searching for 'test' in b", read],
+    ["progress", "退出码 0", tagged],
+    ["command", "head a.ts", { ...tagged, id: "2" }],
+    ["command", "head a.ts", { ...tagged, id: "3", groupKey: "g2" }],
+    ["progress", "读取文件"], ["progress", "读取文件"],
+    ["file", "已修改文件 · a、b"], ["file", "已修改文件 · a、b"],
+    ["progress", "搜索网页", { ...read, id: "4", action: "search" }],
+    ["progress", "搜索网页", { ...read, id: "5", action: "search" }],
+  ]);
+  if (block.kind !== "activity") throw new Error("missing calls");
+  const rows = groupSteps(block.steps);
+  expect(rows.map(row => row.entries.length)).toEqual([2, 1, 1, 1, 1, 1, 1, 1]);
+  expect(rows[0].entries[0].step).toMatchObject({
+    action: "read", output: "Searching for 'test' in b", note: "退出码 0",
+  });
 });
 
 it("folds legacy tool state transitions, file updates and command results without raw protocol rows", () => {

@@ -2,7 +2,7 @@ import { codeGuideInputSchema, codeGuideSchema, codeGuideSummarySchema, guideDec
 import { AgentError, ensure } from '../../agent/errors'
 import type { Project } from '../../projects/access'
 import { captureCodeGuide } from './capture'
-import { developerHint, teachingHint } from './coaching'
+import { developerHint, guideSummaryHint, teachingHint } from './coaching'
 import { acceptAutomaticGuide } from './automatic'
 import { conceptCard, type ConceptCard } from './generalize'
 import { decideConcept, resolveConcepts, type ConceptCheck } from './semantic'
@@ -393,7 +393,8 @@ export function createGuideTurn(
   function instruction(serverName: string): string {
     let base = '\n\n[Best 桌面端] 本轮为只读代码导读。用当前 MCP 服务器 ' + serverName +
       ' 的 code_guide 工具（mcp__' + serverName + '__code_guide）提交，不写项目、不另建会话。形状：' +
-      '{"title":"标题","steps":[{"title":"步骤","summary":"说明","files":[{"path":"src/x.ts","fromLine":1,"toLine":3,"notes":[{"line":2,"title":"批注标题","body":"批注内容","detail":"可选深入知识点"}]}],"lesson":{"concept":"概念","explanation":"人话解释","predict":"具体输入会输出什么","answer":"含理由的答案","challenge":"换个新条件","solution":"从哪改、如何验证","file":1,"note":1}}]}。' +
+      '{"title":"标题","summary":"整份导读的概要","steps":[{"title":"步骤","summary":"这一步的作用","files":[{"path":"src/x.ts","fromLine":1,"toLine":3,"notes":[{"line":2,"title":"批注标题","body":"批注内容","detail":"可选深入知识点"}]}],"lesson":{"concept":"概念","explanation":"人话解释","predict":"具体输入会输出什么","answer":"含理由的答案","challenge":"换个新条件","solution":"从哪改、如何验证","file":1,"note":1}}]}。' +
+      guideSummaryHint +
       '先读真实代码和行号：1-8 步，每步 1-5 个文件，fromLine/toLine 1-based 闭区间、单段≤120 行且不越界，notes 1-6 条、line/endLine 为文件绝对行号，不塞整段源码。' +
       '按原组织、改动、原因、作用分步说明；优先真实 git diff，无可靠旧版不编造历史。批注用大白话面向新人：标题用简短自然问句，正文 3-5 句，只写代码可确认的动作和日常后果，未解释的术语（如“钳制、幂等、序列化、解耦、透传”）放可选 detail。' +
       '好例子（不得照抄无关主题、不编造场景）：标题“连续点两次提交会怎样？”，正文“按钮会先被禁用，第二次点击不再发出请求。没有这一步，网络慢时可能重复下单。状态在请求结束后才恢复。”，detail“这叫幂等，同一次提交重复执行结果相同；按钮只能减少当前页面的重复点击，重试时服务端仍需检查订单有没有处理过。”' +

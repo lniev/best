@@ -21,6 +21,26 @@ const listeners = new Set<(n: Notify) => void>();
 const fail = (e: unknown, f: string) => (e instanceof Error && e.message.trim() ? `${f}：${e.message}` : f);
 let nextId = 0;
 
+// Slash commands already have the project's settings in the workbench
+// snapshot. Don't load the entire knowledge map for each open composer.
+export async function saveGuideMode(
+  bridge: LocalAgentBridge,
+  userId: LocalSnapshot["userId"],
+  project: LocalSnapshot["projects"][number],
+  auto: GuideSettings["auto"],
+) {
+  if (!project.authorized || !bridge.guideLearning) throw new Error("项目不可用");
+  await bridge.guideLearning({
+    op: "settings",
+    projectId: project.id,
+    settings: { auto, depth: project.guideSettings?.depth ?? "adaptive" },
+  });
+  const user = userId + "\u0000";
+  listeners.forEach((notify) => notify({
+    scope: user + project.id, user, op: "settings", projectId: project.id, src: 0,
+  }));
+}
+
 export function useLearning(bridge: LocalAgentBridge, projectId: string, enabled: boolean, snapshot: LocalSnapshot): LearningSession {
   const userId = snapshot.userId;
   const active = enabled && Boolean(bridge.guideLearning) && Boolean(projectId);

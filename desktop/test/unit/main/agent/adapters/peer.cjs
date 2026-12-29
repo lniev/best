@@ -92,6 +92,35 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     }
   }
   if (behavior && method && behavior !== 'project-read-only') appendFileSync('requests', method + '\n')
+  if (behavior.startsWith('steer-')) {
+    const mode = behavior.slice('steer-'.length)
+    if (method === 'initialize') return ok({
+      protocolVersion: params.protocolVersion,
+      agentCapabilities: { loadSession: true },
+      _meta: { steering: { supported: mode === 'invalid' ? 'true' : true } },
+    })
+    if (method === 'session/new') return ok({ sessionId })
+    assert.equal(params.sessionId, sessionId)
+    if (method === 'session/load') return ok({})
+    if (method === 'session/prompt') {
+      assert.equal(request, undefined)
+      assert.deepEqual(params.prompt, [{ type: 'text', text: 'Review files' }])
+      request = id
+      if (mode === 'invalid' || mode === 'generic') return ok({ stopReason: 'end_turn' })
+      return
+    }
+    assert.equal(method, '_session/steering')
+    assert.notEqual(request, undefined)
+    assert.deepEqual(params, { sessionId, prompt: [{ type: 'text', text: '追加说明' }] })
+    const end = () => send({ id: request, result: { stopReason: 'end_turn' } })
+    if (mode === 'late') {
+      end()
+      return setTimeout(() => ok({ outcome: 'injected' }), 25)
+    }
+    if (mode === 'error') send({ id, error: { code: -32603, message: 'private diagnostic' } })
+    else ok({ outcome: mode })
+    return end()
+  }
   if (codex && behavior === 'image-extensions') {
     const { TEST_THREAD: threadId, TEST_TURN: turnId, TEST_ROLLOUT: path } = process.env
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGJpbKgHAAAA///OBpueAAAABklEQVQDAAMWAYU4tV2sAAAAAElFTkSuQmCC'
@@ -478,10 +507,35 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     })
     return ok({ stopReason: 'end_turn' })
   }
-  if (method === 'session/prompt' && (behavior === 'tools' || behavior === 'edits')) {
+  if (method === 'session/prompt' && ['tools', 'edits', 'file-activity'].includes(behavior)) {
     const notify = (toolCallId, fields, sessionUpdate = 'tool_call_update') => {
       const update = { sessionUpdate, toolCallId, ...fields }
       send({ method: 'session/update', params: { sessionId, update } })
+    }
+    if (behavior === 'file-activity') {
+      const tool = (id, title, fields, kind = 'read') => {
+        notify(id, { kind, title, status: 'pending' }, 'tool_call')
+        notify(id, { kind, status: 'in_progress', ...fields })
+        notify(id, { status: 'completed' })
+      }
+      for (const [index, path] of ['src', './src', 'other'].entries()) {
+        tool('grep' + index, 'Grep', {
+          title: "Searching for 'definitions' in " + path,
+          rawInput: { pattern: 'definitions', path },
+        })
+        tool('read' + index, 'Read', {
+          title: 'Reading ' + path + '/catalog.ts',
+          rawInput: { path: path + '/catalog.ts', line_offset: index + 1, n_lines: 1 },
+          locations: [{ path: require('node:path').resolve(path, 'catalog.ts') }],
+        })
+        tool('edit' + index, 'Edit', {
+          title: 'Editing ' + path + '/catalog.ts',
+          rawInput: { path: path + '/catalog.ts', oldText: 'private' },
+        }, 'edit')
+      }
+      tool('late', 'Read', { title: "Searching for 'other' in src", rawInput: { pattern: 'other', path: 'src' } })
+      tool('multi', 'Read', { locations: [{ path: 'src/catalog.ts' }, { path: 'other/catalog.ts' }] })
+      return ok({ stopReason: 'end_turn' })
     }
     if (behavior === 'edits') {
       const start = { kind: 'edit', title: 'edit', status: 'in_progress' }

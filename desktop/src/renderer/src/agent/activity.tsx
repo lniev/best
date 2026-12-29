@@ -16,7 +16,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { display } from "../review/review";
-import { actionLabels, isCommand, type ExecutionStep } from "./activity-groups";
+import { actionLabels, groupSteps, isCommand, type ExecutionStep, type StepSeries } from "./activity-groups";
 import { compactedLabel, compactionState, isCompaction } from "./compaction";
 import styles from "./activity.module.css";
 
@@ -77,13 +77,12 @@ function heading(steps: ExecutionStep[]) {
       (calls.every((s) => s.state === "completed") ? "已完成 " : "") +
       calls.length +
       " 个步骤";
-    label +=
-      " · " + actions.slice(0, 2).join("、") + (actions.length > 2 ? "等" : "");
+    label += " · " + actions.slice(0, 3).join("、") + (actions.length > 3 ? "等" : "");
   }
   return { label, active, problem: !!(failed || stopped) };
 }
 
-function Step({ item, holdOpen }: { item: ExecutionStep; holdOpen(): void }) {
+function Step({ item, ordinal, holdOpen }: { item: ExecutionStep; ordinal?: number; holdOpen(): void }) {
   const { action, state, title, output, note, command } = item;
   const Icon = actionIcons[action];
   const heading = display(
@@ -100,7 +99,7 @@ function Step({ item, holdOpen }: { item: ExecutionStep; holdOpen(): void }) {
   );
   return (
     <li className={styles.row} data-kind={action} data-state={state}>
-      <Icon aria-hidden />
+      {ordinal ? <span className={styles.ordinal}>第 {ordinal} 步</span> : <Icon aria-hidden />}
       <div>
         {output ? (
           <details
@@ -124,6 +123,48 @@ function Step({ item, holdOpen }: { item: ExecutionStep; holdOpen(): void }) {
         )}
         {note && <small>{display(note)}</small>}
       </div>
+    </li>
+  );
+}
+
+function RepeatedStep({ series, holdOpen }: { series: StepSeries; holdOpen(): void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const { entries, label } = series;
+  const action = entries[0].step.action;
+  const Icon = actionIcons[action];
+  const failed = entries.filter(({ step }) => step.state === "failed").length;
+  const state = entries.find(({ step }) => step.state === "running")?.step.state ??
+    entries.find(({ step }) => step.state === "pending")?.step.state ??
+    entries.find(({ step }) => step.state && step.state !== "completed")?.step.state ??
+    (entries.every(({ step }) => step.state === "completed") ? "completed" : undefined);
+  const title = display(label);
+  return (
+    <li>
+      <button
+        type="button"
+        data-step-group={action}
+        className={styles.series}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          if (!open) holdOpen();
+          setOpen(!open);
+        }}
+      >
+        <Icon aria-hidden />
+        <bdi title={title}>{title}</bdi>
+        <span>· {entries.length} 次</span>
+        {!!failed && <span data-state="failed">{failed} 次失败</span>}
+        {state && state !== "failed" && (!failed || state === "running" || state === "pending") &&
+          <span data-state={state}>{stepStates[state]}</span>}
+        <ChevronRight aria-hidden />
+      </button>
+      <ol id={id} className={styles.details} hidden={!open}>
+        {open && entries.map(({ step, ordinal }) => (
+          <Step key={step.seq} item={step} ordinal={ordinal} holdOpen={holdOpen} />
+        ))}
+      </ol>
     </li>
   );
 }
@@ -272,6 +313,7 @@ export function ActivityGroup({
 
 function ToolGroup({ steps, completed, latestCommand }: GroupProps) {
   const [manual, setManual] = useState<boolean>();
+  const holdOpen = () => setManual(true);
   const id = useId();
   const { label, active, problem } = heading(steps);
   const command = steps.findLast(isCommand);
@@ -305,9 +347,12 @@ function ToolGroup({ steps, completed, latestCommand }: GroupProps) {
       </button>
       <ol id={id} className={styles.steps} hidden={!open}>
         {open &&
-          steps.map((item) => (
-            <Step key={item.seq} item={item} holdOpen={() => setManual(true)} />
-          ))}
+          groupSteps(steps).map((series) => {
+            const first = series.entries[0].step;
+            return series.entries.length === 1
+              ? <Step key={first.seq} item={first} holdOpen={holdOpen} />
+              : <RepeatedStep key={first.seq} series={series} holdOpen={holdOpen} />;
+          })}
       </ol>
     </section>
   );

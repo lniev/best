@@ -338,7 +338,7 @@ it('dispatches queued prompts and compaction without launch prompts, retaining t
   const cancelled = { ...follow, taskId: randomUUID(), prompt: 'cancel' }
   await request(cancelled)
   await request({ ...follow, taskId: randomUUID(), prompt: 'last', modelId: 'default' })
-  const before = await request({ op: 'cancel', taskId: cancelled.taskId })
+  const before = await request({ op: 'cancel', taskId: cancelled.taskId, expectedStatus: 'queued' })
   expect(before.tasks.map((t) => t.status)).toEqual(['running', 'queued', 'cancelled', 'queued'])
   expect(JSON.stringify(before)).not.toContain('shared private text')
   expect(run).toHaveBeenCalledTimes(1)
@@ -612,7 +612,29 @@ it('does not replay queued turns after rejection, cancellation or revoked projec
   expect(run.mock.calls.map(([turn]) => turn.task.prompt)).toEqual(['reject', 'cancel', 'revoke'])
 })
 
-it('steers the live turn without a dialog and never repeats or redirects an attempted delivery', async () => {
+it('does not stop the active task when a request to remove a queue item arrives after dispatch', async () => {
+  const gate = Promise.withResolvers<void>()
+  const { request, start, snapshot } = await setup(async (turn) => {
+    if (turn.task.id === start.taskId) {
+      turn.bind('original-thread')
+      await gate.promise
+      turn.emit('answer', '完成')
+    } else {
+      await untilStopped(turn)
+    }
+  })
+  const conversationId = (await request(start)).tasks[0].conversationId
+  const taskId = randomUUID()
+  const queued = await request({ ...start, conversationId, taskId, queue: true, prompt: '继续' })
+  expect(queued.tasks[1].status).toBe('queued')
+  gate.resolve()
+  await vi.waitFor(async () => expect((await snapshot()).tasks[1].status).toBe('running'))
+  const next = await request({ op: 'cancel', taskId, expectedStatus: 'queued' })
+  expect(next.tasks[1].status).toBe('running')
+  expect((await request({ op: 'cancel', taskId })).tasks[1].status).toBe('cancelled')
+})
+
+it.each(['codex', 'kimi'] as const)('steers the live %s turn without a dialog and never repeats or redirects an attempted delivery', async (agentId) => {
   const steer = vi.fn(async (_prompt: string) => {})
   const { request, start, snapshot, confirm } = await setup(async (turn) => {
     turn.bind('thread')
@@ -622,7 +644,7 @@ it('steers the live turn without a dialog and never repeats or redirects an atte
     await untilStopped(turn)
   })
   const send = { op: 'steer', taskId: start.taskId, requestId: randomUUID(), prompt: 'more' } as const
-  await request(start)
+  await request({ ...start, agentId })
   await expect(request(send)).rejects.toThrow()
   expect((await snapshot()).tasks[0].steerable).toBe(true)
   await expect(request({ ...send, taskId: randomUUID() })).rejects.toThrow()
@@ -640,7 +662,7 @@ it('steers the live turn without a dialog and never repeats or redirects an atte
   const late = request({ ...send, requestId: randomUUID() })
   expect((await snapshot()).tasks[0].steerable).toBeUndefined()
   await request({ op: 'cancel', taskId: start.taskId })
-  await request({ ...start, taskId: randomUUID(), conversationId: accepted.tasks[0].conversationId })
+  await request({ ...start, agentId, taskId: randomUUID(), conversationId: accepted.tasks[0].conversationId })
   expect((await snapshot()).tasks[1].steerable).toBe(true)
   gate.resolve()
   await expect(late).rejects.toThrow()
@@ -1383,11 +1405,27 @@ it('queues a switched-agent turn until the active Codex turn finishes and keeps 
   ).toEqual([['Codex 最终回答'], ['Kimi 收到']])
 })
 
+it('keeps automatic guides off by default and honors the saved project setting', async () => {
+  const run = vi.fn(async (turn: HostTurn) => { turn.emit('answer', '完成') })
+  const { request, start, manager, snapshot } = await setup(run)
+  const { projectId } = start
+  expect(manager.guideLearning({ op: 'overview', projectId }).settings.auto).toBe('off')
+  await request({ ...start, prompt: '修改项目的登录页面' })
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+  expect(run.mock.calls[0][0].instructions ?? '').not.toContain('Best 开发后导读')
+  const settings = { depth: 'deep', auto: 'all' } as const
+  manager.guideLearning({ op: 'settings', projectId, settings })
+  expect((await snapshot()).projects.find(p => p.id === projectId)?.guideSettings).toEqual(settings)
+  const other = (await request({ op: 'pick' })).projects.find(p => p.id !== projectId)!
+  expect(manager.guideLearning({ op: 'overview', projectId: other.id }).settings.auto).toBe('off')
+})
+
 it('keeps image input and an automatic code guide in separate provider channels', async () => {
   const run = vi.fn(async (turn: HostTurn) => {
     turn.emit('answer', '完成')
   })
-  const { request, start, snapshot } = await setup(run)
+  const { request, start, snapshot, manager } = await setup(run)
+  manager.guideLearning({ op: 'settings', projectId: start.projectId, settings: { auto: 'new', depth: 'adaptive' } })
   const prompt = '移除左栏独立分组，按项目列出会话'
   const data = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHUlEQVQokWO4RyJgGNVABGAgRhEyGNVADKB9KAEADtSaH65HN3oAAAAASUVORK5CYII='
   await request({ ...start, prompt, context: [{ kind: 'image', name: 'image.png', data }] })

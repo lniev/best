@@ -307,6 +307,9 @@ export function teachingHint(
   )
 }
 
+export const guideSummaryHint =
+  '顶层 summary 是整份导读的概要。用两三句大白话说清这段代码做了什么、为什么这样做、影响哪些功能。只讲源码能证实的事实，不猜动机，不贴提示词、工具日志、敏感信息或练习答案。'
+
 export function developerHint(overview: GuideOverview, serverName: string): string {
   if (overview.settings.auto === 'off') return ''
   const tool = serverName.trim()
@@ -318,9 +321,10 @@ export function developerHint(overview: GuideOverview, serverName: string): stri
     '本轮没有任何真实代码变更时不要调用；' +
     '用户只询问原理、要求讲解/反向教学或只想看看/了解实现（不要求改代码）时，不要调用；' +
     '不得新增任务，不得为此额外修改文件。' +
-    '极简格式：{"title":"标题","steps":[{"title":"步骤","summary":"这段改动做了什么、为什么这样改、有何影响","files":[{"path":"src/x.ts","fromLine":1,"toLine":3,"notes":[{"line":2,"title":"批注标题","body":"批注内容"}]}],"lesson":{"concept":"概念","explanation":"用大白话讲清一个不熟悉的核心技术"}}]}。' +
+    '极简格式：{"title":"标题","summary":"本轮改动的概要","steps":[{"title":"步骤","summary":"这一步的作用","files":[{"path":"src/x.ts","fromLine":1,"toLine":3,"notes":[{"line":2,"title":"批注标题","body":"批注内容"}]}],"lesson":{"concept":"概念","explanation":"用大白话讲清一个不熟悉的核心技术"}}]}。' +
+    guideSummaryHint +
     'line 与 fromLine/toLine 必须是实际新文件的绝对行号（1-based 闭区间）：line 指向该行代码，fromLine/toLine 覆盖该段改动；' +
-    '只提交本轮变更过的文件，不编造未改动文件或旧版。' +
+    '只从本轮改动里精选最多 3 个文件，不编造未改动文件或旧版。' +
     '建议 lesson 说明一个不熟悉的核心技术，讲清这个概念是什么、为什么这样改、以及日常影响，不要复制整段源码。' +
     '每步需提供 definition（通用 description、learningGoal、category、aliases，可选 prerequisites 等），通用描述与学习目标不含项目细节。' +
     'lesson.concept 与 definition 各字段须用跨项目适用的通用概念、机制或可迁移目标，不含项目名、组织名、具体业务数据、路径、函数、私有接口、代码、标识、URL 等；具体案例只写在讲解或批注中。' +

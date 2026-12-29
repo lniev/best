@@ -14,6 +14,8 @@ import {
   type ToolKind,
 } from '@agentclientprotocol/sdk'
 import type { AgentActivity, AgentFileEdit, AgentTurn } from '@best/agent-core'
+import { isSearchTitle } from '../../../shared/tool-label'
+import { activityTargets } from './activity-targets'
 import { AgentError, AgentSignInRequired, ensure } from '../errors'
 import { launch, type Program } from './process'
 import { acpCommandPreviews, approveAcp } from './tool-permission'
@@ -107,6 +109,12 @@ function acpAction(kind: ToolKind): AgentActivity['action'] {
   return 'tool'
 }
 
+const fileSearch = /^(?:grep|glob|grep_search|grepsearch|search_files|find_files)$/i
+function acpInputPath(input: Record<string, unknown>) {
+  const paths = ['path', 'file_path', 'filePath']
+  return readFirstString(input, paths) ?? readFirstString(readRecord(input.arguments), paths)
+}
+
 type AcpFile = Omit<AgentFileEdit, 'id' | 'phase'>
 
 // Adapted from Orca 1.4.214 acp-scratch-edit-approval.ts and acp-tool-timeline.ts
@@ -117,9 +125,7 @@ function acpFileHints(update: ToolCallUpdate, kind: ToolKind | undefined) {
   const target = (path: string | null) => {
     if (path) files.set(path, kind === 'delete' ? { path, after: null } : { path })
   }
-  const input = readRecord(update.rawInput)
-  const paths = ['path', 'file_path', 'filePath']
-  target(readFirstString(input, paths) ?? readFirstString(readRecord(input.arguments), paths))
+  target(acpInputPath(readRecord(update.rawInput)))
   for (const location of update.locations ?? []) target(location.path)
   for (const item of update.content ?? []) {
     if (item.type === 'diff' && item.path) {
@@ -195,6 +201,7 @@ function acpCompactions(turn: AgentTurn) {
 }
 
 function acpTools(turn: AgentTurn) {
+  const targets = activityTargets(turn.root)
   // ACP patches may contain only a status. Keep the provider id and any private
   // input/output out of the journal, including updates to ignored thought calls.
   type AcpCall = {
@@ -238,7 +245,11 @@ function acpTools(turn: AgentTurn) {
         : cuaTitleLabel(update, toolName) ?? '操作电脑'
       : update.title?.trim() || prior?.title || '调用工具'
     const kind = update.kind ?? prior?.kind
-    const action = cua ? 'tool' : kind ? acpAction(kind) : 'tool'
+    // Some ACP providers classify Grep as a read. Correct only the timeline,
+    // leaving the permission request and file edit protocol untouched.
+    const search = kind === 'read' &&
+      (previous?.action === 'search' || fileSearch.test(toolName ?? '') || isSearchTitle(title))
+    const action = cua ? 'tool' : search ? 'search' : kind ? acpAction(kind) : 'tool'
     const state =
       phase === 'denied'
         ? 'cancelled'
@@ -246,6 +257,19 @@ function acpTools(turn: AgentTurn) {
           ? 'running'
           : (update.status ?? previous?.state ?? 'running')
     const activity: AgentActivity = { id: previous?.id ?? 'a' + ++sequence, action, state }
+    if (action === 'read' || action === 'search') {
+      if (previous?.action === action && previous.groupKey) activity.groupKey = previous.groupKey
+      const input = readRecord(update.rawInput)
+      if (action === 'read') {
+        const paths = update.locations?.map(location => location.path) ?? []
+        const path = acpInputPath(input)
+        if (path) paths.push(path)
+        if (paths.length) activity.groupKey = targets.file('read', paths)
+      } else if (fileSearch.test(toolName ?? '') || isSearchTitle(title)) {
+        const args = readRecord(input.arguments ?? input)
+        activity.groupKey = targets.search(args, toolName) ?? activity.groupKey
+      }
+    }
     const delegateName = prior?.delegateName ?? toolName ?? update.title?.trim()
     if (action === 'tool' && !cua) {
       const meta = previous?.subagent ?? delegate(turn.task.id, activity.id, delegateName)
@@ -272,18 +296,19 @@ function acpTools(turn: AgentTurn) {
     }
     const { id } = activity
     // An update can add locations or a diff without changing the visible row.
-    if (turn.fileEdit && action === 'edit') {
+    if (action === 'edit') {
       const files = edits.get(key) ?? new Map<string, AcpFile>()
       const running = state === 'running' || state === 'pending'
       for (const [path, file] of acpFileHints(update, kind)) {
-        if (running && !files.has(path)) turn.fileEdit({ ...file, id, phase: 'start' })
-        files.set(path, { ...files.get(path), ...file })
+        if (running && !files.has(path)) turn.fileEdit?.({ ...file, id, phase: 'start' })
+        files.set(path, turn.fileEdit ? { ...files.get(path), ...file } : { path })
       }
+      if (files.size && kind !== 'move') activity.groupKey = targets.file('edit', files.keys())
       if (running) edits.set(key, files)
       else {
         edits.delete(key)
         for (const file of files.values())
-          turn.fileEdit({ ...file, id, phase: state === 'completed' ? 'done' : 'failed' })
+          turn.fileEdit?.({ ...file, id, phase: state === 'completed' ? 'done' : 'failed' })
       }
     }
     calls.set(key, {
@@ -297,6 +322,7 @@ function acpTools(turn: AgentTurn) {
     if (
       previous?.state === state &&
       previous.action === action &&
+      previous.groupKey === activity.groupKey &&
       prior?.title === title &&
       // A task description first appearing on an otherwise identical row is new info.
       previous?.subagent?.task === activity.subagent?.task &&
@@ -848,16 +874,46 @@ async function connectAcp(
     kimi?.ready(sessionId)
     sending = true
     if (visualInstructions) turn.emit('progress', '启用技能 · 视觉验收')
-    const response = await agent.request<PromptResponse>(
+    const prompt = agent.request<PromptResponse>(
       'session/prompt',
       {
-        sessionId: id,
+        sessionId,
         prompt: [{ type: 'text', text }, ...imageBlocks],
       },
       options,
     )
-    ensure(response.stopReason === 'end_turn', 'ACP 任务未正常结束')
-    sending = false
+    // Orca 1.4.214 acp-steering-dialect.ts (MIT). Only the running prompt
+    // accepts steering, never a second session/prompt or a maintenance command.
+    const steerable = !!kimi && readRecord(readRecord(init._meta).steering).supported === true
+    let steering: Promise<void> | undefined
+    const inject = async (text: string) => {
+      const uncertain = '未能确认 Kimi 补充指令的送达状态，请核对会话。不会自动重试。'
+      const reply = await agent.request(
+        '_session/steering',
+        { sessionId, prompt: [{ type: 'text', text }] },
+        { ...options, cancellationSignal: AbortSignal.any([signal, connection.signal, AbortSignal.timeout(15000)]) },
+      ).catch(() => { throw new AgentError(uncertain) })
+      turn.active()
+      const { outcome } = readRecord(reply)
+      ensure(outcome !== 'promptRequired', '当前 Kimi 回合已结束，补充指令未发送，请重新发送')
+      ensure(outcome === 'injected', uncertain)
+    }
+    try {
+      if (steerable) turn.onSteer?.((text) => {
+        if (!sending || signal.aborted) return Promise.reject(new AgentError('本轮已经结束'))
+        if (steering) return Promise.reject(new AgentError('请等待上一条补充指令确认'))
+        steering = inject(text).finally(() => { steering = undefined })
+        return steering
+      })
+      const response = await prompt
+      ensure(response.stopReason === 'end_turn', 'ACP 任务未正常结束')
+    } finally {
+      sending = false
+      if (steerable) turn.onSteer?.(undefined)
+      // end_turn may precede the in-flight receipt. Its failure belongs to
+      // the caller of onSteer, not to the original answer.
+      await steering?.catch(() => {})
+    }
     await kimi?.finish(command)
   } finally {
     sending = false

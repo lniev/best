@@ -99,7 +99,10 @@ mac('computes current and prior line numbers, supports repeated fragments and /d
     { path: 'src/a.ts', fromLine: 8, toLine: 11, notes: [{ line: 9, title: '点二', body: '说明二' }] },
     { path: 'src/b.ts', fromLine: 1, toLine: 2, notes: [{ line: 1, title: '新文件', body: '说明三' }] },
   ])
+  input.summary = '  修改原有文件并添加第二个示例。  '
   const result = await captureCodeGuide(input, project, history, signal())
+  expect(result.summary).toBe(input.summary.trim())
+  expect(result.steps[0].summary).toBe('摘要')
   expect(result.steps[0].files).toHaveLength(3)
   const first = result.steps[0].files[0]
   expect(first.startLine).toBe(1)

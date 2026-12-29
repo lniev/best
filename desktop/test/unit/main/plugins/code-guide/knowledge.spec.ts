@@ -121,7 +121,7 @@ describe('code-guide knowledge', () => {
     const overview = knowledgeOverview(sessions, projectId, defaultGuideSettings, now)
     expect(JSON.stringify(guideOverviewSchema.parse(overview))).toContain('c++ 指针')
     expect(overview.settings).toEqual(defaultGuideSettings)
-    expect(defaultGuideSettings).toEqual({ auto: 'new', depth: 'adaptive' })
+    expect(defaultGuideSettings).toEqual({ auto: 'off', depth: 'adaptive' })
     expect(overview.total).toBe(2)
     expect(overview.due).toBe(0)
 
