@@ -1,0 +1,136 @@
+.control {
+  display: flex;
+  flex: none;
+}
+.control .trigger {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 7px;
+  gap: 5px;
+  color: var(--label);
+  font-size: 13px;
+  white-space: nowrap;
+  border-radius: 8px;
+}
+.control .trigger[aria-expanded="true"] {
+  background: var(--select);
+}
+.trigger[data-permission="full-access"],
+.row[data-mode="full-access"] {
+  color: var(--warn);
+}
+.control .trigger svg,
+.row svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.7;
+}
+.control .trigger svg:last-child {
+  width: 13px;
+  height: 13px;
+}
+.position {
+  z-index: 30;
+  -webkit-app-region: no-drag;
+}
+.menu {
+  width: min(288px, var(--available-width));
+  max-height: min(396px, var(--available-height));
+  padding: 5px;
+  overflow: auto;
+  color: var(--text);
+  background: var(--field);
+  box-shadow: var(--depth);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.row {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.row[data-highlighted] {
+  background: var(--hover);
+  outline: none;
+}
+.row[data-disabled] {
+  cursor: default;
+  color: var(--faint);
+}
+.row > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.row > svg:first-child {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.menu p,
+.row small {
+  display: block;
+  font-size: 12px;
+  color: var(--label);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.menu p {
+  padding: 6px 9px;
+}
+.separator {
+  height: 1px;
+  margin: 4px;
+  background: var(--line);
+}
+.group {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 9px;
+}
+.group > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.revoke {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--label);
+  cursor: pointer;
+}
+.revoke[data-highlighted] {
+  background: var(--hover);
+  outline: none;
+}
+.revoke[data-disabled] {
+  cursor: default;
+  color: var(--faint);
+}
+@container composer (max-width: 380px) {
+  .control .trigger {
+    padding-inline: 4px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .control .trigger svg:last-child {
+    display: none;
+  }
+}
+@container controls (max-width: 310px) {
+  .control .trigger span {
+    display: none;
+  }
+}
+@container composer (max-width: 310px) {
+  .control .trigger span {
+    display: none;
+  }
+}

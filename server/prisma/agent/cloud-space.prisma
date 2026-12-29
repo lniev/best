@@ -1,0 +1,22 @@
+model CloudResourceCatalog {
+  userId    Int      @id @map("user_id")
+  revision  Int      @default(0)
+  catalog   Json     @db.JsonB
+  updatedAt DateTime @updatedAt @db.Timestamptz(3) @map("updated_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("cloud_resource_catalogs")
+}
+
+model CloudResourcePage {
+  userId    Int      @map("user_id")
+  id        String   @db.Uuid
+  revision  Int
+  fileId    String   @db.Uuid @map("file_id")
+  updatedAt DateTime @updatedAt @db.Timestamptz(3) @map("updated_at")
+  file      CloudFile @relation(fields: [userId, fileId], references: [userId, id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, id])
+  @@index([userId, fileId])
+  @@map("cloud_resource_pages")
+}

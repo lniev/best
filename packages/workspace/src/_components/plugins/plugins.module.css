@@ -1,0 +1,256 @@
+.refresh {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--mut);
+}
+.refresh:hover {
+  background: var(--control);
+}
+.notice {
+  color: var(--label);
+  font-size: var(--text-size);
+  margin-bottom: 14px;
+}
+.help {
+  color: var(--label);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.icons:has(input:disabled) {
+  opacity: 0.55;
+  pointer-events: none;
+}
+fieldset + .help {
+  margin-block: 18px;
+}
+.source {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--control);
+}
+.source bdi:first-child {
+  color: var(--fg);
+  font-weight: 600;
+}
+.url {
+  display: block;
+  direction: ltr;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  font: 13px/1.6 var(--font-system-mono);
+}
+.icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.icons label {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  min-width: 50px;
+  padding: 9px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  cursor: pointer;
+}
+.icons input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.icons label:has(:checked) {
+  background: var(--control);
+  border-color: var(--fg);
+}
+.icons label:has(:focus-visible) {
+  outline: 2px solid var(--mut);
+  outline-offset: 2px;
+}
+
+.importButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.importButton:enabled:hover,
+.views button:enabled:hover {
+  background: var(--control);
+}
+.package {
+  display: grid;
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.package section + section {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.package h2 {
+  font-size: 16px;
+  font-weight: 630;
+  margin-bottom: 6px;
+}
+.package p + p,
+.package ul + p {
+  margin-top: 5px;
+}
+.package footer {
+  margin-top: 0;
+}
+.package strong {
+  color: var(--danger);
+}
+.permissions {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+}
+.permissions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.permissions span {
+  font-size: 13px;
+}
+.package summary {
+  cursor: pointer;
+}
+.package summary:focus-visible {
+  outline: 2px solid var(--fg);
+}
+.files {
+  background: var(--control);
+  padding: 9px 12px;
+  border-radius: 9px;
+  font: 13px/1.65 var(--font-system-mono);
+}
+.files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.files span {
+  flex: none;
+  color: var(--label);
+}
+.consent {
+  display: flex;
+  gap: 10px;
+  cursor: pointer;
+}
+.consent input {
+  appearance: auto;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: var(--fg);
+}
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.views button {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  min-height: 40px;
+  padding: 7px 12px;
+}
+.retry {
+  padding: 5px;
+  text-decoration: underline;
+}
+
+@media (pointer: coarse) {
+  .refresh {
+    width: 40px;
+    height: 40px;
+  }
+
+  .importButton {
+    min-height: 40px;
+    padding-inline: 14px;
+  }
+}
+
+.service {
+  margin-block: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--control);
+}
+.service p {
+  font-weight: 600;
+}
+.service li {
+  margin-top: 4px;
+  color: var(--label);
+}
+
+.bindings h2 {
+  scroll-margin-block: 16px;
+  outline: none;
+}
+.bindings .views {
+  margin-top: 12px;
+}
+.bindingGroup {
+  margin-block: 12px;
+}
+.bindingGroup h3 {
+  font-weight: 600;
+  font-size: 14px;
+}
+.toolRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.toolOrigin {
+  min-width: 0;
+  flex: 1 1 180px;
+  font-size: 14px;
+}
+.toolOrigin span {
+  font-size: 12px;
+  color: var(--label);
+  margin-inline-start: 8px;
+}
+.toolOrigin .url {
+  color: var(--label);
+}
+.toolRow button {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  padding: 6px 14px;
+  margin-left: auto;
+}
+.toolRow button:hover {
+  background: var(--control);
+}

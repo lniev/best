@@ -1,0 +1,51 @@
+enum AiModelScope {
+  all
+  selected
+}
+
+enum AiModelTestStatus {
+  untested
+  passed
+  failed
+}
+
+model AiModel {
+  id                String            @id @default(uuid()) @db.Uuid
+  name              String
+  providerId        String            @map("provider_id")
+  modelKey          String            @map("model_key")
+  maxOutputTokens   Int?              @map("max_output_tokens")
+  scope             AiModelScope
+  enabled           Boolean           @default(false)
+  isDefault         Boolean           @default(false) @map("is_default")
+  pendingTestId     String?           @map("pending_test_id") @db.Uuid
+  lastTestStatus    AiModelTestStatus @default(untested) @map("last_test_status")
+  lastTestAt        DateTime?         @map("last_test_at") @db.Timestamptz(3)
+  lastTestLatencyMs Int?              @map("last_test_latency_ms")
+  lastTestError     String?           @map("last_test_error")
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users              AiModelUser[]
+  conversations      Conversation[] @relation("CurrentModel")
+  initialConversations Conversation[] @relation("CreationModel")
+  messages           Message[]
+  localTasks         LocalTask[]
+  localConversations LocalConversation[]
+
+  // The partial unique index and deferred default check live in SQL.
+  @@unique([providerId, modelKey])
+  @@map("ai_models")
+}
+
+model AiModelUser {
+  modelId String @map("model_id") @db.Uuid
+  userId  Int    @map("user_id")
+
+  model AiModel @relation(fields: [modelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user  User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([modelId, userId])
+  @@index([userId])
+  @@map("ai_model_users")
+}

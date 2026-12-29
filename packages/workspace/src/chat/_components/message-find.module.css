@@ -1,0 +1,53 @@
+.find {
+  position: absolute;
+  z-index: 3;
+  inset: 7px 10px auto auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 18px);
+  padding: 3px;
+  background: var(--panel, var(--surface, Canvas));
+  color: var(--mut, var(--label, CanvasText));
+  border: 1px solid var(--line, #8884);
+  border-radius: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.find[data-open="false"] { opacity: .46; border-color: transparent; }
+.find[data-open="false"]:hover, .find:focus-within { opacity: 1; }
+.find[data-open="true"] {
+  position: relative;
+  inset: auto;
+  order: -1;
+  align-self: flex-end;
+  flex: none;
+  margin: 6px 9px;
+  padding-left: 10px;
+  box-shadow: 0 2px 12px #0001;
+}
+.find input {
+  width: 144px;
+  min-width: 0;
+  background: transparent;
+  padding: 4px;
+  font: inherit;
+  color: var(--text, CanvasText);
+  outline: none;
+  border: 0;
+}
+.find span { padding: 0 4px; font-variant-numeric: tabular-nums; }
+.find button {
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  padding: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+.find button:hover { background: #8882; }
+.find button:disabled { opacity: .4; cursor: default; }
+.find input:focus-visible { outline: none; }
+.find:focus-within { border-color: var(--active, #8889); }
+.find svg { display: block; width: 15px; height: 15px; flex-shrink: 0; }

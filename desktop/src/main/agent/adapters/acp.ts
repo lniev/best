@@ -1,0 +1,780 @@
+import { existsSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { Readable, Writable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  client,
+  ndJsonStream,
+  PROTOCOL_VERSION,
+  RequestError,
+  type NewSessionResponse,
+  type PromptResponse,
+  type ToolCallUpdate,
+  type ToolKind,
+} from '@agentclientprotocol/sdk'
+import type { AgentActivity, AgentFileEdit, AgentTurn } from '@best/agent-core'
+import { AgentError, AgentSignInRequired, ensure } from '../errors'
+import { launch, type Program } from './process'
+import { acpCommandPreviews, approveAcp } from './tool-permission'
+import { readFirstString, readRecord } from './codex/orca/item-fields'
+import { acpModelOption, listedAcpModels } from '../inventory/models'
+import { applyAcpControls, describeAcpModel, selectAcpModel } from './acp-options'
+import { claimsCua, cuaTitleLabel, resolveCuaCall } from './cui-acp'
+import { computerUseServer } from './computer-use'
+import { parseImagePart, recordStructuredImages, type StructuredImage } from './image-recording'
+import { contextWindow } from './usage'
+
+// Prompt image blocks adapted from Orca acp-prompt-content.ts (MIT, desktop/third-party/orca-LICENSE.txt).
+// Only host-validated turn.input.images (data:image/...;base64,...) are forwarded.
+type AcpImageBlock = { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; data: string }
+
+function acpImageBlocks(images: readonly string[]): AcpImageBlock[] {
+  return images.map((url) => {
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(url)
+    ensure(match && Buffer.from(match[2], 'base64').toString('base64') === match[2], '图片内容无效，请重新选择')
+    return { type: 'image' as const, mimeType: match[1] as AcpImageBlock['mimeType'], data: match[2] }
+  })
+}
+
+export async function runAcp(program: Program, turn: AgentTurn, negotiated?: (resume: boolean) => void) {
+  // Images are only rejected once the ACP agent's prompt capability is known.
+  let selected = turn.task.modelId
+  let defaultEffort = turn.model?.defaultEffort
+  const resetModel = selected === 'default' && turn.previousModelId && turn.previousModelId !== 'default'
+  const resetEffort =
+    !turn.task.effort && turn.previousEffort && !defaultEffort && turn.model?.efforts?.length !== 0
+  if (turn.nativeId && (resetModel || resetEffort)) {
+    // A restored session carries the last manual choice, not the native default.
+    // Probe only on reset when the catalog cannot already supply the level.
+    const catalog = await readCatalog(
+      program,
+      turn.root,
+      turn.signal,
+      turn.nativeId,
+      turn.task.permission === 'read-only',
+      selected === 'default' ? undefined : selected,
+    )
+    turn.active()
+    const configured = selected === 'default' ? catalog.defaultId : selected
+    ensure(
+      configured && catalog.models.some((item) => item.id === configured),
+      '无法确认 ACP 本机默认模型，请刷新并明确选择模型。本轮未发送',
+    )
+    selected = configured
+    defaultEffort = catalog.models.find((item) => item.id === configured)?.defaultEffort ?? defaultEffort
+  }
+  await connectAcp(program, turn.root, turn.signal, { turn, negotiated, selected, defaultEffort })
+}
+
+export async function acpModels(program: Program, root: string, signal: AbortSignal, forModel?: string) {
+  return (await readCatalog(program, root, signal, undefined, false, forModel)).models
+}
+
+async function readCatalog(
+  program: Program,
+  root: string,
+  signal: AbortSignal,
+  protectedId?: string,
+  readOnly = false,
+  forModel?: string,
+) {
+  try {
+    const catalog = await connectAcp(program, root, signal, { protectedId, readOnly, forModel })
+    ensure(catalog)
+    return catalog
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof AgentError) throw error
+    if (error instanceof RequestError && error.code === -32000)
+      throw new AgentSignInRequired('请先在本机登录 Agent 后再刷新模型')
+    throw new AgentError('无法读取 ACP 模型，请检查程序版本和本机登录状态')
+  }
+}
+
+function acpAction(kind: ToolKind): AgentActivity['action'] {
+  if (kind === 'execute') return 'command'
+  if (kind === 'read' || kind === 'search') return kind
+  if (kind === 'edit' || kind === 'delete' || kind === 'move') return 'edit'
+  return 'tool'
+}
+
+type AcpFile = Omit<AgentFileEdit, 'id' | 'phase'>
+
+// Adapted from Orca 1.4.214 acp-scratch-edit-approval.ts and acp-tool-timeline.ts
+// (MIT, desktop/third-party/orca-LICENSE.txt). Only edit tools supply file
+// targets. Never infer a path from human-readable titles or command strings.
+function acpFileHints(update: ToolCallUpdate, kind: ToolKind | undefined) {
+  const files = new Map<string, AcpFile>()
+  const target = (path: string | null) => {
+    if (path) files.set(path, kind === 'delete' ? { path, after: null } : { path })
+  }
+  const input = readRecord(update.rawInput)
+  const paths = ['path', 'file_path', 'filePath']
+  target(readFirstString(input, paths) ?? readFirstString(readRecord(input.arguments), paths))
+  for (const location of update.locations ?? []) target(location.path)
+  for (const item of update.content ?? []) {
+    if (item.type === 'diff' && item.path) {
+      // ACP marks oldText optional; only an explicit null is a new-file claim,
+      // never turn omitted metadata into a missing-file baseline.
+      files.set(item.path, {
+        path: item.path,
+        ...(item.oldText !== undefined && { before: item.oldText }),
+        after: kind === 'delete' ? null : item.newText,
+      })
+    }
+  }
+  return files
+}
+
+// Adapted from Orca acp-tool-content.ts (MIT). Only tool_call /
+// tool_call_update content parts typed content→image are recorded; user
+// attachments, ordinary text and other parts are never collected.
+function acpToolImages(update: ToolCallUpdate): StructuredImage[] {
+  const images: StructuredImage[] = []
+  if (!Array.isArray(update.content)) return images
+  try {
+    for (const part of update.content) {
+      if (part.type !== 'content') continue
+      const inner = part.content as unknown as { type?: unknown; data?: unknown; mimeType?: unknown }
+      if (!inner || inner.type !== 'image') continue
+      const image = parseImagePart(inner.data, inner.mimeType)
+      if (image) images.push(image)
+      if (images.length >= 24) break
+    }
+  } catch {
+    return []
+  }
+  return images
+}
+
+// A summary chunk can precede the first status. Only publish the lifecycle,
+// keeping the provider ID, summarized history and error details off the journal.
+function acpCompactions(turn: AgentTurn) {
+  const seen = new Map<string, AgentActivity>()
+  return (key: string, status: string) => {
+    if (typeof key !== 'string' || !key.trim() || key.length > 1024) return
+    const previous = seen.get(key)
+    if (previous && (previous.state !== 'running' || status === 'in_progress')) return
+    if (status !== 'in_progress' && status !== 'completed' && status !== 'failed' && status !== 'cancelled')
+      return
+    const text = {
+      in_progress: '正在压缩上下文',
+      completed: '上下文已压缩',
+      failed: '上下文压缩失败',
+      cancelled: '已取消上下文压缩',
+    }[status]
+    const activity: AgentActivity = {
+      id: previous?.id ?? 'ac' + (seen.size + 1),
+      action: 'compact',
+      state: status === 'in_progress' ? 'running' : status,
+    }
+    seen.set(key, activity)
+    turn.emit('compact', text, activity)
+  }
+}
+
+function acpTools(turn: AgentTurn) {
+  // ACP patches may contain only a status. Keep the provider id and any private
+  // input/output out of the journal, including updates to ignored thought calls.
+  type AcpCall = {
+    title: string
+    activity: AgentActivity
+    kind?: ToolKind
+    cua: boolean
+  }
+  const calls = new Map<string, AcpCall>()
+  const edits = new Map<string, Map<string, AcpFile>>()
+  let sequence = 0
+  return (update: ToolCallUpdate, phase: 'tool_call' | 'tool_call_update' | 'denied', toolName?: string) => {
+    const key = update.toolCallId
+    const failed = update.status === 'failed'
+    if (phase !== 'denied' && !failed && update.content) {
+      const images = acpToolImages(update)
+      if (images.length) recordStructuredImages(turn, images)
+    }
+    // The host publishes one localized row per browser action, including
+    // completion and failure. Suppress the duplicate, ephemeral MCP name.
+    const browser = turn.browser?.mcp?.name
+    if (browser && (toolName === 'mcp__' + browser + '__browser' ||
+      update.title?.trim() === 'mcp__' + browser + '__browser' ||
+      update.title?.trim() === 'Loading mcp__' + browser + '__browser')) return
+    if (update.kind === 'think') {
+      calls.delete(key)
+      edits.delete(key)
+      return
+    }
+    const prior = calls.get(key)
+    if (!key || (!prior && phase !== 'tool_call')) return
+    const previous = prior?.activity
+    if (previous && previous.state !== 'running' && previous.state !== 'pending') return
+    const cua = prior?.cua === true || claimsCua(update, toolName)
+    const title = cua
+      ? prior?.cua
+        ? prior.title
+        : cuaTitleLabel(update, toolName) ?? '操作电脑'
+      : update.title?.trim() || prior?.title || '调用工具'
+    const kind = update.kind ?? prior?.kind
+    const action = cua ? 'tool' : kind ? acpAction(kind) : 'tool'
+    const state =
+      phase === 'denied'
+        ? 'cancelled'
+        : update.status === 'in_progress'
+          ? 'running'
+          : (update.status ?? previous?.state ?? 'running')
+    const activity: AgentActivity = { id: previous?.id ?? 'a' + ++sequence, action, state }
+    const { id } = activity
+    // An update can add locations or a diff without changing the visible row.
+    if (turn.fileEdit && action === 'edit') {
+      const files = edits.get(key) ?? new Map<string, AcpFile>()
+      const running = state === 'running' || state === 'pending'
+      for (const [path, file] of acpFileHints(update, kind)) {
+        if (running && !files.has(path)) turn.fileEdit({ ...file, id, phase: 'start' })
+        files.set(path, { ...files.get(path), ...file })
+      }
+      if (running) edits.set(key, files)
+      else {
+        edits.delete(key)
+        for (const file of files.values())
+          turn.fileEdit({ ...file, id, phase: state === 'completed' ? 'done' : 'failed' })
+      }
+    }
+    calls.set(key, {
+      title,
+      activity,
+      kind,
+      cua,
+    })
+    if (previous?.state === state && previous.action === action && prior?.title === title) return
+    turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', title, activity)
+  }
+}
+
+// Keep structured tool names reported by tool_call / tool_call_update for the
+// current turn so a permission request that only carries the toolCallId can
+// still be matched to the real MCP tool. Never derive names from titles.
+// Kimi Code may omit `name`; only a full MCP tool ID (mcp__server__tool) is
+// cached in that case.
+function acpToolNames(isKimi: boolean) {
+  const names = new Map<string, string>()
+  return {
+    observe(call: ToolCallUpdate) {
+      const key = call.toolCallId
+      const name = call.name?.trim()
+      if (call.status === 'completed' || call.status === 'failed' || call.kind === 'think') {
+        names.delete(key)
+        return
+      }
+      if (!key) return
+      if (!name) {
+        if (!isKimi) return
+        const title = call.title?.trim()
+        if (!title || !mcpStructuredName.test(title)) return
+        if (names.has(key) && names.get(key) !== title) names.delete(key)
+        else if (!names.has(key)) {
+          while (names.size >= 256) {
+            const oldest = names.keys().next().value
+            if (oldest === undefined) break
+            names.delete(oldest)
+          }
+          names.set(key, title)
+        }
+        return
+      }
+      if (names.has(key)) {
+        if (names.get(key) !== name) names.delete(key)
+        return
+      }
+      while (names.size >= 256) {
+        const oldest = names.keys().next().value
+        if (oldest === undefined) break
+        names.delete(oldest)
+      }
+      names.set(key, name)
+    },
+    forRequest(call: ToolCallUpdate) {
+      const name = call.name?.trim() || names.get(call.toolCallId)
+      return name ? { ...call, name } : call
+    },
+    cachedName(id: string) {
+      return names.get(id)
+    },
+    clear() {
+      names.clear()
+    },
+  }
+}
+
+const mcpStructuredName =
+  /^mcp__([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?)__([A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?)$/
+const mcpToolName = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$/
+const mcpExplicitNames = new Set(['Bash', 'Write', 'Read', 'Shell'])
+const pluginServerName = (name: string) => name === 'best-plugins' || name.startsWith('best-plugins-')
+const pluginToolName = 'plugin_tool'
+const parentContextToolName = 'parent_context'
+const codeGuideToolName = 'code_guide'
+function isHostTool(name: string | undefined): boolean {
+  return (
+    name === pluginToolName ||
+    name === 'global_skill' ||
+    name === parentContextToolName ||
+    name === codeGuideToolName
+  )
+}
+
+// Resolve the stable structured name for a permission request. Explicit
+// shell/file executors (kind execute/edit/delete/move, names Bash/Write/Read/
+// Shell, or a structured name conflicting with the cached real tool) never
+// count as MCP. Otherwise: normalized structured `name` fully matching
+// mcp__server__tool, or explicit `_meta.mcp` serverName+toolName. Only for
+// Kimi without a structured `name`, a title exactly equal to the injected
+// browser service's mcp__<name>__browser (really injected this turn), or a
+// full MCP tool ID matching the same toolCallId from session/update, is
+// accepted. Ordinary title words or arbitrary a__b are never accepted.
+// plugin_tool and global_skill names must exactly match the servers and tools actually injected in this turn.
+function resolveToolCall(
+  call: ToolCallUpdate,
+  toolNames: ReturnType<typeof acpToolNames>,
+  browserMcp: { name: string } | undefined,
+  terminalMcp: { name: string } | undefined,
+  pluginMcp: AgentTurn['pluginToolsMcp'],
+  isKimi: boolean,
+) {
+  const ownName = typeof call.name === 'string' ? call.name.trim() : ''
+  const cached = toolNames.forRequest(call).name?.trim()
+  const resolved = ownName && call.name !== ownName ? { ...call, name: ownName } : call
+  const meta = readRecord(call._meta)
+  const mcpMeta = readRecord(meta.mcp)
+  const toolClaims = [meta.toolName, meta.tool_name, mcpMeta.toolName, mcpMeta.tool_name]
+  const explicitNames = [ownName, cached, call.title?.trim()].filter(
+    (v): v is string => !!v && (v === codeGuideToolName || v.startsWith('mcp__')),
+  )
+  const guide = [...toolClaims, ...explicitNames].some(
+    v => typeof v === 'string' && /(?:^|__)code_guide$/.test(v.trim()),
+  )
+  if (guide) {
+    const expected = 'mcp__' + pluginMcp?.name + '__' + codeGuideToolName
+    const serverClaims = [meta.serverName, meta.server_name, mcpMeta.serverName, mcpMeta.server_name]
+    if (
+      !pluginMcp?.codeGuide ||
+      ['execute', 'edit', 'delete', 'move'].includes(call.kind ?? '') ||
+      serverClaims.some(v => v != null && v !== pluginMcp.name) ||
+      toolClaims.some(v => v != null && v !== codeGuideToolName) ||
+      [ownName, cached, ...explicitNames].some(v => !!v && v !== expected && v !== codeGuideToolName)
+    ) return { call, mcp: false, denied: true }
+  }
+  const rejected = { call: resolved, mcp: false, denied: guide }
+  if (call.kind === 'execute' || call.kind === 'edit' || call.kind === 'delete' || call.kind === 'move')
+    return rejected
+  if (ownName && mcpExplicitNames.has(ownName)) return rejected
+  if (ownName && cached && cached !== ownName && !mcpStructuredName.test(ownName)) return rejected
+  const stableName =
+    ownName || (call.status === 'completed' || call.status === 'failed' ? undefined : cached)
+  const withName = stableName && !ownName ? { ...call, name: stableName } : resolved
+  const reject = { call: withName, mcp: false, denied: guide }
+  const metaName = (key: string) => readFirstString(mcpMeta, [key]) ?? readFirstString(meta, [key])
+  const serverName = metaName('serverName') ?? metaName('server_name')
+  const toolName = metaName('toolName') ?? metaName('tool_name')
+  const hasMeta = !!serverName && !!toolName
+  const structured = stableName ? mcpStructuredName.exec(stableName) : null
+  const title = call.title?.trim()
+  const titleParts = isKimi && !ownName && title ? mcpStructuredName.exec(title) : null
+  const claimed = (server?: string, tool?: string) =>
+    (server !== undefined && pluginServerName(server)) || isHostTool(tool)
+  const declared =
+    claimed(structured?.[1], structured?.[2]) ||
+    claimed(serverName ?? undefined, toolName ?? undefined) ||
+    (isKimi && !ownName && claimed(titleParts?.[1] ?? title, titleParts?.[2])) ||
+    isHostTool(stableName)
+  if (declared) {
+    if (!pluginMcp || (!structured && !titleParts && !hasMeta)) return reject
+    if (stableName && !structured && (!isHostTool(stableName) || !hasMeta)) return reject
+    const target = structured?.[2] ?? titleParts?.[2] ?? toolName
+    if (
+      target !== pluginToolName &&
+      target !== 'global_skill' &&
+      target !== parentContextToolName &&
+      target !== codeGuideToolName
+    )
+      return reject
+    if (target === pluginToolName && pluginMcp.pluginTools === false) return reject
+    if (target === 'global_skill' && pluginMcp.globalSkills !== true) return reject
+    if (target === parentContextToolName && pluginMcp.parentContext !== true) return reject
+    if (target === codeGuideToolName && pluginMcp.codeGuide !== true) return reject
+    if (
+      [structured?.[1], titleParts?.[1], serverName].some(
+        (v) => v != null && v !== pluginMcp.name,
+      )
+    ) {
+      return reject
+    }
+    if (
+      [structured?.[2], titleParts?.[2], toolName, structured ? undefined : stableName].some(
+        (v) => v != null && v !== target,
+      )
+    ) {
+      return reject
+    }
+    return { call: withName, mcp: true }
+  }
+  if (structured) {
+    if (hasMeta && (serverName !== structured[1] || toolName !== structured[2]))
+      return reject
+    return { call: withName, mcp: true }
+  }
+  if (hasMeta) {
+    if (mcpToolName.test(serverName!) && mcpToolName.test(toolName!)) return { call: withName, mcp: true }
+    return reject
+  }
+  if (isKimi && !ownName) {
+    if (title) {
+      if (browserMcp && title === 'mcp__' + browserMcp.name + '__browser')
+        return { call: withName, mcp: true }
+      if (terminalMcp && title === 'mcp__' + terminalMcp.name + '__dev_service')
+        return { call: withName, mcp: true }
+      if (cached && title === cached && mcpStructuredName.test(title))
+        return { call: withName, mcp: true }
+    }
+  }
+  return reject
+}
+
+// Kimi Code 2.11.0 ACP 没有把 --skills-dir 交给服务端，因此只针对其两个项目技能目录过滤。
+function kimiProjectSkillRoots(root: string): string[] {
+  if (process.platform !== 'darwin') return []
+  try {
+    const workDir = realpathSync.native(root)
+    const homeDir = realpathSync.native(homedir())
+    if (workDir === homeDir) return []
+    let projectRoot = workDir
+    for (let dir = workDir; ; dir = dirname(dir)) {
+      if (existsSync(join(dir, '.git'))) {
+        projectRoot = dir
+        break
+      }
+      const parent = dirname(dir)
+      if (parent === dir) break
+    }
+    if (projectRoot === homeDir) return []
+    return [join(projectRoot, '.agents', 'skills'), join(projectRoot, '.kimi-code', 'skills')]
+  } catch {
+    throw new AgentError('无法核对 Kimi 项目技能目录')
+  }
+}
+
+async function connectAcp(
+  program: Program,
+  root: string,
+  signal: AbortSignal,
+  action:
+    | { turn: AgentTurn; selected: string; negotiated?: (resume: boolean) => void; defaultEffort?: string }
+    | { turn?: undefined; protectedId?: string; readOnly: boolean; forModel?: string },
+) {
+  const { turn } = action
+  signal.throwIfAborted()
+  const proc = launch(
+    program,
+    root,
+    [],
+    turn ? turn.task.permission === 'read-only' : action.readOnly,
+    turn?.task.agentId === 'kimi' ? kimiProjectSkillRoots(root) : [],
+  )
+  const tool = turn && acpTools(turn)
+  const compact = turn && acpCompactions(turn)
+  const toolNames = acpToolNames(turn?.task.agentId === 'kimi')
+  const previews = acpCommandPreviews()
+  let id: string | undefined
+  let sending = false
+  const injectedNames = new Set<string>()
+  const connection = client({ name: 'Best' })
+    .onRequest('session/request_permission', async ({ params }) => {
+      // Orca acp-structured-permission-handler.ts (MIT). Best owns scoped
+      // grants. Even a confirmed full-access turn never persists allow_always.
+      const option = params.options.find((p) => p.kind === 'allow_once')
+      const isKimi = turn?.task.agentId === 'kimi'
+      const cuaMcp =
+        turn?.computerUseMcp && injectedNames.has(turn.computerUseMcp.name)
+          ? turn.computerUseMcp
+          : undefined
+      // CUA is resolved before anything else and never falls through to the
+      // ordinary MCP or approval paths.
+      const cua = resolveCuaCall(
+        params.toolCall,
+        toolNames.cachedName(params.toolCall.toolCallId),
+        cuaMcp,
+        isKimi,
+      )
+      const resolved = cua.claimed
+        ? undefined
+        : resolveToolCall(
+            params.toolCall,
+            toolNames,
+            turn?.browser?.mcp && injectedNames.has(turn.browser.mcp.name) ? turn.browser.mcp : undefined,
+            turn?.terminalServicesMcp && injectedNames.has(turn.terminalServicesMcp.name)
+              ? turn.terminalServicesMcp
+              : undefined,
+            turn?.pluginToolsMcp && injectedNames.has(turn.pluginToolsMcp.name)
+              ? turn.pluginToolsMcp
+              : undefined,
+            isKimi,
+          )
+      if (
+        option?.optionId &&
+        params.options.filter((p) => p.optionId === option.optionId).length === 1 &&
+        params.toolCall.toolCallId &&
+        turn &&
+        id &&
+        params.sessionId === id &&
+        sending &&
+        !signal.aborted &&
+        (cua.claimed
+          ? cua.allow
+          : resolved!.mcp || (!('denied' in resolved! && resolved.denied) && (await approveAcp(turn, previews.forRequest(resolved!.call))))) &&
+        sending &&
+        !signal.aborted
+      ) {
+        turn.active()
+        if (!cua.claimed && params.toolCall.kind && acpAction(params.toolCall.kind) === 'edit')
+          tool?.({ ...params.toolCall, status: 'in_progress' }, 'tool_call')
+        else if (!cua.claimed && !params.toolCall.kind && (params.toolCall.content || params.toolCall.locations))
+          tool?.({ ...params.toolCall, status: 'in_progress' }, 'tool_call_update')
+        return { outcome: { outcome: 'selected' as const, optionId: option.optionId } }
+      }
+      if (sending && params.sessionId === id && !signal.aborted)
+        tool?.({ toolCallId: params.toolCall.toolCallId }, 'denied')
+      return { outcome: { outcome: 'cancelled' as const } }
+    })
+    .onNotification('session/update', ({ params }) => {
+      if (!turn || !id || !sending || params.sessionId !== id || signal.aborted) return
+      const update = params.update
+      if (!update) return
+      if (update.sessionUpdate === 'usage_update') {
+        const context = contextWindow(update.used, update.size)
+        if (context) turn.usage?.(context)
+        return
+      }
+      if (update.sessionUpdate === 'compaction_update')
+        return compact?.(update.compactionId, update.status)
+      if (update.sessionUpdate === 'compaction_summary_chunk')
+        return compact?.(update.compactionId, 'in_progress')
+      if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
+        turn.emit('answer', update.content.text)
+      if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+        const priorName = toolNames.cachedName(update.toolCallId)
+        toolNames.observe(update)
+        previews.observe(update)
+        const toolName =
+          typeof update.name === 'string' && update.name.trim()
+            ? update.name.trim()
+            : toolNames.cachedName(update.toolCallId) ?? priorName
+        tool?.(update, update.sessionUpdate, toolName)
+      }
+    })
+    .connect(
+      ndJsonStream(
+        Writable.toWeb(proc.child.stdin),
+        Readable.toWeb(proc.child.stdout) as ReadableStream<Uint8Array>,
+        { maxMessageBytes: computerUseServer(turn) ? 16 * 1024 * 1024 : 4194304 },
+      ),
+    )
+  const agent = connection.agent
+  async function writeConfig(sessionId: string, configId: string, value: string | boolean) {
+    const reply = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
+      'session/set_config_option',
+      {
+        sessionId,
+        configId,
+        ...(typeof value === 'boolean' ? { type: 'boolean' as const, value } : { value }),
+      },
+      opening,
+    )
+    return reply.configOptions
+  }
+  let cancelling: Promise<void> | undefined
+  const cancel = () => {
+    if (id) cancelling = agent.notify('session/cancel', { sessionId: id }).catch(() => {})
+  }
+  const options = { cancellationSignal: signal, stopWaitingOnCancel: true }
+  const opening = {
+    ...options,
+    cancellationSignal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  }
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    const init = await agent.request(
+      'initialize',
+      {
+        protocolVersion: PROTOCOL_VERSION,
+        clientCapabilities: { session: { configOptions: { boolean: {} }, ...(turn && { compaction: {} }) } },
+      },
+      opening,
+    )
+    ensure(init.protocolVersion === PROTOCOL_VERSION, '不兼容的 ACP 协议版本')
+    // Orca 1.4.214 acp-session-setup.ts (MIT, desktop/third-party/orca-LICENSE.txt).
+    const capabilities = init.agentCapabilities
+    const imageBlocks =
+      turn && turn.input?.images.length
+        ? (() => {
+            ensure(
+              turn.task.agentId === 'kimi' &&
+                turn.model?.images !== false &&
+                capabilities?.promptCapabilities?.image === true,
+              '当前 ACP 程序不支持图片输入，请移除图片后发送，本轮未发送',
+            )
+            return acpImageBlocks(turn.input.images)
+          })()
+        : []
+    const load = capabilities?.loadSession === true
+    const resume = capabilities?.sessionCapabilities?.resume != null
+    // Only advertise HTTP MCP when the agent declares support; otherwise skip
+    // injection and continue the turn without MCP tools (never yolo mode).
+    // Computer-use is injected only for a live non-compact, non-read-only turn.
+    const computerUseMcp = computerUseServer(turn)
+    const mcpList = [
+      turn?.browser?.mcp,
+      turn?.terminalServicesMcp,
+      turn?.pluginToolsMcp,
+      computerUseMcp,
+    ].filter((item): item is { name: string; url: string; token: string } => item != null)
+    const mcpServers =
+      capabilities?.mcpCapabilities?.http === true
+      ? mcpList.map((item) => ({
+          name: item.name,
+          type: 'http' as const,
+          url: item.url,
+          headers: [{ name: 'Authorization', value: 'Bearer ' + item.token }],
+        }))
+      : []
+    const request = { cwd: root, mcpServers }
+    if (!turn) {
+      // ACP publishes per-project options on session/new. This temporary
+      // session never receives a prompt or a permission grant.
+      const probe = await agent.request<NewSessionResponse>('session/new', request, opening)
+      const sessionId = probe.sessionId
+      ensure(sessionId !== action.protectedId, '无法区分临时会话和原会话，本轮未发送')
+      try {
+        // Orca acp-listing-session-models.ts: inspect only the demanded
+        // model in this throwaway session. Keep the original default ID.
+        const option = acpModelOption(probe.configOptions)
+        const models = listedAcpModels(option)
+        const active = models.find((row) => row.id === option?.currentValue)
+        if (active) {
+          active.isDefault = true
+          describeAcpModel(active, probe.configOptions)
+        }
+        if (action.forModel && action.forModel !== 'default' && action.forModel !== active?.id) {
+          const row = models.find((item) => item.id === action.forModel)
+          ensure(row && sessionId, 'Agent 未提供所选模型，请刷新模型列表')
+          const applied = await selectAcpModel(
+            probe.configOptions,
+            row.id,
+            (key, value) => writeConfig(sessionId, key, value),
+            signal,
+          )
+          describeAcpModel(row, applied)
+        }
+        return { models, defaultId: option?.currentValue }
+      } finally {
+        if (sessionId && !signal.aborted) {
+          const cleanup = {
+            cancellationSignal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+            stopWaitingOnCancel: true,
+          }
+          if (capabilities?.sessionCapabilities?.close)
+            await agent.request('session/close', { sessionId }, cleanup).catch(() => {})
+          if (capabilities?.sessionCapabilities?.delete && !cleanup.cancellationSignal.aborted)
+            await agent.request('session/delete', { sessionId }, cleanup).catch(() => {})
+        }
+        signal.throwIfAborted()
+      }
+    }
+    action.negotiated?.(load || resume)
+    let config: NewSessionResponse['configOptions']
+    if (turn.nativeId !== undefined) {
+      ensure(turn.nativeId.trim() && (load || resume), '此 ACP 程序无法恢复原会话，请新建会话')
+      try {
+        const existing = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
+          load ? 'session/load' : 'session/resume',
+          { ...request, sessionId: turn.nativeId },
+          opening,
+        )
+        config = existing.configOptions
+      } catch (error) {
+        turn.signal.throwIfAborted()
+        if (error instanceof RequestError && error.code === -32002)
+          throw new AgentError('找不到原 ACP 会话，请核对原账户和项目，或新建会话')
+        if (error instanceof RequestError && error.code === -32000)
+          throw new AgentError('ACP 程序需要重新登录，请使用原账户后再继续')
+        throw new AgentError('无法恢复原 ACP 会话，请检查程序和项目权限。本轮问题未发送')
+      }
+      id = turn.nativeId
+    } else {
+      const created = await agent.request<NewSessionResponse>('session/new', request, opening)
+      id = created.sessionId
+      config = created.configOptions
+    }
+    turn.active()
+    // Orca kimi-acp-launch-spec.ts and acp-live-permission-mode.ts (MIT).
+    // A resumed Kimi session can report default while actually enforcing auto.
+    // Reset on every handshake, before sending input. The host answers
+    // individual permission requests, rather than persisting a bypass mode.
+    if (turn.task.agentId === 'kimi') {
+      const mode =
+        config?.find((item) => item.type === 'select' && item.id === 'permission_mode') ??
+        config?.find((item) => item.type === 'select' && item.category === 'mode')
+      if (mode?.type === 'select') {
+        const choices = mode.options.flatMap((item) => ('options' in item ? item.options : [item]))
+        if (choices.some((item) => item.value === 'default')) {
+          try {
+            const applied = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
+              'session/set_config_option',
+              { sessionId: id, configId: mode.id, value: 'default' },
+              opening,
+            )
+            ensure(applied.configOptions?.find((item) => item.id === mode.id)?.currentValue === 'default')
+            config = applied.configOptions
+          } catch {
+            signal.throwIfAborted()
+            throw new AgentError('Kimi 未确认工具权限，本轮未发送')
+          }
+        } else {
+          ensure(!['auto', 'yolo'].includes(mode.currentValue), 'Kimi 无法关闭自动授权，本轮未发送')
+        }
+      }
+    }
+    const { selected, defaultEffort } = action
+    const sessionId = id
+    ensure(sessionId?.trim(), 'Agent 未返回有效会话，本轮未发送')
+    const write = (key: string, value: string | boolean) => writeConfig(sessionId, key, value)
+    if (selected !== 'default') config = await selectAcpModel(config, selected, write, signal)
+    await applyAcpControls(turn, config, defaultEffort, write)
+    await turn.filesReady
+    turn.active()
+    turn.bind(id)
+    for (const server of mcpServers) injectedNames.add(server.name)
+    const visual = turn.visualAcceptance
+    const visualActive = !!visual && injectedNames.has(visual.serverName)
+    const text = visualActive
+      ? [turn.input?.text ?? turn.task.prompt, visual.instructions].join('\n')
+      : turn.input?.text ?? turn.task.prompt
+    sending = true
+    if (visualActive) turn.emit('progress', '启用技能 · 视觉验收')
+    const response = await agent.request<PromptResponse>(
+      'session/prompt',
+      {
+        sessionId: id,
+        prompt: [{ type: 'text', text }, ...imageBlocks],
+      },
+      options,
+    )
+    ensure(response.stopReason === 'end_turn', 'ACP 任务未正常结束')
+  } finally {
+    sending = false
+    injectedNames.clear()
+    toolNames.clear()
+    signal.removeEventListener('abort', cancel)
+    if (cancelling) await Promise.race([cancelling, delay(500, undefined, { ref: false })])
+    connection.close()
+    await proc.close()
+  }
+}

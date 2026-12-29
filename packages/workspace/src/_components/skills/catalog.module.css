@@ -1,0 +1,570 @@
+.directory > .titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.directory > .titleRow .heading {
+  min-width: 0;
+}
+.directory > .titleRow .title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--fg);
+  letter-spacing: -0.01em;
+}
+.directory > .titleRow .subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--mut);
+}
+.directory > .titleRow .controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.directory > .titleRow .browseButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.directory > .titleRow .browseButton svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+.directory > .titleRow .browseButton:hover {
+  background: var(--sel);
+}
+.directory > .titleRow .browseButton:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.directory > .titleRow .portal {
+  position: relative;
+}
+.directory > .titleRow .portal > .add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--base);
+  background: var(--fg);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.directory > .titleRow .portal > .add svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+.directory > .titleRow .portal > .add:hover {
+  opacity: 0.88;
+}
+.directory > .titleRow .portal > .add:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.directory > .titleRow .portal > .add:disabled,
+.directory > .titleRow .browseButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.directory > .titleRow .positioner {
+  z-index: 100;
+}
+.directory > .titleRow .popup {
+  min-width: 164px;
+  padding: 6px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.directory > .titleRow .popup [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.directory > .titleRow .popup [role="menuitem"]:hover,
+.directory > .titleRow .popup [role="menuitem"]:focus {
+  background: var(--sel);
+}
+.directory > .titleRow .popup [role="menuitem"]:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
+}
+.directory > .titleRow .popup [role="menuitem"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.directory > .tabRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 28px;
+  min-width: 0;
+}
+.directory > .tabRow .tabsList {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.directory > .tabRow .tabsList::-webkit-scrollbar {
+  display: none;
+}
+.directory > .tabRow .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mut);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.directory > .tabRow .tab bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.directory > .tabRow .tab .count {
+  font-size: 12px;
+  color: var(--mut);
+}
+.directory > .tabRow .tab:hover {
+  background: var(--sel);
+}
+.directory > .tabRow .tab[aria-selected="true"] {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.directory > .tabRow .tab:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.directory > .tabRow .tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.directory > .tabRow .search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  width: 224px;
+  height: 34px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.directory > .tabRow .search:focus-within {
+  border-color: color-mix(in srgb, var(--fg) 35%, transparent);
+}
+.directory > .tabRow .search .searchIcon {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--mut);
+}
+.directory > .tabRow .search .searchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.directory > .tabRow .search .searchInput::placeholder {
+  color: var(--mut);
+}
+.directory > .tabRow .search .clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--mut);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.directory > .tabRow .search .clear:hover {
+  color: var(--fg);
+  background: var(--sel);
+}
+.directory > .tabRow .search .clear:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+.directory > .tabRow .toolbar {
+  min-width: 0;
+}
+@container (max-width: 780px) {
+  .directory > .tabRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .directory > .tabRow .tabsList {
+    width: 100%;
+  }
+
+  .directory > .tabRow .search,
+  .directory > .tabRow .toolbar {
+    width: 100%;
+    flex: 0 1 auto;
+  }
+
+  .directory > .tabRow .toolbar > div {
+    width: 100%;
+  }
+}
+@container (max-width: 550px) {
+  .directory > .titleRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .directory > .titleRow .controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .directory > .tabRow .tabsList {
+    display: flex;
+    gap: 4px;
+  }
+
+  .directory > .tabRow .tabsList .tab {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 3px;
+    padding: 6px 4px;
+    justify-content: center;
+    font-size: 13px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .directory > .tabRow .tabsList .tab .count {
+    flex: 0 0 auto;
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 360px) {
+  .directory > .tabRow .tabsList .tab {
+    padding: 5px 1px;
+    gap: 1px;
+    font-size: 12px;
+  }
+
+  .directory > .tabRow .tabsList .tab .count {
+    font-size: 10px;
+  }
+}
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(520px, calc(100vw - 32px));
+  max-height: 80dvh;
+  padding: 0;
+  box-sizing: border-box;
+  color: var(--fg);
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.dialog .dialogPanel {
+  display: flex;
+  flex-direction: column;
+  max-height: 80dvh;
+  padding: 20px;
+  box-sizing: border-box;
+  gap: 14px;
+}
+.dialog .dialogHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dialog .dialogHead .dialogTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.dialog .dialogHead .iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--mut);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dialog .dialogHead .iconButton:hover {
+  color: var(--fg);
+  background: var(--sel);
+}
+.dialog .dialogHead .iconButton:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.dialog .dialogHead .iconButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.dialog .dialogDesc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mut);
+}
+.dialog .dialogSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.dialog .dialogSearch:focus-within {
+  border-color: color-mix(in srgb, var(--fg) 35%, transparent);
+}
+.dialog .dialogSearch .searchIcon {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--mut);
+}
+.dialog .dialogSearch .searchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.dialog .dialogSearch .searchInput::placeholder {
+  color: var(--mut);
+}
+.dialog .dialogSearch .clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--mut);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.dialog .dialogSearch .clear:hover {
+  color: var(--fg);
+  background: var(--sel);
+}
+.dialog .dialogSearch .clear:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+.dialog .dialogBody {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
+  overflow: hidden;
+}
+.dialog .dialogBody .chips {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 6px;
+}
+.dialog .dialogBody .chips .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mut);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dialog .dialogBody .chips .chip:hover {
+  color: var(--fg);
+  background: var(--sel);
+}
+.dialog .dialogBody .chips .chip[aria-pressed="true"],
+.dialog .dialogBody .chips .chip[data-active="true"] {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-color: transparent;
+}
+.dialog .dialogBody .chips .chip:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.dialog .dialogBody .chips .chip .count {
+  font-size: 11px;
+  color: var(--mut);
+}
+.dialog .dialogBody .results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 38dvh;
+  overflow-y: auto;
+  min-height: 0;
+}
+.dialog .dialogBody .results .result {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  box-sizing: border-box;
+  font-family: inherit;
+  text-align: left;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dialog .dialogBody .results .result:hover {
+  background: var(--sel);
+}
+.dialog .dialogBody .results .result:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: -2px;
+}
+.dialog .dialogBody .results .result .resultMain {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.dialog .dialogBody .results .result .resultMain .resultName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog .dialogBody .results .result .resultMain .resultCategory {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--mut);
+}
+.dialog .dialogBody .results .result .resultDetail {
+  margin: 2px 0 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mut);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog .dialogBody .empty {
+  padding: 24px 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--mut);
+}
+
+.directory .searchInput::-webkit-search-cancel-button,
+.directory .searchInput::-webkit-search-decoration,
+.dialog .searchInput::-webkit-search-cancel-button,
+.dialog .searchInput::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.directory > .titleRow .popup [data-highlighted] {
+  background: var(--sel);
+}

@@ -1,0 +1,124 @@
+.card {
+  --positive: color-mix(in srgb, #159659 80%, var(--fg));
+  --negative: color-mix(in srgb, #e24941 78%, var(--fg));
+  container: changes / inline-size;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--base);
+  color: var(--fg);
+  font: 13px/1.45 var(--font-system-sans);
+}
+.card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  background: color-mix(in srgb, var(--side) 60%, var(--base));
+  border-bottom: 1px solid var(--line);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  color: var(--quiet);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  border-radius: 9px;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.title strong {
+  font-weight: 550;
+}
+.card small,
+.notice {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.card button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 450;
+  white-space: nowrap;
+}
+.card header button {
+  padding: 4px 8px;
+  min-height: 28px;
+  flex: none;
+}
+.card .review {
+  background: var(--base);
+  border: 1px solid var(--line);
+}
+.card .file,
+.card .more {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 0;
+  min-height: 34px;
+}
+.card .file {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 400;
+  gap: 8px;
+}
+.file bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file bdi + * {
+  margin-left: auto;
+}
+.card .more {
+  justify-content: center;
+  color: var(--quiet);
+  border-top: 1px solid var(--line);
+}
+.more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.notice {
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+@container changes (max-width: 340px) {
+  .card header {
+    gap: 5px;
+    padding: 8px 10px;
+  }
+  .card header button {
+    padding: 4px 6px;
+  }
+  .icon {
+    display: none;
+  }
+  .card .file {
+    padding: 7px 10px;
+  }
+}
+@container changes (max-width: 240px) {
+  .card header {
+    flex-wrap: wrap;
+  }
+  .title {
+    flex-basis: 100%;
+  }
+  .card .undo {
+    margin-left: auto;
+  }
+}

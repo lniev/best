@@ -1,0 +1,61 @@
+// Local sessions have a separate namespace. Their content and paths stay off
+// the conversation, message and checkpoint tables used by the cloud runtime.
+model LocalDevice {
+  userId     Int       @map("user_id")
+  id         String    @db.Uuid
+  secretHash String    @map("secret_hash") @db.Char(64)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  conversations LocalConversation[]
+
+  @@id([userId, id])
+  @@map("local_devices")
+}
+
+model LocalConversation {
+  id          String @id @db.Uuid
+  userId      Int    @map("user_id")
+  deviceId    String @map("device_id") @db.Uuid
+  projectId   String @map("project_id") @db.Uuid
+  modelId     String @map("model_id") @db.Uuid
+  destination String @db.Char(64)
+
+  device LocalDevice @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  model  AiModel     @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  tasks  LocalTask[]
+
+  @@index([userId, deviceId])
+  @@index([modelId])
+  @@map("local_conversations")
+}
+
+enum LocalTaskState {
+  running
+  completed
+  cancelled
+  interrupted
+  failed
+}
+
+model LocalTask {
+  id             String         @id @db.Uuid
+  conversationId String         @map("conversation_id") @db.Uuid
+  sessionId      String         @map("session_id") @db.Uuid
+  modelId        String?        @map("model_id") @db.Uuid
+  destination    String?        @db.Char(64)
+  state          LocalTaskState @default(running)
+  step           Int            @default(0)
+  pending        Boolean        @default(false)
+  expiresAt      DateTime       @map("expires_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation LocalConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  session      AuthSession       @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  model        AiModel?          @relation(fields: [modelId], references: [id], onDelete: Restrict)
+
+  // A partial unique index in SQL allows one running task per conversation.
+  @@index([conversationId, state])
+  @@index([sessionId])
+  @@map("local_tasks")
+}

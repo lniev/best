@@ -1,0 +1,38 @@
+{
+  "name": "@best/ui",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./bubble": "./src/bubble.tsx",
+    "./button": "./src/button.tsx",
+    "./input-group": "./src/input-group.tsx",
+    "./input": "./src/input.tsx",
+    "./message-scroller": "./src/message-scroller.tsx",
+    "./message": "./src/message.tsx",
+    "./textarea": "./src/textarea.tsx"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "@shadcn/react": "0.3.1",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "lucide-react": "1.94.0"
+  },
+  "peerDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "oxlint": "1.98.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3"
+  }
+}

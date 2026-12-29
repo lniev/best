@@ -1,0 +1,59 @@
+.mount {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+.status,
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  color: var(--quiet);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.status {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--line);
+}
+.status button.quote {
+  margin-right: auto;
+  color: var(--accent);
+  background: var(--select);
+  padding: 3px 9px;
+  font-weight: 550;
+}
+.banner {
+  gap: 4px;
+  background: var(--shade);
+  color: var(--warn);
+  border-bottom: 1px solid var(--line);
+}
+.banner span {
+  margin-right: auto;
+}
+.banner button {
+  text-decoration: underline;
+}
+.compare {
+  max-height: 40%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+.compare p {
+  padding: 8px 12px;
+  font-size: 12px;
+}
+header button.save:enabled {
+  background: var(--fg);
+  color: var(--base);
+  padding-inline: 10px;
+}
+header button.save:enabled:hover {
+  color: var(--base);
+  background: color-mix(in srgb, var(--fg) 86%, var(--base));
+}

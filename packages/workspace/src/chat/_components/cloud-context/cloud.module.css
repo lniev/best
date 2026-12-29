@@ -1,0 +1,100 @@
+.tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+}
+.tools .trigger {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--label);
+}
+.tools .trigger svg {
+  width: 19px;
+  height: 19px;
+}
+.tools .trigger[aria-expanded="true"],
+.tools .trigger:enabled:hover,
+.popup button:hover,
+.index button:hover {
+  background: var(--select);
+  color: var(--text);
+}
+.position {
+  z-index: 35;
+  -webkit-app-region: no-drag;
+}
+.popup {
+  padding: 5px;
+  background: var(--field);
+  color: var(--text);
+  width: min(260px, var(--available-width));
+  border: 1px solid var(--line);
+  box-shadow: var(--depth);
+  border-radius: 14px;
+  max-height: min(330px, var(--available-height));
+  overflow: auto;
+  outline: none;
+  font-size: 13px;
+}
+.popup button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  width: 100%;
+  padding: 6px 9px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.popup p {
+  color: var(--label);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 5px 9px 7px;
+}
+.pickers {
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.pickers span {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+}
+.index,
+.note {
+  font-size: 12px;
+  color: var(--label);
+  width: 100%;
+  padding: 0 3px 7px;
+}
+.index {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.index span {
+  flex: none;
+}
+.index bdi {
+  max-width: 50%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.index button {
+  margin-left: auto;
+  min-width: 22px;
+  min-height: 22px;
+}
+.index svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}

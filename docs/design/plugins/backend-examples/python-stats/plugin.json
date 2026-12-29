@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "text-stats",
+  "name": "Text Stats",
+  "packageVersion": "1.0.0",
+  "description": "Counts characters and lines in a text string",
+  "backend": {
+    "runtime": "python",
+    "entry": "main.py"
+  },
+  "tools": [
+    {
+      "name": "text_stats",
+      "description": "Returns the number of characters and lines in the given text",
+      "permissions": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to analyze"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

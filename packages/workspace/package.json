@@ -1,0 +1,57 @@
+{
+  "name": "@best/workspace",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./context": "./src/chat/_components/cloud-context/shared.ts",
+    "./login": "./src/login.tsx",
+    "./session": "./src/session.tsx",
+    "./clients": "./src/clients.ts",
+    "./chat-anchor": "./src/chat/_lib/chat-anchor.ts",
+    "./plugin-runtime": "./src/plugin-runtime/index.ts",
+    "./plugin-tasks": "./src/plugin-tasks/index.ts",
+    "./plugin-task-host": "./src/plugin-task-host/index.ts",
+    "./plugin-app-host": "./src/plugin-app-host/index.ts",
+    "./plugin-app-controls": "./src/_components/plugin-app-controls/index.tsx",
+    "./plugin-app-controls/styles.css": "./src/_components/plugin-app-controls/controls.module.css",
+    "./execution-images": "./src/chat/_components/execution-image-gallery.tsx",
+    "./message-parts": "./src/chat/_components/message-parts.tsx",
+    "./styles.css": "./src/styles.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src test",
+    "test": "tsc --noEmit && node --import ./test/register.mjs --test \"test/unit/**/!(*.types).spec.ts\""
+  },
+  "dependencies": {
+    "@ai-sdk/react": "4.0.211",
+    "@base-ui/react": "1.10.0",
+    "@best/api-client": "workspace:*",
+    "@best/auth-client": "workspace:*",
+    "@best/contracts": "workspace:*",
+    "@best/message-core": "workspace:*",
+    "@best/ui": "workspace:*",
+    "@streamdown/code": "2.0.1",
+    "@tanstack/react-query": "5.108.8",
+    "ai": "7.1.15",
+    "image-size": "2.4.0",
+    "lucide-react": "1.94.0",
+    "streamdown": "2.8.3",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "oxlint": "1.98.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3"
+  }
+}

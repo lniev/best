@@ -3,10 +3,17 @@
 
 # Dependencies
 node_modules/
+.pnpm-store/
+/packages/*/dist/
+
+# Locally installed assistant skills
+/server/.agents/skills/
+/server/.claude/skills/
 
 # Logs
 *.log
 
 # Env
 .env
-.env.local
+.env.*
+!.env.example

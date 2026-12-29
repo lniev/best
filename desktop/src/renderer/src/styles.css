@@ -1,0 +1,54 @@
+@import "tailwindcss";
+@import "@best/workspace/styles.css";
+
+#root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+html[data-best-desktop] {
+  --best-caption-height: max(44px, env(titlebar-area-height, 0px));
+  --best-caption-left: 0px;
+  --best-caption-right: 0px;
+}
+
+html[data-best-desktop="darwin"] {
+  --best-caption-left: max(80px, env(titlebar-area-x, 0px));
+}
+
+html[data-best-desktop="win32"] {
+  --best-caption-right: max(140px, 100vw - env(titlebar-area-width, 100vw));
+}
+
+/* Keep the login form independently scrollable below the native controls. */
+html[data-best-desktop] #root:not(:has(> [data-light])) {
+  height: 100dvh;
+  flex: none;
+}
+
+html[data-best-desktop] #root:not(:has(> [data-light]))::before {
+  content: "";
+  flex: none;
+  height: var(--best-caption-height);
+  margin-inline: var(--best-caption-left) var(--best-caption-right);
+  -webkit-app-region: drag;
+}
+
+html[data-best-desktop] #root > main {
+  min-height: 0;
+  overflow: auto;
+  justify-content: safe center;
+  padding-top: 1rem;
+}
+
+html[data-best-desktop] #root:has(> main) {
+  background: var(--color-zinc-50);
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-best-desktop] #root:has(> main) {
+    background: black;
+  }
+}

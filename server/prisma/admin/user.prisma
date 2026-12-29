@@ -1,0 +1,24 @@
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String   @map("password_hash")
+  nickname     String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  authSessions   AuthSession[]
+  localDevices   LocalDevice[]
+  conversations  Conversation[]
+  modelAccess    AiModelUser[]
+  skills         PersonalSkill[]
+  mcpDevices     McpDevice[]
+  mcpConnections McpConnection[]
+  pluginCatalog  PluginCatalog?
+  cloudFiles     CloudFile[]
+  cloudResourceCatalog CloudResourceCatalog?
+  subscriptions Subscription[]
+  actionItems ActionItem[]
+
+  @@map("users")
+}

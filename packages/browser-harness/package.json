@@ -1,0 +1,24 @@
+{
+  "name": "@best/browser-harness",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "files": ["dist"],
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "scripts": {
+    "prepare": "pnpm run build",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src test",
+    "test": "pnpm run build && node --test \"test/unit/**/*.spec.js\""
+  },
+  "dependencies": {
+    "@best/contracts": "workspace:*",
+    "acorn": "8.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "oxlint": "1.98.0",
+    "typescript": "6.0.3"
+  }
+}

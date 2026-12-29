@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ChatActivity } from "@best/contracts";
+import type { ActivityGroup } from "../../../../src/chat/_lib/activity-groups";
+import { activityDetails } from "../../../../src/chat/_components/activity-details";
+
+register("./activity-view-loader.mjs", import.meta.url);
+const { MessageActivity } =
+  await import("../../../../src/chat/_components/message-activity.tsx");
+
+const tool = { kind: "tool", name: "时长换算" } as const;
+
+function renderGroup(
+  status: ChatActivity["status"],
+  steps: ActivityGroup["steps"],
+) {
+  return renderToStaticMarkup(
+    createElement(MessageActivity, {
+      group: {
+        type: "activity-group",
+        id: steps[0].id,
+        label: "执行过程",
+        status,
+        steps,
+      },
+    }),
+  );
+}
+
+test("only success folds automatically and the group owns the only toggle", () => {
+  for (const status of [
+    "pending",
+    "running",
+    "completed",
+    "denied",
+    "cancelled",
+    "failed",
+  ] as const) {
+    const html = renderGroup(status, [
+      {
+        id: "first-step",
+        label: "已读取技能",
+        activity: { ...tool, status: "completed" },
+      },
+      { id: "second-step", label: "步骤状态", activity: { ...tool, status } },
+    ]);
+    assert.match(html, new RegExp(`aria-expanded="${status !== "completed"}"`));
+    const buttons = html.match(/<button\b[^>]*>/g) ?? [];
+    assert.equal(buttons.length, 1);
+    assert.match(buttons[0], /type="button"/);
+    assert.match(buttons[0], /data-activity-trigger=""/);
+    assert.equal(html.match(/data-activity-step=""/g)?.length, 2);
+    assert.doesNotMatch(
+      html,
+      /first-step|second-step|role="status"|aria-live=/,
+    );
+  }
+});
+
+test("distinguishes equally named tools and services without exposing invocation data", () => {
+  for (const connection of ["local", "remote"] as const) {
+    const step = {
+      kind: "mcp",
+      name: tool.name,
+      connection,
+      service: "时钟",
+      inputCount: 0,
+      resultBytes: 0,
+      status: "completed",
+      durationMs: 0,
+      arguments: { private: "never render" },
+      callId: "not a label",
+    } as const;
+    assert.deepEqual(activityDetails(step), {
+      title: tool.name,
+      source: connection === "local" ? "本地 MCP · 时钟" : "远程 MCP · 时钟",
+      input: "参数 0 项",
+      result: "结果 0 字节",
+      duration: "0 毫秒",
+      error: undefined,
+    });
+  }
+});
+
+test("does not infer missing counts, results or elapsed time", () => {
+  const line = activityDetails({ ...tool, status: "denied" });
+  assert.ok("source" in line);
+  assert.equal(line.source, "工具");
+  assert.equal(line.input, undefined);
+  assert.equal(line.result, undefined);
+  assert.equal(line.duration, undefined);
+});
+
+test("maps fixed error codes and preserves literal terminal output and public summaries in order", () => {
+  const errors: Record<NonNullable<ChatActivity["error"]>, string> = {
+    invalid: "参数无效",
+    unavailable: "服务不可用",
+    timeout: "操作超时",
+    execution: "执行失败",
+  };
+  for (const error of Object.keys(errors) as (keyof typeof errors)[]) {
+    const line = activityDetails({
+      kind: "terminal",
+      operation: "check",
+      output: "<button>执行</button>",
+      status: "failed",
+      error,
+      durationMs: 1234,
+    });
+    assert.equal(line.duration, "1.234 秒");
+    assert.equal(line.error, errors[error]);
+  }
+  const html = renderGroup("completed", [
+    {
+      id: "summary",
+      label: "已生成思考摘要",
+      activity: {
+        kind: "reasoning-summary",
+        summary: "对比两个时区",
+        status: "completed",
+      },
+    },
+    {
+      id: "terminal",
+      label: "已执行终端检查",
+      activity: {
+        kind: "terminal",
+        operation: "check",
+        output: "<button>执行</button>",
+        status: "completed",
+        exitCode: 0,
+        truncated: true,
+        durationMs: 1234,
+      },
+    },
+    {
+      id: "mcp",
+      label: "已查询个人日历",
+      activity: {
+        kind: "mcp",
+        name: "listEvents",
+        service: "个人日历",
+        connection: "remote",
+        status: "completed",
+      },
+    },
+  ]);
+  assert.match(
+    html,
+    /已生成思考摘要.*对比两个时区.*已执行终端检查.*1\.234 秒.*终端输出.*&lt;button&gt;执行&lt;\/button&gt;.*退出码 0.*输出已截断.*已查询个人日历/s,
+  );
+  assert.match(html, /远程 MCP · 个人日历<\/bdi> · <bdi>listEvents<\/bdi>/);
+  assert.doesNotMatch(html, /<button>执行<\/button>/);
+});

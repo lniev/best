@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>平方计算</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <span id="dark"></span>
+      <header>
+        <span class="mark">x²</span>
+        <div>
+          <h1>平方计算</h1>
+          <p>从 1 开始，逐项计算整数的平方。</p>
+        </div>
+      </header>
+      <section class="entry">
+        <label for="count">计算到哪个数？</label>
+        <div class="controls">
+          <textarea id="count" rows="1" maxlength="16">24</textarea>
+          <button id="start" type="button"></button>
+        </div>
+        <small>输入 1 至 10000 的整数。</small>
+      </section>
+      <section aria-live="polite" class="task">
+        <div class="summary">
+          <strong id="status">正在连接 Best</strong>
+          <output id="progress"></output>
+        </div>
+        <p id="notice"></p>
+        <div class="actions">
+          <button id="read" type="button"></button>
+          <button id="refresh" type="button"></button>
+          <button id="stop" type="button"></button>
+          <button id="reset" type="button"></button>
+        </div>
+      </section>
+      <section class="results">
+        <div class="summary">
+          <h2>计算结果</h2>
+          <small id="range" aria-live="polite"></small>
+        </div>
+        <output id="items"></output>
+        <div class="actions">
+          <button id="first" type="button"></button>
+          <button id="next" type="button"></button>
+        </div>
+      </section>
+      <footer>受理后可关闭页面，稍后从任务列表查看进度。</footer>
+    </main>
+    <script src="./main.js"></script>
+  </body>
+</html>

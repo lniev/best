@@ -1,0 +1,391 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { executionImageIdsSchema, type LocalStreamChange, type LocalTask } from '@best/contracts'
+import type { AgentActivity, AgentEventKind } from '@best/agent-core'
+import type { Access } from '../projects/access'
+import { snapshot, target } from '../filesystem/files'
+import type { FileRevision } from '../filesystem/turn-restore'
+import { ensure } from '../agent/errors'
+import type { HostAdapter } from '../agent/registry'
+import type { StoredHandle, StoredState } from './persistence'
+import { taskMessages } from '../../shared/task-parts'
+import { conversationText, TurnMemories } from '../tasks/turn-memory'
+
+// As with Orca's provider handles, each conversationId/agentId pair is
+// independently authorized for a program. Include the configured command,
+// without storing arguments.
+// Orca reference: structured-agent-session-provider-handoff.ts (MIT, Copyright (c) 2026 Lovecast Inc.,
+// desktop/third-party/orca-LICENSE.txt).
+function program(adapter: HostAdapter) {
+  return createHash('sha256')
+    .update(JSON.stringify([adapter.info.id, adapter.executable]))
+    .digest('hex')
+}
+
+function binary(adapter: HostAdapter) {
+  return adapter.fingerprint ? createHash('sha256').update(adapter.fingerprint).digest('hex') : undefined
+}
+
+function revisionSize(file: FileRevision) {
+  return (file.before?.text.length ?? 0) + (file.after?.text.length ?? 0)
+}
+
+function handleKey(conversationId: string, agentId: LocalTask['agentId']) {
+  return `${conversationId}/${agentId}`
+}
+
+const sharedNotice = '本轮与其他任务并行修改同一目录，差异可能包含其他任务的改动，仅供查看。'
+
+export class TaskJournal {
+  readonly memories: TurnMemories
+  readonly tasks = new Map<string, LocalTask>()
+  private readonly native = new Map<string, StoredHandle>()
+  private readonly changes = new Map<string, { revision: FileRevision; row: LocalTask['changes'][number] }>()
+  private retainedChars = 0
+  private readonly sizes = new WeakMap<LocalTask, number>()
+  private readonly sharedTurns = new WeakSet<LocalTask>()
+
+  constructor(saved?: StoredState) {
+    this.memories = new TurnMemories(saved?.turnMemories)
+    for (const task of saved?.tasks ?? []) {
+      this.tasks.set(task.id, task)
+      this.sizes.set(
+        task,
+        task.events.reduce((n, e) => n + e.text.length, 0),
+      )
+      for (const change of task.changes) change.canUndo = false
+      delete task.resumeIssue
+      delete task.steerable
+    }
+    for (const handle of saved?.handles ?? [])
+      this.native.set(handleKey(handle.conversationId, handle.agentId), handle)
+  }
+
+  insert(task: LocalTask, after?: LocalTask) {
+    // Queue entries were created before automatic compaction, but must stay
+    // after it in both the persisted history and the next snapshot.
+    task.partsVersion = 1
+    this.tasks.set(task.id, task)
+    if (!after) return
+    const entries = Array.from(this.tasks.values())
+    for (const later of entries.slice(entries.indexOf(after) + 1, -1)) {
+      this.tasks.delete(later.id)
+      this.tasks.set(later.id, later)
+    }
+  }
+
+  interruptPending(projectId?: string) {
+    for (const task of this.tasks.values()) {
+      if (projectId && task.projectId !== projectId) continue
+      if (
+        task.status === 'queued' ||
+        task.status === 'scheduled' ||
+        task.status === 'running' ||
+        task.status === 'waiting'
+      ) {
+        const queued = task.status === 'queued'
+        const scheduled = task.status === 'scheduled'
+        task.status = 'interrupted'
+        this.append(
+          task,
+          'error',
+          queued
+            ? '排队消息已中断，未自动发送。'
+            : scheduled
+              ? '预约已中断，未自动启动。'
+              : '上次执行中断，请核对已完成的操作后再继续。',
+        )
+      }
+    }
+  }
+
+  // Orca 1.4.214 journal-queue-failure-policy.ts and structured-agent-session-queued-stop.ts
+  // (MIT). Stop only the matching conversation's outstanding sends. Their text
+  // remains visible so the user can decide whether to send a new turn.
+  interruptQueue(conversationId: string) {
+    for (const task of this.tasks.values()) {
+      if (task.conversationId !== conversationId || task.status !== 'queued') continue
+      task.status = 'interrupted'
+      this.append(task, 'error', '上一轮未正常完成，此条排队消息未发送。')
+    }
+  }
+
+  persisted() {
+    const turnMemories = this.memories.saved()
+    return {
+      ...(turnMemories.length && { turnMemories }),
+      handles: Array.from(this.native.values()),
+      tasks: Array.from(this.tasks.values(), (task) => ({
+        ...task,
+        ...(task.partsVersion === 1 && { partMessages: taskMessages(task) }),
+        changes: task.changes.map((change) => ({ ...change, canUndo: false })),
+      })),
+    }
+  }
+
+  // Text append follows Orca's from-offset logic
+  // (desktop/third-party/orca-LICENSE.txt and agent-session-text-append.ts):
+  // a growing row sends only the appended slice with `from` at the held length.
+  append(
+    task: LocalTask,
+    kind: AgentEventKind,
+    value: string,
+    activity?: AgentActivity,
+    executionImageIds?: readonly string[],
+  ): LocalStreamChange | undefined {
+    if (!value) return
+    const used = this.sizes.get(task) ?? 0
+    const room = 196608 - used
+    // Keep one bounded compaction boundary even if tool output filled the
+    // journal. The last slot in the 2050-event storage limit remains for errors.
+    const boundary = kind === 'compact' && value === '上下文已压缩' &&
+      task.events.length < 2049 && !task.events.some(e => e.kind === kind && e.text === value)
+    if (kind !== 'error' && !boundary && (task.events.length >= 2048 || room <= 0)) return
+    delete task.partMessages
+    const imageIds = executionImageIds?.length ? executionImageIdsSchema.parse(executionImageIds) : undefined
+    const limit = Math.min(65536, room)
+    const text =
+      kind === 'error' || boundary
+        ? value.slice(0, 2048)
+        : value.length <= limit
+          ? value
+          : value.slice(0, Math.max(0, limit - 12)) + '\n[输出已截断]'
+    this.sizes.set(task, used + text.length)
+    const last = task.events.at(-1)
+    if (
+      !imageIds &&
+      (kind === 'answer' || kind === 'output' || kind === 'summary') &&
+      !last?.executionImageIds &&
+      last?.kind === kind &&
+      last.activity?.id === activity?.id &&
+      last.activity?.action === activity?.action &&
+      last.activity?.state === activity?.state &&
+      last.text.length + text.length <= 65536
+    ) {
+      const from = last.text.length
+      last.text += text
+      return {
+        taskId: task.id,
+        from,
+        event: {
+          ...last,
+          ...(last.activity && { activity: { ...last.activity } }),
+          text,
+        },
+      }
+    }
+    const row: LocalTask['events'][number] = {
+      seq: task.events.length + 1,
+      kind,
+      text,
+      ...(activity && { activity }),
+      ...(imageIds && { executionImageIds: imageIds }),
+    }
+    task.events.push(row)
+    return {
+      taskId: task.id,
+      from: 0,
+      event: {
+        ...row,
+        ...(row.activity && { activity: { ...row.activity } }),
+        ...(row.executionImageIds && { executionImageIds: [...row.executionImageIds] }),
+      },
+    }
+  }
+
+  bind(conversationId: string, id: string, adapter: HostAdapter) {
+    const key = handleKey(conversationId, adapter.info.id)
+    const existing = this.native.get(key)
+    ensure(
+      typeof id === 'string' && id.trim() && id.length <= 512 && (!existing || existing.nativeId === id),
+      'Agent 返回了不同的会话，已停止',
+    )
+    ensure(
+      !existing ||
+        (existing.agentId === adapter.info.id &&
+          existing.program === program(adapter) &&
+          (!existing.binary || existing.binary === binary(adapter))),
+      'Agent 程序已变化，不能替换已有会话',
+    )
+    this.native.set(key, {
+      conversationId,
+      nativeId: id,
+      agentId: adapter.info.id,
+      program: program(adapter),
+      binary: binary(adapter),
+    })
+  }
+
+  resumeIssue(task: LocalTask, adapter?: HostAdapter) {
+    if (task.agentId === 'best-local') return 'Best Local 已下线，仅可查看历史会话。'
+    if (!adapter?.info.available) return '原 Agent 当前不可用，仍可查看本机历史。'
+    if (adapter.info.id !== task.agentId) return '原 Agent 的启动程序或参数已变化。请恢复原配置或新建会话。'
+    const handle = this.native.get(handleKey(task.conversationId, task.agentId))
+    if (!handle) {
+      // Declining the initial access elevation must leave a usable draft.
+      if (task.status === 'cancelled' && task.permission === 'full-access' &&
+          !task.events.some(event => event.kind === 'progress')) return
+      if (!['scheduled', 'queued', 'running', 'waiting'].includes(task.status))
+        return '原会话未取得可恢复的标识，请新建会话。'
+      return
+    }
+    if (
+      handle.agentId !== adapter.info.id ||
+      handle.program !== program(adapter) ||
+      (handle.binary && handle.binary !== binary(adapter))
+    )
+      return '原 Agent 的启动程序或参数已变化。请恢复原配置或新建会话。'
+    if (!adapter.info.resume) return '此 Agent 不支持会话恢复，请新建会话。'
+  }
+
+  handle(id: string, agentId?: LocalTask['agentId']) {
+    if (agentId) return this.native.get(handleKey(id, agentId))?.nativeId
+    const matches = Array.from(this.native.values()).filter((row) => row.conversationId === id)
+    return matches.length === 1 ? matches[0].nativeId : undefined
+  }
+
+  previousOptions(task: LocalTask) {
+    return [...this.tasks.values()].findLast(row =>
+      row !== task && row.conversationId === task.conversationId && !row.compact &&
+      row.agentId === task.agentId && row.projectId === task.projectId &&
+      row.events.some(event => event.kind === 'progress'))
+  }
+
+  previousModel(task: LocalTask) {
+    // The dispatch progress event precedes adapter.run, including failed
+    // turns which may already have changed the native session's model.
+    return [...this.tasks.values()].findLast(
+      (row) =>
+        row !== task &&
+        row.conversationId === task.conversationId &&
+        row.agentId === task.agentId &&
+        row.projectId === task.projectId &&
+        !row.compact &&
+        (row.modelId !== 'default' || row.status === 'completed') &&
+        row.events.some((event) => event.kind === 'progress'),
+    )?.modelId
+  }
+
+  previous(id: string, agentId?: LocalTask['agentId']) {
+    return [...this.tasks.values()]
+      .filter((t) => t.conversationId === id && !t.compact && t.status === 'completed' && (!agentId || t.agentId === agentId))
+      .slice(-5)
+      .flatMap(t => conversationText(t).map(m => ({ ...m, content: m.content.slice(0, 16000) })))
+      .filter((m) => m.content)
+  }
+
+  // Whole-file snapshots cannot attribute writes once two writers overlap.
+  // Retire even the earlier revisions and keep later records preview-only.
+  shareWorktree(task: LocalTask) {
+    if (this.sharedTurns.has(task)) return
+    this.sharedTurns.add(task)
+    for (const row of task.changes) this.release(row.id)
+    if (task.changes.length) task.changeNotice = sharedNotice
+  }
+
+  // Only the opaque row id and public patch go to the renderer. Undo is a
+  // session-local capability, never reconstructed from a stored patch.
+  record(task: LocalTask, path: string, diff: string | null, revision?: FileRevision) {
+    const existing = task.changes.find((row) => row.path === path)
+    const id = existing?.id ?? randomUUID()
+    this.release(id)
+    if (diff === null) {
+      if (existing) task.changes.splice(task.changes.indexOf(existing), 1)
+      if (!task.changes.length && task.changeNotice === sharedNotice) delete task.changeNotice
+      return
+    }
+    if (this.sharedTurns.has(task)) {
+      revision = undefined
+      task.changeNotice = sharedNotice
+    }
+    const row = existing ?? { id, path, diff, undone: false, canUndo: false }
+    row.diff = diff
+    row.canUndo = !!revision
+    if (!existing) task.changes.push(row)
+    if (revision) {
+      this.changes.set(id, { revision, row })
+      this.retainedChars += revisionSize(revision)
+      while (this.retainedChars > 32 * 1024 * 1024 || this.changes.size > 1024) {
+        const oldest = this.changes.keys().next().value
+        if (!oldest) break
+        this.release(oldest)
+      }
+    }
+  }
+
+  private release(id: string) {
+    const entry = this.changes.get(id)
+    if (!entry) return
+    entry.row.canUndo = false
+    this.retainedChars -= revisionSize(entry.revision)
+    this.changes.delete(id)
+  }
+
+  afterVersion(row: LocalTask['changes'][number]): string | undefined {
+    const entry = this.changes.get(row.id)
+    if (!entry || entry.row !== row || row.undone || !row.canUndo) return
+    return entry.revision.after?.version
+  }
+
+  take(task: LocalTask, changeId?: string) {
+    ensure(['completed', 'failed', 'cancelled', 'interrupted'].includes(task.status), '请等待本轮任务结束')
+    ensure(changeId || !task.changeNotice, '本轮变更不完整，请逐个核对文件')
+    const rows = task.changes.filter((row) => !row.undone && (!changeId || row.id === changeId))
+    ensure(rows.length, '没有可撤销的变更')
+    const revisions = rows.map((row) => {
+      const entry = this.changes.get(row.id)
+      ensure(entry?.row === row && row.canUndo, '变更只供查看，无法安全撤销')
+      return entry.revision
+    })
+    return {
+      revisions,
+      done: () => {
+        for (const row of rows) {
+          row.undone = true
+          this.release(row.id)
+        }
+      },
+      checkConflicts: (project: Access) => {
+        let conflict = false
+        for (const [index, file] of revisions.entries()) {
+          try {
+            if (
+              target(project, file.path).parent === file.parent &&
+              snapshot(project, file.path, 'preview')?.version === file.after?.version
+            )
+              continue
+          } catch {
+            // A replaced directory or revoked grant is also a conflict.
+          }
+          this.release(rows[index].id)
+          conflict = true
+        }
+        if (conflict) {
+          task.changeNotice = task.changes.some((row) => row.canUndo)
+            ? '部分文件已更改或不可访问。其他文件仍可在差异中单独撤销。'
+            : '文件已更改或不可访问，已保留当前内容。'
+        }
+        return conflict
+      },
+    }
+  }
+
+  revoke(projectId: string) {
+    for (const task of this.tasks.values()) {
+      if (task.projectId !== projectId) continue
+      for (const change of task.changes) {
+        this.release(change.id)
+        change.canUndo = false
+      }
+    }
+  }
+
+  remove(projectId: string, conversationId?: string) {
+    for (const [id, task] of this.tasks) {
+      if (task.projectId !== projectId || (conversationId && task.conversationId !== conversationId)) continue
+      this.native.delete(handleKey(task.conversationId, task.agentId))
+      this.memories.remove(task.id)
+      for (const change of task.changes) this.release(change.id)
+      this.tasks.delete(id)
+    }
+  }
+}

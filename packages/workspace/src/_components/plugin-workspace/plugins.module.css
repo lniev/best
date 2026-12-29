@@ -1,0 +1,222 @@
+.pins {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: grid;
+  gap: 6px;
+  padding-block: 5px;
+  border-block: 1px solid var(--line);
+}
+.pins button,
+.manage,
+.drawer button,
+.tools button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--mut);
+  min-width: var(--button-size, 34px);
+  min-height: var(--button-size, 34px);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pins button {
+  cursor: grab;
+}
+.pins svg,
+.tools svg,
+.drawer svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.pins button:hover,
+.manage:hover,
+.drawer button:hover,
+.tools button:hover,
+.drawer button[aria-current],
+.pins button[aria-current] {
+  background: var(--sel);
+  color: var(--fg);
+}
+.pins button[data-over="true"],
+.pins button:focus-visible,
+.drawer button:focus-visible,
+.manage:focus-visible,
+.tools button:focus-visible {
+  outline: 2px solid var(--mut);
+  outline-offset: -2px;
+}
+.drawer button:disabled,
+.drawer button[aria-disabled="true"],
+.tools button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.drawer {
+  margin: auto;
+  width: min(390px, calc(100vw - 24px));
+  max-height: calc(var(--drawer-height, 100dvh) - 24px);
+  padding: 16px;
+  background: var(--base);
+  color: var(--fg);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 40px #0003;
+}
+.drawer::backdrop {
+  background: #0006;
+}
+.drawer header,
+.row,
+.actions,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.drawer header,
+.status {
+  justify-content: space-between;
+}
+.drawer h2,
+.tools h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.drawer p,
+.tools p,
+.origin {
+  font-size: 12px;
+  color: var(--mut);
+}
+.drawer p {
+  margin-block: 8px;
+}
+.row {
+  border-top: 1px solid var(--line);
+  padding-block: 4px;
+  gap: 2px;
+}
+.row button {
+  min-height: 40px;
+}
+.row button:first-child {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 10px;
+  padding-inline: 6px;
+}
+.row bdi {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.feedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.panel {
+  grid-area: 1/2;
+  display: flex;
+  flex-direction: column;
+  background: var(--base);
+  min-width: 0;
+  min-height: 0;
+  isolation: isolate;
+}
+.panel[data-full="true"] {
+  grid-area: 1/1/-1/-1;
+  z-index: 3;
+}
+.tools {
+  background: var(--side);
+  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+  border-bottom: 1px solid var(--line);
+  max-height: 70%;
+  overflow: auto;
+  flex: none;
+}
+.tools h2,
+.origin {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tools h2 {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.origin {
+  direction: ltr;
+  text-overflow: clip;
+  overflow: auto;
+  unicode-bidi: isolate;
+}
+.tools button,
+.drawer .actions button {
+  padding-inline: 8px;
+  color: var(--fg);
+  background: var(--sel);
+}
+.status {
+  flex-wrap: wrap;
+  min-height: 32px;
+  margin-block: 3px;
+}
+.status span {
+  color: var(--mut);
+  font-size: 12px;
+}
+.status button {
+  font-weight: 500;
+}
+.viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+@media (max-width: 540px) {
+  .tools {
+    padding-inline: 8px;
+  }
+  .tools button {
+    padding-inline: 5px;
+  }
+  .drawer {
+    padding: 12px;
+  }
+}
+
+.panel[data-full="true"] {
+  --caption-rail: 0px;
+}
+.tools[data-caption] {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  padding: 0;
+}
+.tools[data-caption] .actions {
+  flex: 1;
+  min-width: 0;
+}
+.tools[data-caption] h2 {
+  text-align: left;
+  margin-inline: 6px;
+}
+.details {
+  overflow: auto;
+  padding: 8px 14px;
+}
+.panel[inert] {
+  visibility: hidden;
+}

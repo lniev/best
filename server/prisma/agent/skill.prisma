@@ -1,0 +1,51 @@
+model PersonalSkill {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    Int       @map("user_id")
+  slug      String
+  version   Int       @default(1)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  versions SkillVersion[] @relation("SkillVersions")
+  current  SkillVersion   @relation("CurrentVersion", fields: [id, version], references: [skillId, version], onDelete: NoAction, onUpdate: NoAction)
+
+  // SQL defers the current-version FK and enforces unique live slugs.
+  @@unique([id, version])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("personal_skills")
+}
+
+model SkillVersion {
+  skillId      String  @map("skill_id") @db.Uuid
+  version      Int
+  name         String
+  slug         String
+  description  String
+  instructions String?
+  enabled      Boolean
+  autoTrigger  Boolean @default(false) @map("auto_trigger")
+
+  packageMetadata Json? @map("package_metadata") @db.JsonB
+  storageManifest Json? @map("storage_manifest") @db.JsonB
+
+  skill      PersonalSkill  @relation("SkillVersions", fields: [skillId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  currentFor PersonalSkill? @relation("CurrentVersion")
+  uses       MessageSkill[]
+
+  @@id([skillId, version])
+  @@map("skill_versions")
+}
+
+model MessageSkill {
+  messageId String  @id @map("message_id") @db.Uuid
+  skillId   String  @map("skill_id") @db.Uuid
+  version   Int
+  manual    Boolean
+  activated Boolean @default(false)
+
+  message  Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  snapshot SkillVersion @relation(fields: [skillId, version], references: [skillId, version], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("message_skills")
+}

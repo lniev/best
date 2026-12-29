@@ -1,0 +1,143 @@
+import type { LocalTask } from "@best/desktop-sdk";
+import { branchWindow } from "./branch-window";
+import {
+  attention,
+  type ProjectSession,
+  type Thread,
+  type Workspace,
+  type projectGroups,
+} from "./project-groups";
+
+export type Browse = {
+  projectId: string;
+  selected?: string;
+  root: string | null;
+};
+type Group = ReturnType<typeof projectGroups>[number];
+type Branch = ReturnType<typeof branchWindow>;
+type RowData =
+  | {
+      kind: "group";
+      group: Group;
+      hasChildren: boolean;
+      expanded: boolean;
+      status?: LocalTask["status"];
+    }
+  | {
+      kind: "workspace";
+      workspace: Workspace;
+      main: boolean;
+      expanded: boolean;
+      count: number;
+    }
+  | { kind: "trail"; branch: Branch }
+  | { kind: "session"; session: ProjectSession }
+  | { kind: "thread"; entry: Branch["rows"][number] };
+export type HistoryRow = RowData & {
+  key: string;
+  project: string;
+  tree: boolean;
+  size: number;
+  before: number;
+  after: number;
+};
+
+export function sessionKey(item: Thread | ProjectSession) {
+  return "first" in item
+    ? "chat:" + item.first.conversationId
+    : "session:" + item.id;
+}
+
+export function historyRows(
+  groups: Group[],
+  selected: string | undefined,
+  browsing: Browse | undefined,
+  closed: ReadonlySet<string>,
+  search: boolean,
+) {
+  const rows: HistoryRow[] = [];
+  const countOf = (w: Workspace) =>
+    w.count ?? w.threads.length + w.sessions.length;
+  for (const group of groups) {
+    const { root, workspaces, nested } = group;
+    const hasChildren = nested || countOf(workspaces[0]) > 0;
+    const expanded = search || !closed.has(root.id);
+    const before = rows.length ? 6 : 0;
+    const status = expanded
+      ? undefined
+      : attention(
+          workspaces.flatMap((w) => (w.status ? [{ status: w.status }] : [])),
+        );
+    rows.push({
+      kind: "group",
+      group,
+      key: "project:" + root.id,
+      project: root.id,
+      hasChildren,
+      expanded,
+      status,
+      tree: false,
+      size: 28,
+      before,
+      after: 0,
+    });
+    if (!expanded || !hasChildren) continue;
+    for (const w of workspaces) {
+      const project = w.project.id;
+      const count = countOf(w);
+      const key = "tree:" + project;
+      const show = search || !closed.has(key);
+      const common = { project, tree: nested, before: 0, after: 0 };
+      if (nested) {
+        const showCount = count > 1 && !search;
+        const children = count > 0 && (show || count === 1);
+        rows.push({
+          ...common,
+          kind: "workspace",
+          key,
+          workspace: w,
+          main: project === root.id,
+          count,
+          expanded: show,
+          size: 28 + (showCount ? 28 : children ? 1 : 0),
+          before: 2,
+          after: children ? 0 : 5,
+        });
+        if (!children) continue;
+      }
+      const focus =
+        browsing?.projectId === project && browsing.selected === selected
+          ? browsing.root
+          : undefined;
+      const branch = branchWindow(w.threads, selected, focus, closed, search);
+      if (!branch.root)
+        for (const session of w.sessions)
+          rows.push({
+            ...common,
+            kind: "session",
+            session,
+            key: sessionKey(session),
+            size: 28,
+          });
+      if (branch.root)
+        rows.push({
+          ...common,
+          kind: "trail",
+          branch,
+          key: "trail:" + project,
+          size: 31,
+        });
+      for (const entry of branch.rows) {
+        rows.push({
+          ...common,
+          kind: "thread",
+          entry,
+          key: sessionKey(entry.thread),
+          size: (entry.depth ? 26 : 28) + (search && entry.path ? 15 : 0),
+        });
+      }
+      if (nested) rows[rows.length - 1].after = 5;
+    }
+  }
+  return rows;
+}

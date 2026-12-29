@@ -1,0 +1,20 @@
+appId: com.best.desktop
+productName: Best
+directories:
+  output: release
+files:
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - third-party/**/*
+electronDist: node_modules/electron/dist
+asarUnpack:
+  - node_modules/node-pty/prebuilds/**/*
+  - node_modules/node-pty/build/Release/**/*
+  - node_modules/@img/**/*
+  - node_modules/sharp/**/*
+npmRebuild: false
+afterPack: scripts/pack-cua-runtime.cjs
+mac:
+  identity: null
+  notarize: false

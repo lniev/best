@@ -1,0 +1,13 @@
+packages:
+  - 'server'
+  - 'web'
+  - 'admin'
+  - 'desktop'
+  - 'packages/*'
+allowBuilds:
+  '@scarf/scarf': false
+  '@prisma/engines': false
+  prisma: false
+  esbuild: false
+  node-pty: false
+  argon2: false

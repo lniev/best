@@ -1,0 +1,320 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: #182842;
+  background: #f5f7fb;
+  font: 15px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+h1, h2, p {
+  margin: 0;
+}
+
+a {
+  color: #285bd8;
+  text-decoration: none;
+}
+
+a:focus-visible, .login-card button:focus-visible {
+  outline: 3px solid #285bd8;
+  outline-offset: 2px;
+}
+
+.session-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  gap: 16px;
+  background: linear-gradient(#e9f1ff, #f5f7fb 75%);
+}
+
+.login-card {
+  width: min(100%, 440px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 16px 56px #1a407315, 0 0 0 1px #16386d0a;
+}
+
+.login-card h1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6% 8%;
+  min-height: 132px;
+  aspect-ratio: 8 / 3;
+  background: #f5f9ff url("../assets/landscape.svg") right bottom / 92% auto no-repeat;
+  font-size: clamp(18px, 5vw, 22px);
+  line-height: 36px;
+}
+
+.login-card form {
+  padding: 7% 8% 9%;
+}
+
+.login-card label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.login-card label:not(:first-child) {
+  margin-top: 20px;
+}
+
+.login-card button[type="button"] {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -6px -8px -6px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #50627c;
+  cursor: pointer;
+  font-size: 18px;
+}
+
+#login-error {
+  min-height: 36px;
+  padding-block: 6px;
+  color: #b42318;
+  font-size: 14px;
+}
+
+.admin {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: 68px 1fr;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.brand, .topbar, nav {
+  background: white;
+  border-bottom: 1px solid #e6ebf3;
+}
+
+.brand, nav {
+  border-right: 1px solid #e6ebf3;
+}
+
+.brand, .topbar, nav a, .welcome p, .not-found a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand {
+  padding: 0 20px;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -.7px;
+}
+
+.brand-mark {
+  width: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #528dff, #214ecc);
+  color: white;
+  text-align: center;
+  font: italic 900 25px/36px Arial, sans-serif;
+}
+
+.topbar {
+  padding: 0 20px;
+}
+
+.account {
+  overflow: hidden;
+  margin-left: auto;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #41516a;
+}
+
+.topbar h1, .topbar button {
+  flex-shrink: 0;
+}
+
+.admin .ant-alert {
+  margin-bottom: 16px;
+}
+
+h1 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+nav {
+  padding: 20px 14px;
+}
+
+nav a {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 9px;
+  color: #41516a;
+  font-weight: 500;
+}
+
+nav .anticon {
+  font-size: 18px;
+}
+
+nav a:hover, nav a.active {
+  color: #2456d0;
+  background: #edf3ff;
+}
+
+.collapsed {
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.collapsed .brand-name, .collapsed nav a > span:last-child {
+  display: none;
+}
+
+.collapsed nav a {
+  justify-content: center;
+  padding: 0;
+}
+
+main {
+  padding: clamp(20px, 2.5vw, 40px);
+}
+
+.welcome, .not-found {
+  border: 1px solid #e1e9f6;
+  border-radius: 16px;
+  box-shadow: 0 3px 12px #17356a05;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(208px, 18vw, 280px);
+  padding: 32px 5%;
+  background: #f5f9ff url("../assets/landscape.svg") right center / auto 100% no-repeat;
+}
+
+.welcome h2 {
+  font-size: clamp(24px, 2.2vw, 36px);
+  letter-spacing: -.03em;
+}
+
+.welcome p, .not-found p {
+  color: #50627c;
+  margin-top: 10px;
+}
+
+.welcome p {
+  gap: 8px;
+  font-size: 14px;
+}
+
+.not-found {
+  padding: 72px 24px;
+  background: white;
+  text-align: center;
+}
+
+.not-found h2 {
+  font-size: 60px;
+  line-height: 1;
+}
+
+.not-found a {
+  display: inline-flex;
+  padding: 8px 16px;
+  margin-top: 20px;
+  border-radius: 8px;
+  color: white;
+  background: #285bd8;
+}
+
+.not-found a:hover {
+  background: #1748be;
+}
+
+@media (max-width: 1000px) {
+  .welcome {
+    background-size: 78% auto;
+    background-position: bottom right;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 60px auto 1fr;
+  }
+
+  .brand {
+    padding: 0 16px;
+    gap: 8px;
+    font-size: 20px;
+  }
+
+  .collapsed .brand-name {
+    display: inline;
+  }
+
+  .topbar {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .topbar button:first-child {
+    order: 1;
+  }
+
+  .topbar h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  nav, main {
+    grid-column: 1 / -1;
+  }
+
+  nav {
+    padding: 8px 16px;
+  }
+
+  .collapsed nav {
+    display: none;
+  }
+
+  main {
+    padding: 16px;
+  }
+
+  .welcome {
+    min-height: 244px;
+    padding: 24px 20px;
+    justify-content: flex-start;
+    background-size: 100% auto;
+  }
+
+  .welcome h2 {
+    font-size: clamp(20px, 5.8vw, 26px);
+  }
+}
+
+@media (max-width: 380px) {
+  .admin .brand-name {
+    display: none;
+  }
+}

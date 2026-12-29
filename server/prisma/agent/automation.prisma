@@ -1,0 +1,86 @@
+model SubscriptionTemplate {
+  kind String @id @db.VarChar(24)
+  name String
+  position Int
+  spec Json @db.JsonB
+  @@map("subscription_templates")
+}
+
+model Subscription {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  requestId String @map("request_id") @db.Uuid
+  spec Json @db.JsonB
+  enabled Boolean @default(true)
+  version Int @default(1)
+  nextRunAt DateTime? @map("next_run_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  runs SubscriptionRun[]
+  @@unique([userId,requestId])
+  @@index([enabled,nextRunAt])
+  @@index([userId,deletedAt])
+  @@map("subscriptions")
+}
+
+model SubscriptionRun {
+  id String @id @default(uuid()) @db.Uuid
+  subscriptionId String @map("subscription_id") @db.Uuid
+  slot String @db.VarChar(64)
+  spec Json @db.JsonB
+  executor String @db.VarChar(12)
+  deviceId String? @map("device_id") @db.Uuid
+  status String @default("queued") @db.VarChar(16)
+  manual Boolean @default(false)
+  scheduledAt DateTime @map("scheduled_at") @db.Timestamptz(3)
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(3)
+  leaseToken String? @map("lease_token") @db.Uuid
+  attempts Int @default(0)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  error String?
+  read Boolean @default(false)
+  starred Boolean @default(false)
+  subscription Subscription @relation(fields:[subscriptionId],references:[id],onDelete:Cascade)
+  output SubscriptionOutput?
+  item ActionItem?
+  @@unique([subscriptionId,slot])
+  @@index([executor,status,deviceId,scheduledAt])
+  @@index([status,leaseUntil])
+  @@index([subscriptionId,scheduledAt])
+  @@map("subscription_runs")
+}
+
+model SubscriptionOutput {
+  runId String @id @map("run_id") @db.Uuid
+  title String
+  summary String
+  body String @db.Text
+  alert Boolean
+  fileId String? @map("file_id") @db.Uuid
+  fileName String? @map("file_name")
+  localPath String? @map("local_path")
+  run SubscriptionRun @relation(fields:[runId],references:[id],onDelete:Cascade)
+  @@map("subscription_outputs")
+}
+
+model ActionItem {
+  id String @id @default(uuid()) @db.Uuid
+  userId Int @map("user_id")
+  requestId String? @map("request_id") @db.Uuid
+  runId String? @unique @map("run_id") @db.Uuid
+  title String
+  detail String @db.Text
+  dueAt DateTime? @map("due_at") @db.Timestamptz(3)
+  status String @default("open") @db.VarChar(16)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  run SubscriptionRun? @relation(fields:[runId],references:[id],onDelete:SetNull)
+  @@unique([userId,requestId])
+  @@index([userId,deletedAt,status,dueAt])
+  @@map("action_items")
+}

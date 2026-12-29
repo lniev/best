@@ -1,0 +1,342 @@
+import { isAbsolute, relative } from 'node:path'
+import { applyPatch, parsePatch, reversePatch } from 'diff'
+import type { AgentFileEdit } from '@best/agent-core'
+import type { LocalTask } from '@best/contracts'
+import { localToolsAvailable, type Access, type Change } from '../projects/access'
+import type { TaskJournal } from '../storage/task-journal'
+import { reviewable } from './explorer'
+import { imageOutputPath } from './task-images'
+import { snapshot, target, textOnly, type Snapshot } from './files'
+import { unifiedPatchSections } from './orca/native-chat-unified-patch'
+import { cleanBaseline } from './turn-baseline'
+import { revisionPatch, type FileRevision } from './turn-restore'
+import { isVisualizationPath, visualizationPoint } from './visualization'
+
+const maxFiles = 128
+const maxPatch = 1024 * 1024
+const incomplete = '部分变更缺少完整的文件版本或超出预览范围，请核对项目文件。'
+const changed = '文件在编辑期间发生了其他变化，仅能查看已记录的差异。'
+type Point = { parent: string; file: Snapshot | null }
+type Report = { patch?: string; before?: string | null; after?: string | null }
+type Pending = { id: string; start: Point; report: Report }
+
+function content(file: Snapshot | null) {
+  return file?.text ?? null
+}
+
+function same(a: Snapshot | null, b: Snapshot | null) {
+  return a?.text === b?.text && a?.mode === b?.mode
+}
+
+function reportedPatch(path: string, report: Report) {
+  const { patch } = report
+  if (!patch || patch.length > maxPatch) return
+  const start = patch.search(/^@@ /m)
+  if (start < 0) return
+  const oldPath = report.before === null ? '/dev/null' : 'a/' + path
+  const newPath = report.after === null ? '/dev/null' : 'b/' + path
+  return (
+    '--- ' + oldPath + '\n+++ ' + newPath + '\n' + patch.slice(start) + (patch.endsWith('\n') ? '' : '\n')
+  )
+}
+
+// Provider text is evidence for inspection only. It must never become an
+// arbitrary write request. A patch must round-trip against the actual bytes.
+function previousText(path: string, report: Report, after: Snapshot | null) {
+  if (report.after !== undefined && report.after !== content(after)) return
+  const patch = reportedPatch(path, report)
+  if (!patch) return report.before
+  try {
+    const files = parsePatch(patch)
+    if (files.length !== 1 || !files[0].hunks.length || files[0].hunks.length > 512) return
+    const current = after?.text ?? ''
+    const prior = applyPatch(current, reversePatch(files[0]), { autoConvertLineEndings: false })
+    if (prior === false || applyPatch(prior, files[0], { autoConvertLineEndings: false }) !== current) return
+    if (report.before === null) return prior === '' ? null : undefined
+    return prior
+  } catch {
+    return
+  }
+}
+
+// Like Orca's native-chat-turn-diffs.ts, key by turn and canonical relative
+// path. A companion diff is a snapshot, never a second edit to add to totals.
+export class TurnChanges {
+  private readonly pending = new Map<string, Pending>()
+  private readonly files = new Map<string, FileRevision>()
+  private readonly stale = new Set<string>()
+  private readonly late = new Map<string, Report>()
+  private latest?: string
+  private baseline?: Map<string, Snapshot | null>
+  readonly ready?: Promise<void>
+  private retainedChars = 0
+
+  constructor(
+    private readonly project: Access,
+    private readonly task: LocalTask,
+    private readonly journal: TaskJournal,
+    private readonly signal: AbortSignal,
+    seed?: Promise<Map<string, Snapshot | null>>,
+  ) {
+    this.ready = seed?.then((files) => {
+      this.baseline = files
+    })
+  }
+
+  private path(value: string) {
+    const raw = value.replace(/^\.\//, '')
+    const name = isAbsolute(value) ? relative(this.project.root, value) : raw
+    if (reviewable(name)) return name
+    if (!raw.includes('//') && !/(^|\/)\.{1,2}\//.test(raw) && isVisualizationPath(name)) return name
+  }
+
+  private point(path: string): Point {
+    if (!reviewable(path)) return visualizationPoint(this.project, path)
+    return { parent: target(this.project, path).parent, file: snapshot(this.project, path, 'preview') }
+  }
+
+  private limit(path: string) {
+    if (this.files.has(path) || this.pending.has(path) || this.late.has(path)) return false
+    if (
+      this.files.size + this.pending.size + this.late.size < maxFiles &&
+      this.retainedChars < 8 * 1024 * 1024
+    )
+      return false
+    this.task.changeNotice = incomplete
+    return true
+  }
+
+  private available(path: string, patch: string) {
+    const used = this.task.changes.reduce((sum, row) => (row.path === path ? sum : sum + row.diff.length), 0)
+    return used + patch.length <= maxPatch
+  }
+
+  private record(file: FileRevision) {
+    const { path, parent, before, after } = file
+    const last = this.files.get(path)
+    if (last && (last.parent !== parent || last.after?.version !== before?.version)) {
+      this.stale.add(path)
+      this.task.changeNotice = changed
+    }
+    const net = last ? { ...file, before: last.before } : file
+    this.files.set(path, net)
+    this.late.delete(path)
+    if (same(net.before, after)) {
+      this.journal.record(this.task, path, null)
+      return
+    }
+    try {
+      const patch = revisionPatch(net)
+      if (!this.available(path, patch)) throw new Error()
+      const reversible = reviewable(path) && !this.stale.has(path) && this.task.permission !== 'read-only'
+      this.journal.record(this.task, path, patch, reversible ? net : undefined)
+    } catch {
+      this.journal.record(this.task, path, '')
+      this.task.changeNotice = incomplete
+    }
+  }
+
+  local(change: Change) {
+    if (change.revision) this.record(change.revision)
+    else this.journal.record(this.task, change.path, change.diff)
+  }
+
+  edit(edit: AgentFileEdit) {
+    if (this.signal.aborted) return
+    if (!localToolsAvailable) {
+      if (edit.phase === 'done') this.task.changeNotice = incomplete
+      return
+    }
+    const image = imageOutputPath(this.project.root, edit.path)
+    if (image && edit.phase === 'done' && edit.after !== null) {
+      const outputs = this.task.imageOutputs ??= []
+      if (!outputs.includes(image) && outputs.length < 24) outputs.push(image)
+      // These are preview-only binary/temporary outputs, not text patches.
+      if (image.startsWith('.temp/') || !/\.svg$/i.test(image)) return
+    }
+    const path = this.path(edit.path)
+    if (!path) {
+      if (edit.phase === 'done') this.task.changeNotice = incomplete
+      return
+    }
+    if (this.limit(path)) return
+    const pending = this.pending.get(path)
+    if (edit.phase === 'failed') {
+      if (pending?.id === edit.id) this.pending.delete(path)
+      return
+    }
+    try {
+      if (edit.phase === 'start') {
+        if (pending?.id === edit.id) return
+        if (pending) this.stale.add(path)
+        const start = this.point(path)
+        this.retainedChars += start.file?.text.length ?? 0
+        this.pending.set(path, { id: edit.id, start, report: edit })
+        return
+      }
+      this.pending.delete(path)
+      const start = pending?.id === edit.id ? pending.start : undefined
+      const end = this.point(path)
+      const report = { ...pending?.report, ...edit }
+      const prior = previousText(path, report, end.file)
+      if (!start || same(start.file, end.file)) {
+        // Some adapters report only after the write, or send a late start.
+        // Do not confuse the already-edited file with its own baseline.
+        const original = this.baseline?.get(path)
+        if (
+          prior === content(end.file) ||
+          (prior === undefined && original !== undefined && same(original, end.file))
+        )
+          return
+        if (!start || prior !== undefined || original !== undefined || report.patch || !reviewable(path)) {
+          const first = this.late.get(path)
+          if (first && first.after !== undefined && first.after === prior && first.before !== undefined) {
+            this.late.set(path, { before: first.before, after: content(end.file) })
+          } else {
+            this.late.set(path, report)
+          }
+        }
+        return
+      }
+      if (
+        start.parent !== end.parent ||
+        (report.after !== undefined && report.after !== content(end.file)) ||
+        (report.before !== undefined && report.before !== content(start.file)) ||
+        (report.patch && prior !== content(start.file))
+      ) {
+        this.stale.add(path)
+        this.task.changeNotice = changed
+      }
+      this.record({ path, parent: start.parent, before: start.file, after: end.file })
+    } catch {
+      if (edit.phase === 'done') this.task.changeNotice = incomplete
+    }
+  }
+
+  diff(value: string) {
+    this.latest = value
+  }
+
+  private sections() {
+    if (!this.latest) return
+    if (!localToolsAvailable || this.latest.length > maxPatch) {
+      this.task.changeNotice = incomplete
+      return
+    }
+    const { sections } = unifiedPatchSections(this.latest)
+    if (!sections.some((section) => section.path)) this.task.changeNotice = incomplete
+    for (const section of sections) {
+      if (!section.path) continue
+      const path = this.path(section.path)
+      if (!path || (section.oldPath && !this.path(section.oldPath))) {
+        this.task.changeNotice = incomplete
+        continue
+      }
+      if (this.limit(path)) break
+      if (this.files.has(path)) continue
+      this.late.set(path, {
+        ...this.late.get(path),
+        patch: section.body,
+        ...(section.changeKind === 'added' && { before: null }),
+        ...(section.changeKind === 'deleted' && { after: null }),
+      })
+    }
+  }
+
+  private async resolve(path: string, report: Report, budget: AbortSignal) {
+    const { parent, file: after } = this.point(path)
+    const prior = previousText(path, report, after)
+    if (!reviewable(path)) {
+      // Build outputs are deliberately absent from Git baselines. A completed
+      // edit can identify the file, but only an explicit add, a before-image
+      // or a patch verified against the output can establish a line count.
+      if (!after && report.after !== null) {
+        this.task.changeNotice = incomplete
+        return
+      }
+      if (prior === undefined) {
+        if (!after || this.files.get(path)?.after?.version !== after.version)
+          this.journal.record(this.task, path, '')
+        return
+      }
+      if (prior !== null) {
+        try {
+          textOnly(prior, 'preview')
+        } catch {
+          this.journal.record(this.task, path, '')
+          return
+        }
+      }
+      const before = prior === null ? null : { text: prior, mode: after?.mode ?? 0, version: 'preview' }
+      this.record({ path, parent, before, after })
+      return
+    }
+    let before = this.baseline?.get(path)
+    if (before === undefined && after && this.baseline && !budget.aborted) {
+      const clean = await cleanBaseline(this.project, path, budget, this.baseline)
+      if (clean !== undefined && (typeof prior !== 'string' || prior === clean))
+        before = { text: clean, mode: after.mode, version: 'index' }
+    }
+    const afterMatches = report.after === undefined || report.after === content(after)
+    const beforeMatches =
+      report.before === undefined || report.before === null || report.before === before?.text
+    if (before !== undefined && after && afterMatches && (prior === content(before) || beforeMatches)) {
+      this.record({ path, parent, before, after })
+      return
+    }
+    // Unverified provider-only reports remain useful for review. Never turn
+    // their paths, inferred old text or a missing file into an undo capability.
+    let patch = reportedPatch(path, report)
+    if (!patch && (report.before !== undefined || report.after !== undefined) && (report.after !== undefined || prior !== undefined)) {
+      const toFile = (text: string | null | undefined) => {
+        if (text == null) return null
+        textOnly(text, 'preview')
+        return { text, mode: 0, version: 'preview' }
+      }
+      const proposed = report.after === undefined ? content(after) : report.after
+      const base = report.before ?? null
+      if (base === proposed) return
+      patch = revisionPatch({ path, parent, before: toFile(base), after: toFile(proposed) })
+    }
+    if (!patch || !this.available(path, patch)) {
+      this.task.changeNotice = incomplete
+      patch = ''
+    }
+    this.journal.record(this.task, path, patch)
+  }
+
+  async finish() {
+    try {
+      // Some ACP peers end the turn without a terminal status update.
+      // A title or path alone cannot establish whether an edit happened.
+      for (const [path, { id, report, start }] of this.pending) {
+        if (report.after === undefined && !report.patch) continue
+        try {
+          const current = this.point(path)
+          if (same(start.file, current.file)) continue
+          if (
+            previousText(path, report, current.file) === content(start.file) ||
+            (report.after !== undefined && report.after === content(current.file))
+          ) {
+            this.edit({ ...report, id, path, phase: 'done' })
+          }
+        } catch {
+          this.task.changeNotice = incomplete
+        }
+      }
+      this.sections()
+      if (!this.late.size) return
+      const budget = AbortSignal.any([this.signal, AbortSignal.timeout(1000)])
+      for (const [path, report] of this.late) {
+        if (this.signal.aborted) break
+        try {
+          await this.resolve(path, report, budget)
+        } catch {
+          this.task.changeNotice = incomplete
+        }
+      }
+    } catch {
+      this.task.changeNotice = incomplete
+    }
+  }
+}

@@ -1,0 +1,195 @@
+.dialog {
+  --paper: var(--base, #1a1b1d);
+  --text: var(--fg, #f2f2f2);
+  --label: var(--mut, #aaaab1);
+  --hover: var(--sel, #292a2d);
+  --shade: color-mix(in srgb, var(--text) 5%, var(--paper));
+  --danger: #e16868;
+  margin: auto;
+  width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--line, #3a3b3f);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: var(--depth, 0 14px 40px -12px #0006);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 20px;
+  font: 14px/1.5 var(--font-system-sans);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.title {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.subtitle {
+  min-width: 0;
+  margin: 0;
+  color: var(--label);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.message {
+  flex: none;
+  max-height: 40vh;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--shade);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.note {
+  flex: none;
+  margin: 0;
+  color: var(--label);
+  font-size: 12px;
+}
+
+.issue {
+  flex: none;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dialog button {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color 0.16s,
+    border-color 0.16s,
+    color 0.16s;
+}
+
+.dialog button:focus-visible {
+  outline: 2px solid var(--ring, var(--label));
+  outline-offset: 2px;
+}
+
+.dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dialog .primary,
+.dialog .secondary {
+  flex: 1 1 120px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dialog .primary {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--paper);
+}
+
+.dialog .primary:enabled:hover {
+  background: color-mix(in srgb, var(--text) 85%, var(--paper));
+  color: var(--paper);
+}
+
+.dialog .secondary {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--text);
+}
+
+.dialog .secondary:enabled:hover {
+  background: var(--hover);
+}
+
+.bottom {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.dialog .takeover {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dialog .takeover:enabled:hover {
+  color: var(--text);
+  background: transparent;
+}
+
+.takeoverNote {
+  color: var(--label);
+  font-size: 12px;
+}
+
+@media (max-width: 420px) {
+  .body {
+    padding: 16px;
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "best",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "pnpm -r --filter '!desktop' --parallel run dev",
+    "dev:desktop": "pnpm --filter desktop run dev",
+    "build:desktop": "pnpm --filter desktop run build",
+    "api:generate": "pnpm --filter server run openapi:generate && pnpm --filter @best/api-client run api:generate",
+    "dev:web": "pnpm --filter web run dev",
+    "build": "pnpm -r run build",
+    "build:web": "pnpm --filter web run build",
+    "lint": "pnpm -r run lint",
+    "test": "pnpm -r run test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "11.21.0",
+      "onFail": "download"
+    }
+  },
+  "type": "module"
+}

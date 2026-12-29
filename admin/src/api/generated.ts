@@ -1,0 +1,61 @@
+import { createGeneratedApi } from '@best/api-client/generated'
+import * as reactQuery from '@tanstack/react-query'
+import { apiClient } from './client'
+
+const generatedApi = createGeneratedApi(apiClient)
+
+export const {
+  getHello,
+  getGetHelloUrl,
+  getGetHelloQueryKey,
+  getGetHelloQueryOptions,
+  getModelAccess,
+  getGetModelAccessUrl,
+  getGetModelAccessQueryKey,
+  getGetModelAccessQueryOptions,
+  listModelUsers,
+  getListModelUsersUrl,
+  getListModelUsersQueryKey,
+  getListModelUsersQueryOptions,
+  listModelProviders,
+  getListModelProvidersUrl,
+  getListModelProvidersQueryKey,
+  getListModelProvidersQueryOptions,
+  listAiModels,
+  getListAiModelsUrl,
+  getListAiModelsQueryKey,
+  getListAiModelsQueryOptions,
+  createAiModel,
+  getCreateAiModelUrl,
+  getCreateAiModelMutationKey,
+  getCreateAiModelMutationOptions,
+  updateAiModel,
+  getUpdateAiModelUrl,
+  getUpdateAiModelMutationKey,
+  getUpdateAiModelMutationOptions,
+  setAiModelEnabled,
+  getSetAiModelEnabledUrl,
+  getSetAiModelEnabledMutationKey,
+  getSetAiModelEnabledMutationOptions,
+  setDefaultAiModel,
+  getSetDefaultAiModelUrl,
+  getSetDefaultAiModelMutationKey,
+  getSetDefaultAiModelMutationOptions,
+  testAiModel,
+  getTestAiModelUrl,
+  getTestAiModelMutationKey,
+  getTestAiModelMutationOptions,
+} = generatedApi
+
+export const {
+  useGetHello,
+  useGetModelAccess,
+  useListModelUsers,
+  useListModelProviders,
+  useListAiModels,
+  useCreateAiModel,
+  useUpdateAiModel,
+  useSetAiModelEnabled,
+  useSetDefaultAiModel,
+  useTestAiModel,
+} = generatedApi.bindHooks(reactQuery)

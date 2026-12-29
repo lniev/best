@@ -1,0 +1,53 @@
+.names,
+.names > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.names {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+.names > span {
+  padding: 3px 8px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--paper);
+  color: var(--message-muted);
+  font-size: 12px;
+  border: 1px solid var(--message-rule);
+  border-radius: 9px;
+}
+.names bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.messages [data-best-code-header]:has([data-best-code-attach]) {
+  flex-wrap: wrap;
+}
+.messages [data-best-code-action] {
+  display: contents;
+}
+.messages [data-best-code-attach] {
+  margin-left: auto;
+  font: inherit;
+  gap: 4px;
+  padding: 5px 6px;
+  min-height: 27px;
+  color: var(--message-muted);
+  white-space: nowrap;
+}
+.messages [data-best-code-attach]:hover {
+  color: var(--message-ink);
+  background: var(--message-hover);
+}
+.messages [data-best-code-action] [role="status"] {
+  order: 1;
+  flex: 0 0 100%;
+  color: var(--message-muted);
+  pointer-events: none;
+  text-align: right;
+  white-space: normal;
+}

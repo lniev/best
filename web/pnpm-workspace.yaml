@@ -1,0 +1,11 @@
+packages:
+  - '../packages/contracts'
+  - '../packages/message-core'
+  - '../packages/auth-client'
+  - '../packages/api-client'
+  - '../packages/ui'
+  - '../packages/workspace'
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  esbuild: false

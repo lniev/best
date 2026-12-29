@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "readme-report",
+  "name": "README Report",
+  "packageVersion": "1.0.0",
+  "description": "Reports the byte length of the project README.md",
+  "backend": {
+    "runtime": "node",
+    "entry": "main.mjs"
+  },
+  "tools": [
+    {
+      "name": "readme_report",
+      "description": "Returns the byte length of the project root README.md",
+      "permissions": ["project.read"],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ]
+}

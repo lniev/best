@@ -1,0 +1,16 @@
+// A disposable, verified summary of a prefix of completed turns. The source
+// texts, file bodies and tool results never belong to this cache.
+model ConversationSummary {
+  userId         Int      @map("user_id")
+  conversationId String   @map("conversation_id") @db.Uuid
+  modelId        String   @map("model_id") @db.Uuid
+  version        Int      @default(1)
+  coverage       Json     @db.JsonB
+  summary        Json     @db.JsonB
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [userId, conversationId], references: [userId, id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, conversationId, modelId])
+  @@map("conversation_summaries")
+}

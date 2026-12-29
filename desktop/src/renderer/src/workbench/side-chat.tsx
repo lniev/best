@@ -1,0 +1,882 @@
+/// <reference types="vite/client" />
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { BookOpen, ImagePlus, MessageCircle, Quote } from "lucide-react";
+import {
+  canStart,
+  defaultChat,
+  agentLabel,
+  modelLabel,
+} from "../agent/engine-options";
+import { useDraftSkills } from "../agent/chat-skills";
+import { ChatModelPicker } from "../agent/chat-model-picker";
+import { contextControls } from "../agent/context-usage";
+import { effectiveOptions, type ModelOptions } from "../agent/model-options";
+import { getLocalAgent } from "@best/desktop-sdk";
+import type { LocalProject, LocalSnapshot, LocalTask } from "@best/desktop-sdk";
+import {
+  usePromptSuggestion,
+  CloudSideChat,
+  AgentSkillPicker,
+  ChatInput,
+  ChatTextArea,
+} from "@best/workspace";
+// Shared intake/chips adapted from Orca (MIT, desktop/third-party/orca-LICENSE.txt)
+// via @best/workspace/context.
+import {
+  usePicker,
+  useFileIntake,
+  ContextChips,
+  ContextUsagePopover,
+  attachmentIssue,
+} from "@best/workspace/context";
+import type { LocalContext } from "@best/contracts";
+import type { Action } from "../agent/client";
+import type { Open, ReviewTarget } from "../review/review";
+import { AgentIcon } from "../agent/management/agent-icon";
+import {
+  resolveSelection,
+  selectedAgentId,
+  steerTarget,
+  type Selection,
+} from "../agent/selection";
+import { localAnswerText } from "../agent/part-text";
+import { TaskTurn } from "../agent/transcript";
+import { MessageFind } from "@best/workspace/message-parts";
+import { taskMessages } from "../../../shared/task-parts";
+import { LocalTurnRail } from "../agent/local-turn-rail";
+import { branchHead } from "../agent/branch-state";
+import { BranchHistory } from "../agent/branch-history";
+import { TaskApproval } from "../agent/task-approval";
+import { PermissionMenu } from "../agent/permission-menu";
+import {
+  conversationPermissions,
+  effectivePermission,
+  projectPermissionBusy,
+  projectPermissionsFor,
+  startPermission,
+  type Permission,
+} from "../agent/permissions";
+import { useFollowTurn, useStableAction } from "../agent/use-turn-actions";
+import panel from "../agent/panel.module.css";
+import { ComputerButton } from "../computer-use/surfaces";
+import styles from "./side-chat.module.css";
+
+type SideTurnProps = {
+  task: LocalTask;
+  agentName: string;
+  modelName: string;
+  disabled: boolean;
+  authorized: boolean;
+  busy: boolean;
+  active: boolean;
+  onPreview: Props["onPreview"];
+  send(action: Action): void;
+  onQuote(answer: string): void;
+  onReveal(): void;
+  canQuote: boolean;
+  onFork?(task: LocalTask): void;
+};
+
+const SideTurn = memo(function SideTurn({
+  task,
+  agentName,
+  modelName,
+  disabled,
+  authorized,
+  busy,
+  active,
+  onPreview,
+  send,
+  onQuote,
+  onReveal,
+  canQuote,
+  onFork,
+}: SideTurnProps) {
+  const answer = localAnswerText(task);
+  return (
+    <div className={styles.turn}>
+      <TaskTurn
+        task={task}
+        agentName={agentName}
+        modelName={modelName}
+        disabled={disabled}
+        authorized={authorized}
+        busy={busy}
+        active={active}
+        onReveal={onReveal}
+        onPreview={onPreview}
+        send={send}
+        onFork={onFork}
+      />
+      {canQuote && answer && answer.trim() && (
+        <button
+          type="button"
+          className={styles.quote}
+          disabled={disabled}
+          onClick={() => onQuote(answer)}
+        >
+          <Quote aria-hidden size={13} />
+          引用到主对话
+        </button>
+      )}
+    </div>
+  );
+});
+
+type Props = {
+  project: LocalProject;
+  snapshot: LocalSnapshot;
+  active: boolean;
+  disabled: boolean;
+  send(action: Action): Promise<LocalSnapshot | undefined>;
+  defaultAgentId?: LocalTask["agentId"];
+  initialConversationId?: string;
+  onTitle(title: string, conversationId: string): void;
+  onPreview: Open;
+  onQuote(text: string): void;
+  onFork?(task: LocalTask): void;
+  onOpenConversation?(id: string): void;
+  onComputer?(): void;
+  currentConversationId?: string;
+};
+
+export function SideChat(props: Props) {
+  const { project, snapshot } = props;
+  return (
+    <Chat
+      key={
+        snapshot.userId +
+        ":" +
+        project.id +
+        ":" +
+        (project.authorized ? "on" : "off")
+      }
+      {...props}
+    />
+  );
+}
+
+function Chat({
+  snapshot,
+  project,
+  active,
+  disabled,
+  send,
+  defaultAgentId,
+  initialConversationId,
+  onTitle,
+  onPreview,
+  onQuote,
+  onFork,
+  onOpenConversation,
+  onComputer,
+  currentConversationId,
+}: Props) {
+  const [cloud,setCloud]=useState(false);
+  const available = snapshot.agents.filter(canStart);
+  const initialAgentId =
+    available.find((item) => item.id === defaultAgentId)?.id ??
+    available.find((item) => item.id === defaultChat(snapshot))?.id ??
+    available[0]?.id;
+  const initialTask = initialConversationId
+    ? branchHead(snapshot, initialConversationId)
+    : undefined;
+
+  const [selection, select] = useState<Selection>(() => {
+    if (initialTask) {
+      const conversationId = initialTask.conversationId;
+      return {
+        projectId: project.id,
+        conversationId,
+        agentId: selectedAgentId(snapshot, conversationId),
+      };
+    }
+    return {
+      projectId: project.id,
+      agentId: initialAgentId,
+    };
+  });
+  const [draft, edit] = useState("");
+  const [override, setPermission] = useState<Permission>();
+  const [error, warn] = useState("");
+  const [choices, configure] = useState<ModelOptions>();
+  const [skillOwner, setSkillOwner] = useState<string>();
+  const posting = useRef(false);
+  const switching = useRef(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const usageTrigger = useRef<HTMLButtonElement>(null);
+  const showUsage = useStableAction(() => usageTrigger.current?.click());
+  const resolved = resolveSelection(snapshot, selection);
+  const scope = snapshot.userId + ":" + project.id;
+  const {
+    agent,
+    agentId,
+    retired,
+    model,
+    models,
+    first,
+    turns,
+    agentTurns,
+    approval,
+    pending,
+    running: current,
+    projectBusy,
+    queueable,
+    queued,
+    atLimit,
+    unavailable,
+    historyOnly,
+  } = resolved;
+  const authorized =
+    project.authorized &&
+    snapshot.projects.some((p) => p.id === project.id && p.authorized);
+  const blocked = disabled || !active || !authorized || historyOnly;
+  if (selection.projectId !== project.id)
+    select((prev) => ({ ...prev, projectId: project.id }));
+  const imageAgent =
+    agent?.id === "kimi" || agent?.id === "claude" || agent?.id === "codex";
+  const images =
+    imageAgent && (!model || !("images" in model) || model.images !== false);
+  // Attachment list tied to the current account/project/conversation scope.
+  const [stored, store] = useState<{
+    items: LocalContext[];
+    owner: string;
+  }>(() => ({ items: [], owner: scope }));
+  const owner = scope + ":" + (first?.conversationId ?? "new");
+  const contextScope = scope + ":" + (agentId ?? "");
+  const att = stored.owner === scope ? stored.items : [];
+  // The picker only follows the server-confirmed agent, so a switch cannot
+  // deliver a late file read into the next agent's draft.
+  const pickerKey = owner + ":" + (agent?.id ?? "");
+  // Temporary state is isolated per effective agent; the cleanup below runs
+  // only after the server applied the switch.
+  const switchKey = contextScope;
+  const [contextOwner, setContextOwner] = useState(switchKey);
+  if (contextOwner !== switchKey) {
+    setContextOwner(switchKey);
+    setPermission(undefined);
+    configure(undefined);
+    setSkillOwner(undefined);
+    store({ owner: scope, items: [] });
+  }
+  const {
+    pending: reading,
+    pickFiles,
+    dropProps,
+    onPaste,
+    beforeInput,
+    warn: intakeWarn,
+  } = useFileIntake({
+    owner: pickerKey,
+    projectId: project.id,
+    images,
+    disabled: blocked,
+    items: att,
+    field,
+    append: (added) => {
+      store((prev) => {
+        const base = prev.owner === scope ? prev.items : [];
+        return { owner: scope, items: [...base, ...added] };
+      });
+      warn("");
+    },
+  });
+  function updateItems(next: LocalContext[]) {
+    store({ owner: scope, items: next });
+    warn("");
+    intakeWarn("");
+  }
+  const previousAuthorized = useRef(authorized);
+  useEffect(() => {
+    if (previousAuthorized.current === authorized) return;
+    previousAuthorized.current = authorized;
+    setPermission(undefined);
+    configure(undefined);
+  }, [authorized]);
+  const agentAvailable = !!agent?.available && agent.enabled !== false;
+  if (
+    skillOwner !== undefined &&
+    (skillOwner !== pickerKey || blocked || reading || !agentAvailable)
+  )
+    setSkillOwner(undefined);
+  const options = effectiveOptions(model, agentTurns, choices);
+  const { permission, grant } = conversationPermissions(
+    agentTurns,
+    snapshot.permissionGrants,
+    agent?.id,
+    project?.id,
+    authorized && agentAvailable ? snapshot.projectFullAccess : undefined,
+  );
+  const mode = effectivePermission(permission, override);
+  function selectPermission(next: Permission) {
+    if (blocked || !agent || agent.id === "best-local" || !agentAvailable) return;
+    setPermission(next === "full-access" ? undefined : next);
+    if ((permission === "full-access") !== (next === "full-access"))
+      void send({
+        op: "setProjectFullAccess",
+        projectId: project.id,
+        agentId: agent.id,
+        enabled: next === "full-access",
+      });
+  }
+  const remembered = projectPermissionsFor(
+    snapshot.projectPermissions,
+    project.id,
+    agent?.id,
+  );
+  const reason = !authorized
+    ? "请先重新授权项目目录。"
+    : atLimit && !pending
+      ? "已有 4 个本机任务执行中，请等待空位。"
+      : unavailable || (!model && !pending ? "请选择可用模型。" : undefined);
+  const prompt = draft.trim();
+  const mismatch = attachmentIssue(att, images);
+  const skills = useDraftSkills(
+    authorized && agentAvailable ? pickerKey : undefined,
+    draft,
+    blocked || reading || !agentAvailable,
+  );
+  const contextUsage = contextControls(resolved, {
+    permission: mode,
+    disabled: blocked || reading,
+    authorized,
+    side: true,
+    show: showUsage,
+    send,
+  });
+  const picker = usePicker(
+    {
+      owner: pickerKey,
+      field,
+      draft,
+      edit,
+      disabled: blocked || reading || !agentAvailable,
+      commands: [
+        ...contextUsage.commands,
+        {
+          name: "skills",
+          label: "选择技能",
+          description: "搜索本机技能或个人技能",
+          icon: BookOpen,
+          run: () => setSkillOwner(pickerKey),
+        },
+      ],
+      skills: skills.slash,
+    },
+    project.id,
+    () => false,
+  );
+  const prediction = usePromptSuggestion({
+    source: "local",
+    userId: String(snapshot.userId),
+    task: turns.at(-1),
+    reader: getLocalAgent()?.promptSuggestion,
+    agentId: agent?.id,
+    active: active && authorized && !historyOnly && !unavailable,
+    draft,
+    edit,
+    blocked: !!(
+      att.length ||
+      reading ||
+      skills.manual ||
+      skillOwner ||
+      approval
+    ),
+  });
+  const steerId = steerTarget(current, {
+    agentId: agent?.id,
+    modelId: model?.id,
+    permission: mode,
+    ...options,
+    prompt,
+    hasContext: !!att.length || !!skills.manual,
+  });
+  const canSend =
+    !blocked &&
+    !!model &&
+    (!!steerId || (queueable ? queued.length < 10 : !pending)) &&
+    !reason &&
+    !reading &&
+    !mismatch &&
+    !skills.blocked &&
+    (!!prompt || att.length > 0 || !!skills.manual);
+  const title = first?.prompt;
+  const conversationId = first?.conversationId;
+  const rename = useEffectEvent(onTitle);
+  useEffect(() => {
+    if (title && conversationId)
+      rename(
+        Array.from(title.replace(/[\p{Cc}\p{Bidi_Control}]/gu, " "))
+          .slice(0, 32)
+          .join(""),
+        conversationId,
+      );
+  }, [title, conversationId]);
+  // Stable across renders so memoized TaskTurn rows keep their identity; the
+  // latest closure lives in a ref (never stale send/approval state).
+  const stableSend = useStableAction((action: Action) => void send(action));
+  const stablePreview = useStableAction((target: ReviewTarget) =>
+    onPreview(target),
+  );
+  const stableQuote = useStableAction((text: string) => onQuote(text));
+  const reveal = useFollowTurn({
+    scroll,
+    follow,
+    active,
+    key: conversationId,
+    lastId: turns.at(-1)?.id,
+    side: true,
+  });
+
+  async function chooseAgent(targetId: LocalTask["agentId"], modelId?: string) {
+    if (
+      disabled ||
+      !active ||
+      !authorized ||
+      retired ||
+      reading ||
+      switching.current
+    )
+      return;
+    const target = available.find((item) => item.id === targetId);
+    if (!target || targetId === "best-local") return;
+    if (first && targetId !== agent?.id) {
+      const conversationId = first.conversationId;
+      const matches = (source: LocalSnapshot) =>
+        selectedAgentId(source, conversationId) === targetId;
+      if (!matches(snapshot)) {
+        switching.current = true;
+        try {
+          const result = await send({
+            op: "selectAgent",
+            conversationId,
+            agentId: targetId,
+          });
+          // A late or stale reply can never authorize the switch against the
+          // snapshot the user is actually looking at.
+          if (result?.userId !== snapshot.userId || !matches(result)) {
+            warn("无法切换 Agent，请核对项目历史。");
+            return;
+          }
+        } finally {
+          switching.current = false;
+        }
+      }
+    }
+    // One selection for both existing and new conversations keeps the chosen
+    // model with the new agent; without an explicit choice nothing overrides
+    // the current model.
+    select({
+      projectId: project.id,
+      ...(first && { conversationId: first.conversationId }),
+      agentId: targetId,
+      ...(modelId && { modelId }),
+    });
+    warn("");
+  }
+
+  async function submit() {
+    if (posting.current || blocked || reading) return;
+    if (contextUsage.submit(draft, edit) || !canSend || !agent || !model) return;
+    posting.current = true;
+    warn("");
+    const sent = att;
+    const taskId = crypto.randomUUID();
+    setSkillOwner(undefined);
+    try {
+      if (steerId) {
+        const result = await send({
+          op: "steer",
+          taskId: steerId,
+          requestId: taskId,
+          prompt,
+        });
+        if (result?.userId !== snapshot.userId) {
+          warn("无法确认补充指令是否送达，请先核对会话。");
+          return;
+        }
+        follow.current = true;
+        skills.reset();
+        edit((text) => (text === draft ? "" : text));
+        return;
+      }
+      const result = await send({
+        op: "start",
+        ...(prediction.requestNative && { promptSuggestion: true as const }),
+        side: true,
+        taskId,
+        projectId: project.id,
+        agentId: agent.id,
+        modelId: model.id,
+        ...startPermission(mode),
+        ...options,
+        ...skills.fields,
+        ...(queueable && { queue: true }),
+        prompt:
+          prompt ||
+          (skills.manual
+            ? "请按所选技能处理本轮任务。"
+            : "请分析本次附加的上下文。"),
+        ...(sent.length && { context: sent }),
+        ...(first && { conversationId: first.conversationId }),
+      });
+      // A side request never updates the primary activeConversationId.
+      const started =
+        result?.userId === snapshot.userId &&
+        result.tasks.find(
+          (task) =>
+            task.id === taskId &&
+            task.projectId === project.id &&
+            task.agentId === agent.id,
+        );
+      if (!started) {
+        warn("无法确认发送结果，请先核对项目历史。");
+        return;
+      }
+      skills.reset();
+      follow.current = true;
+      setPermission(undefined);
+      configure(undefined);
+      // A completed turn replaces any earlier draft model override.
+      select((prev) =>
+        prev.conversationId === started.conversationId
+          ? prev.modelId === undefined
+            ? prev
+            : { ...prev, modelId: undefined }
+          : {
+              projectId: project.id,
+              agentId: agent.id,
+              conversationId: started.conversationId,
+            },
+      );
+      store((prev) =>
+        prev.owner === scope &&
+        prev.items.length === sent.length &&
+        prev.items.every((item, i) => item === sent[i])
+          ? { ...prev, items: [] }
+          : prev,
+      );
+      edit((text) => (text === draft ? "" : text));
+    } finally {
+      posting.current = false;
+    }
+  }
+
+  if(cloud)return <CloudSideChat active={active} back={()=>setCloud(false)}/>
+  return (
+    <section
+      hidden={!active}
+      data-model-pane=""
+      aria-label="侧边聊天"
+      className={panel.panel + " " + styles.chat}
+    >
+      <header className={styles.header}>
+        {agent && <AgentIcon agent={agent.id} size={15} />}
+        {first && agent ? (
+          <strong>{agentLabel(agent.id, agent.name)}</strong>
+        ) : retired ? (
+          <strong>{agentLabel("best-local")}</strong>
+        ) : (
+          <select
+            aria-label="侧边聊天 Agent"
+            disabled={
+              disabled || !active || !authorized || reading
+            }
+            value={agentId ?? ""}
+            onChange={(event) => {
+              if(event.target.value==="cloud"){setCloud(true);return}
+              const next = available.find(
+                (item) => item.id === event.target.value,
+              );
+              if (next) void chooseAgent(next.id);
+            }}
+          >
+            {!available.some((item) => item.id === agentId) && (
+              <option value={agentId ?? ""}>请选择 Agent</option>
+            )}
+            <option value="cloud">Best Cloud</option>
+            {available.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <bdi>{project.alias || project.name}</bdi>
+        {onComputer && <ComputerButton open={onComputer} side />}
+      </header>
+      <div className={styles.rail}>
+      <div
+        ref={scroll}
+        className={styles.thread}
+        onScroll={({ currentTarget }) => {
+          const distance =
+            currentTarget.scrollHeight -
+            currentTarget.scrollTop -
+            currentTarget.clientHeight;
+          follow.current =
+            distance <= 2 || (follow.current && distance < 56);
+        }}
+      >
+        <BranchHistory
+          key={owner}
+          side
+          snapshot={snapshot}
+          conversationId={first?.conversationId ?? initialConversationId}
+          disabled={disabled || !active || !authorized}
+          onOpen={(id) => onOpenConversation?.(id)}
+          onSync={(id) => {
+            if (disabled || !active || !authorized || pending)
+              return;
+            void send({ op: "syncParent", conversationId: id });
+          }}
+        />
+        {!first && (
+          <div className={styles.welcome}>
+            <MessageCircle aria-hidden size={19} />
+            <h3>侧边聊天</h3>
+            <p>在当前项目单独提问，回答可引用到主对话草稿。</p>
+          </div>
+        )}
+        {turns.map((task) => {
+          const rowAgent = snapshot.agents.find(
+            (item) => item.id === task.agentId,
+          );
+          const lineage = snapshot.branches?.find(
+            (branch) => branch.id === task.conversationId && branch.kind === "side",
+          );
+          const canQuote = !lineage
+            ? true
+            : !!currentConversationId &&
+              lineage.parentConversationId === currentConversationId;
+          return (
+            <SideTurn
+              key={task.id}
+              task={task}
+              agentName={agentLabel(task.agentId, rowAgent?.name)}
+              modelName={modelLabel(
+                task.agentId,
+                task.modelId,
+                rowAgent?.models,
+              )}
+              disabled={blocked}
+              authorized={authorized}
+              busy={projectBusy}
+              active={active}
+              onPreview={stablePreview}
+              send={stableSend}
+              onQuote={stableQuote}
+              onReveal={reveal}
+              canQuote={canQuote}
+              onFork={onFork}
+            />
+          );
+        })}
+      </div>
+      {turns.length > 0 && (
+        <MessageFind
+          key={turns[0].conversationId}
+          viewport={scroll}
+          active={active}
+          read={() => turns.flatMap(taskMessages)}
+          onJump={() => { follow.current = false; }}
+        />
+      )}
+      <LocalTurnRail
+        turns={turns}
+        scope={JSON.stringify([
+          "local",
+          snapshot.userId,
+          project.id,
+          turns[0]?.conversationId ?? "",
+        ])}
+        scroll={scroll}
+        onJumpStart={() => {
+          follow.current = false;
+        }}
+        active={active}
+      />
+      </div>
+      <form
+        className={styles.composer}
+        {...dropProps}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        {current?.status === "waiting" && !approval && (
+          <p role="status">此任务正在排队等待确认。</p>
+        )}
+        {approval && current && active && authorized && (
+          <TaskApproval
+            task={current}
+            disabled={blocked}
+            send={(action) => void send(action)}
+          />
+        )}
+        {(reason || error) && <p role="status">{reason || error}</p>}
+        {picker.menu}
+        {skills.bar}
+        {beforeInput}
+        {att.length > 0 && (
+          <ContextChips
+            key={owner}
+            projectId={project.id}
+            items={att}
+            disabled={blocked}
+            remove={(index) => updateItems(att.filter((_, i) => i !== index))}
+          />
+        )}
+        <ChatInput
+          sending={false}
+          canSend={canSend}
+          canStop={!!current && !canSend}
+          disabled={blocked}
+          onStop={() =>
+            current && void send({ op: "cancel", taskId: current.id })
+          }
+          submitLabel={queueable && !steerId ? "加入队列" : "发送侧边消息"}
+          controls={
+            <>
+              <button
+                type="button"
+                className={styles.attach}
+                title="添加图片"
+                aria-label="添加图片"
+                disabled={blocked || reading}
+                onClick={() => pickFiles()}
+              >
+                <ImagePlus aria-hidden size={15} />
+              </button>
+              <button
+                type="button"
+                className={styles.attach}
+                title="添加技能"
+                aria-label="侧边聊天添加技能"
+                disabled={blocked || reading || !agentAvailable}
+                onClick={() => setSkillOwner(pickerKey)}
+              >
+                <BookOpen aria-hidden size={15} />
+              </button>
+              <PermissionMenu
+                side
+                grant={grant}
+                value={mode}
+                select={selectPermission}
+                disabled={blocked || !agentAvailable}
+                busy={pending || projectBusy}
+                projectBusy={projectPermissionBusy(
+                  snapshot.tasks,
+                  project.id,
+                )}
+                clear={() => {
+                  if (!grant || pending || projectBusy) return;
+                  // Clearing session tools must not change the mode.
+                  void send({
+                    op: "clearPermissions",
+                    conversationId: grant.conversationId,
+                  });
+                }}
+                projectPermissions={remembered}
+                forget={(id) => {
+                  if (pending || projectBusy) return;
+                  void send({ op: "forgetPermission", id });
+                }}
+              />
+              <ContextUsagePopover
+                key={pickerKey}
+                {...contextUsage.popover}
+                triggerRef={usageTrigger}
+              />
+              <ChatModelPicker
+                side
+                agent={agent}
+                model={model}
+                models={models}
+                disabled={blocked || reading}
+                options={options}
+                configure={configure}
+                choose={(modelId) =>
+                  select({ ...selection, agentId: agent?.id, modelId })
+                }
+                chooseAgent={chooseAgent}
+              />
+            </>
+          }
+        >
+          <ChatTextArea
+            {...picker.textareaProps}
+            ref={field}
+            rows={2}
+            aria-label="侧边聊天草稿"
+            autoComplete="off"
+            maxLength={8000}
+            {...prediction.attributes}
+            placeholder={
+              prediction.text ?? (first ? "继续提问" : "补充一个问题")
+            }
+            value={draft}
+            readOnly={!active || !authorized}
+            onChange={(event) => {
+              edit(event.target.value);
+              warn("");
+            }}
+            onPaste={onPaste}
+            onKeyDown={(event) => {
+              if (picker.onKeyDown(event) || prediction.onKeyDown(event))
+                return;
+              if (
+                event.key !== "Enter" ||
+                event.shiftKey ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229
+              )
+                return;
+              event.preventDefault();
+              if (!event.repeat) void submit();
+            }}
+          />
+        </ChatInput>
+      </form>
+      {!blocked &&
+        !reading &&
+        agent?.available &&
+        agent.enabled !== false &&
+        skillOwner === pickerKey && (
+          <AgentSkillPicker
+            onSelectLocal={skills.pick}
+            key={pickerKey}
+            agentName={agent.name}
+            onClose={() => {
+              setSkillOwner(undefined);
+              field.current?.focus();
+            }}
+            onAdd={(file) => {
+              if (
+                blocked ||
+                reading ||
+                posting.current ||
+                skillOwner !== pickerKey ||
+                !agent?.available ||
+                agent.enabled === false
+              )
+                return false;
+              const item: LocalContext = { kind: "text", ...file };
+              const next = [...att, item];
+              const issue = attachmentIssue(next, images);
+              if (issue) {
+                warn(issue);
+                return false;
+              }
+              updateItems(next);
+              return true;
+            }}
+          />
+        )}
+    </section>
+  );
+}

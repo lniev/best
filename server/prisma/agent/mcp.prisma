@@ -1,0 +1,66 @@
+model McpDevice {
+  id         String    @id @db.Uuid
+  userId     Int       @map("user_id")
+  keyHash    String    @map("key_hash") @db.VarChar(64)
+  generation Int       @default(1)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user        User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  connections McpConnection[]
+
+  @@unique([userId, id])
+  @@map("mcp_devices")
+}
+
+model McpConnection {
+  id                 String    @id @db.Uuid
+  userId             Int       @map("user_id")
+  serviceId          String    @unique @map("service_id") @db.Uuid
+  label              String    @db.VarChar(64)
+  revision           Int       @default(1)
+  enabled            Boolean   @default(true)
+  protocolVersion    String?   @map("protocol_version") @db.VarChar(10)
+  endpoint           String?   @db.VarChar(2048)
+  credential         Bytes?
+  credentialRevision Int       @default(1) @map("credential_revision")
+  deviceId           String?   @map("device_id") @db.Uuid
+  profileHash        String?   @map("profile_hash") @db.VarChar(64)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  device McpDevice? @relation(fields: [userId, deviceId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  tools  McpTool[]
+
+  @@index([userId, deviceId, deletedAt])
+  @@map("mcp_connections")
+}
+
+model McpTool {
+  id             String  @id @db.Uuid
+  connectionId   String  @map("connection_id") @db.Uuid
+  wireHash       String  @map("wire_hash") @db.VarChar(64)
+  definitionHash String  @map("definition_hash") @db.VarChar(64)
+  publication    Json?   @db.JsonB
+  version        Int     @default(1)
+  grantHash      String? @map("grant_hash") @db.VarChar(64)
+  enabled        Boolean @default(false)
+
+  connection McpConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, wireHash])
+  @@map("mcp_tools")
+}
+
+// Proof of selection only. It never recreates an invocation or an approval.
+model McpSelection {
+  messageId String @map("message_id") @db.Uuid
+  toolId    String @map("tool_id") @db.VarChar(48)
+  proof     String @db.VarChar(64)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, toolId])
+  @@map("mcp_selections")
+}

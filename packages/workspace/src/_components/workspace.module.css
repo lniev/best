@@ -1,0 +1,330 @@
+.workspace {
+  --fg: #f2f2f2;
+  --mut: #aaaab1;
+  --line: #303034;
+  --base: #1a1b1d;
+  --side: #151618;
+  --nav: #111214;
+  --sel: #292a2d;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+  isolation: isolate;
+  color-scheme: dark;
+  color: var(--fg);
+  background: var(--base);
+  font: 13px/1.5 var(--font-system-sans);
+}
+.workspace[data-light="true"] {
+  --fg: #171719;
+  --mut: #71717a;
+  --line: #e8e8e9;
+  --base: #fff;
+  --side: #fafafa;
+  --nav: #f6f6f7;
+  --sel: #eaeaec;
+  color-scheme: light;
+}
+.panel {
+  grid-area: 1 / 2;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.panel[inert] {
+  visibility: hidden;
+}
+.panel[hidden] {
+  display: none;
+}
+.rail {
+  --button-size: 34px;
+  --indicator-left: -8.5px;
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 9px;
+  z-index: 2;
+  padding: max(16px, env(safe-area-inset-top)) 0
+    max(14px, env(safe-area-inset-bottom));
+  border-right: 1px solid var(--line);
+  background: var(--nav);
+}
+.brand {
+  margin-bottom: 15px;
+}
+.brand svg {
+  width: 24px;
+  height: 24px;
+}
+.action {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--button-size);
+  height: var(--button-size);
+  color: var(--mut);
+  border-radius: 9px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pending {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e69426;
+  box-shadow: 0 0 0 2px var(--nav);
+}
+.action svg {
+  stroke-width: 1.65;
+}
+.action[aria-current],
+.action[aria-expanded="true"],
+.action:focus-visible {
+  color: var(--fg);
+  background: var(--sel);
+}
+.action:focus-visible {
+  outline: 2px solid var(--mut);
+  outline-offset: 2px;
+}
+.action[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: var(--indicator-left);
+  top: calc(50% - 7px);
+  width: 3px;
+  height: 14px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fg);
+}
+.action::after {
+  content: attr(aria-label);
+  position: absolute;
+  left: calc(100% + 8px);
+  display: none;
+  max-width: min(240px, 70vw);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: 6px;
+  padding: 5px 9px;
+  color: var(--base);
+  background: var(--fg);
+  font-size: 12px;
+  box-shadow: 0 3px 10px #0001;
+  pointer-events: none;
+}
+.action:focus-visible:not([aria-expanded="true"])::after {
+  display: block;
+}
+@media (hover: hover) {
+  .action:hover {
+    color: var(--fg);
+    background: var(--sel);
+  }
+  .action:hover:not([aria-expanded="true"])::after {
+    display: block;
+  }
+}
+.settings {
+  margin-top: auto;
+}
+.settingsPanel {
+  flex-direction: column;
+  container: settings / inline-size;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  width: 26px;
+  border-radius: 50%;
+  color: #44373a;
+  background: linear-gradient(140deg, #f7e8d9, #e3d0c6);
+  font-size: 12px;
+  font-weight: 550;
+}
+.account {
+  width: min(192px, var(--available-width));
+  max-height: var(--available-height);
+  overflow: auto;
+  padding: 5px;
+  color: var(--fg);
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 5px 18px #0002;
+  outline: none;
+}
+.account bdi {
+  display: block;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+  border-bottom: 1px solid var(--line);
+}
+.account p {
+  margin: 8px 10px;
+  color: var(--mut);
+}
+.account [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+.account [data-highlighted] {
+  background: var(--sel);
+}
+@media (max-width: 540px) {
+  .workspace {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .rail {
+    --button-size: 30px;
+    --indicator-left: -6.5px;
+  }
+}
+@media (max-height: 260px) {
+  .rail {
+    gap: 4px;
+    padding-block: 6px;
+  }
+  .brand {
+    display: none;
+  }
+}
+
+.taskLayer {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 0 auto;
+  width: min(460px, calc(100% - 52px));
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--base);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 28px #0001;
+}
+.taskViewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.taskApproval {
+  display: contents;
+}
+@media (max-width: 729px) {
+  .taskLayer {
+    left: 52px;
+    width: auto;
+  }
+}
+@media (max-width: 540px) {
+  .taskLayer {
+    left: 44px;
+  }
+}
+
+.workspace[data-caption] {
+  --caption-height: var(--best-caption-height, 44px);
+  --caption-left: var(--best-caption-left, 0px);
+  --caption-right: var(--best-caption-right, 0px);
+  --drawer-top: var(--caption-height);
+  --drawer-height: calc(100dvh - var(--caption-height));
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+.workspace[data-caption="darwin"] {
+  --caption-left: var(--best-caption-left, 80px);
+}
+.workspace[data-caption="win32"] {
+  --caption-right: var(--best-caption-right, 140px);
+}
+.workspace[data-caption] .rail {
+  margin-top: var(--caption-height);
+  padding-top: 10px;
+}
+.chatPanel {
+  grid-column: 1 / -1;
+}
+.desktopBrand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--fg);
+  user-select: none;
+}
+.workspace .desktopBrand svg {
+  width: 21px;
+  height: 21px;
+}
+.workspace[data-caption] .accountTrigger {
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+.workspace[data-caption] .accountTrigger::after {
+  display: none;
+}
+.workspace[data-caption] .accountPosition {
+  z-index: 6;
+  -webkit-app-region: no-drag;
+}
+
+/* Page controls stay in the owning view, including the plugin toolbar. */
+.caption {
+  flex: none;
+  margin-left: calc(-1 * var(--caption-rail, 52px));
+  height: var(--caption-height);
+  padding-inline: var(--caption-left) var(--caption-right);
+  background: linear-gradient(
+    to right,
+    var(--nav) calc(var(--caption-left) + 96px),
+    var(--line) 0 calc(var(--caption-left) + 97px),
+    var(--base) 0
+  );
+  border-bottom: 1px solid var(--line);
+}
+.captionRow {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 100%;
+  padding-inline: 16px 56px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.captionRow :is(button, dialog) {
+  -webkit-app-region: no-drag;
+}
+.workspace[data-caption] .taskLayer {
+  top: var(--caption-height);
+}
+@media (max-width: 729px) {
+  .workspace[data-caption] .taskLayer {
+    top: 0;
+    left: 52px;
+    border-left: none;
+  }
+}

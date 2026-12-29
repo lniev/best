@@ -1,0 +1,206 @@
+.trigger {
+  gap: 5px;
+  font-size: 12px;
+}
+.trigger[data-approval="true"] {
+  color: var(--warn);
+}
+.trigger[aria-expanded="true"] {
+  background: var(--select);
+  color: var(--text);
+}
+.trigger bdi {
+  max-width: 115px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container bench (max-width: 580px) {
+  .trigger bdi {
+    display: none;
+  }
+}
+.box,
+.confirm {
+  display: flex;
+  flex-direction: column;
+  color: var(--fg);
+  background: var(--base);
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 36px #0003;
+  border-radius: 13px;
+  padding: 10px;
+  font-size: 13px;
+  overflow: auto;
+  gap: 9px;
+  width: min(362px, calc(100% - 16px));
+}
+.box {
+  position: absolute;
+  z-index: 12;
+  top: 40px;
+  right: 8px;
+  max-height: calc(100% - 50px);
+  -webkit-app-region: no-drag;
+}
+.box :is(header, footer, button, .search, .caption, .job),
+.confirm footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.box :is(header, .caption) {
+  padding: 0 4px;
+}
+.box :is(button, input),
+.confirm button {
+  border: 0;
+  font: inherit;
+  color: inherit;
+  border-radius: 7px;
+  min-height: 29px;
+  padding: 5px 7px;
+  min-width: 0;
+}
+.box button:enabled,
+.confirm button {
+  cursor: pointer;
+}
+.box button:enabled:hover,
+.confirm button:hover {
+  background: var(--select);
+}
+.box button:disabled {
+  opacity: 0.56;
+}
+.box :is(small, em, .caption, header bdi, p) {
+  color: var(--label);
+  font-size: 12px;
+  font-style: normal;
+}
+.box :is(p, header, footer, .search, .caption) {
+  flex: none;
+}
+.box strong,
+.box small,
+.box em {
+  flex: none;
+}
+.box :is(small, bdi) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.box :is(.caption, header) bdi {
+  margin-left: auto;
+}
+.box :is(.row, .job button:first-child) {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+.box :is(.row bdi, .job button span) {
+  min-width: 0;
+  flex: 1;
+}
+.box .job button span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.box .job[data-waiting="true"] em {
+  color: var(--warn);
+}
+.box .job + .job {
+  border-top: 1px solid var(--line);
+}
+.refRow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.box .refRow .row {
+  flex: 1;
+  min-width: 0;
+}
+.box .refRow button:not(.row) {
+  font-size: 12px;
+  gap: 4px;
+  color: var(--label);
+}
+.box button.recycle {
+  color: var(--danger);
+  align-self: flex-end;
+  gap: 5px;
+  font-size: 12px;
+}
+.box .job > button:first-child {
+  padding: 9px;
+  width: auto;
+  flex: 1;
+}
+.box .job > button:last-child {
+  flex: none;
+  width: 29px;
+  justify-content: center;
+  border: 1px solid var(--line);
+}
+.box .list {
+  min-height: 32px;
+  overflow: auto;
+}
+.box .search input {
+  flex: 1;
+  background: var(--field);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+}
+.box input:focus {
+  outline: 1px solid var(--accent);
+}
+.box :is(.caption bdi, footer button) {
+  color: var(--text);
+}
+.box p,
+.confirm p {
+  margin: 0;
+  padding: 0 5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.box footer,
+.confirm footer {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  justify-content: flex-end;
+}
+.box footer button {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+  background: var(--field);
+  font-size: 12px;
+}
+.box footer button:last-child {
+  background: color-mix(in srgb, var(--accent) 15%, var(--base));
+  color: var(--accent);
+}
+.box .error,
+.confirm footer button:last-child {
+  color: color-mix(in srgb, #f06655 70%, var(--fg));
+}
+.confirm {
+  margin: auto;
+  gap: 14px;
+  padding: 17px;
+}
+.confirm:not([open]) {
+  display: none;
+}
+.confirm::backdrop {
+  background: #0005;
+}

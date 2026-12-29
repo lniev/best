@@ -1,0 +1,75 @@
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "electron-vite";
+import { resolve } from "node:path";
+
+export default defineConfig({
+  main: {
+    build: {
+      // Avoid embedding absolute dependency paths from the build machine.
+      rolldownOptions: {
+        input: {
+          index: resolve(__dirname, "src/main/index.ts"),
+          'mcp-token-worker': resolve(__dirname, '../packages/mcp-client/dist/token-worker.js'),
+          'history-worker': resolve(__dirname, 'src/main/storage/history-worker.ts'),
+          'embedding-worker': resolve(__dirname, 'src/main/plugins/code-guide/embedding-worker.ts'),
+        },
+        external: ["node:original-fs", "node-pty", "sharp", "onnxruntime-node"],
+        experimental: { attachDebugInfo: "none" },
+      },
+    },
+    plugins: [
+      {
+        name: "best-reader-physical-files",
+        enforce: "pre",
+        // Electron exposes the app.asar root as a virtual directory. Only
+        // the release verifier must see its on-disk identity and ownership.
+        transform(code, id) {
+          if (id !== resolve(__dirname, "src/main/local-plugins/reader-release.ts")) return;
+          const source = code.replace(/from ["']node:fs["']/, 'from "node:original-fs"');
+          if (source === code) this.error("Missing reader verifier filesystem import");
+          return source;
+        },
+      },
+    ],
+  },
+  preload: {
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    resolve: { dedupe: ["react", "react-dom"] },
+    build: {
+      rolldownOptions: {
+        experimental: { attachDebugInfo: "none" },
+        input: {
+          index: resolve(__dirname, "src/preload/index.ts"),
+          caption: resolve(__dirname, "src/preload/caption.ts"),
+          plugins: resolve(__dirname, "src/preload/plugins.ts"),
+          agent: resolve(__dirname, "src/preload/agent.ts"),
+          "plugin-sdk": resolve(__dirname, "src/preload/plugin-sdk.ts"),
+        },
+      },
+    },
+  },
+  renderer: {
+    server: {
+      host: "127.0.0.1",
+      cors: false,
+      fs: {
+        // Keep Vite's file server out of the main process and other applications.
+        allow: ["src/renderer", "node_modules", "../node_modules", "../packages"].map((path) =>
+          resolve(__dirname, path),
+        ),
+      },
+    },
+    resolve: { dedupe: ["react", "react-dom", "@tanstack/react-query"] },
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        // electron-vite defaults to file-relative assets. Our HTTPS origin also serves deep links.
+        name: "best-renderer-origin",
+        config: () => ({ base: "/" }),
+      },
+    ],
+    build: { minify: true },
+  },
+});

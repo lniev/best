@@ -1,0 +1,130 @@
+model PluginCatalog {
+  userId         Int                     @id @map("user_id")
+  catalogVersion Int                     @default(1) @map("catalog_version")
+  pinsVersion    Int                     @default(1) @map("pins_version")
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  installations  PersonalPlugin[]
+  operations     PluginOperation[]
+  revisions      PluginPackageRevision[]
+
+  @@map("plugin_catalogs")
+}
+
+model PersonalPlugin {
+  id            String                 @id @default(uuid()) @db.Uuid
+  userId        Int                    @map("user_id")
+  name          String
+  icon          String?
+  url           String?                @db.VarChar(2048)
+  source        String?                @db.VarChar(16)
+  pluginId      String?                @map("plugin_id") @db.VarChar(64)
+  revisionId    String?                @map("revision_id") @db.Uuid
+  removing      Boolean                @default(false)
+  taskBusyUntil DateTime?              @map("task_busy_until") @db.Timestamptz(3)
+  revision      PluginPackageRevision? @relation(fields: [userId, id, source, pluginId, revisionId], references: [userId, installationId, source, pluginId, id], onDelete: Restrict, onUpdate: Restrict, map: "personal_plugins_revision_fk")
+  enabled       Boolean                @default(false)
+  version       Int                    @default(1)
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  catalog       PluginCatalog          @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  pin           PluginPin?
+  readSlots     PluginReadSlot[]
+
+  @@unique([userId, url])
+  @@unique([userId, source, pluginId])
+  @@unique([userId, id])
+  @@index([userId, createdAt, id])
+  @@map("personal_plugins")
+}
+
+model PluginPin {
+  userId         Int            @map("user_id")
+  installationId String         @map("installation_id") @db.Uuid
+  position       Int
+  installation   PersonalPlugin @relation(fields: [userId, installationId], references: [userId, id], onDelete: Cascade)
+
+  @@id([userId, installationId])
+  @@unique([userId, position])
+  @@map("plugin_pins")
+}
+
+model PluginOperation {
+  userId         Int           @map("user_id")
+  operationId    String        @map("operation_id") @db.Uuid
+  digest         String        @db.Char(64)
+  // A successful receipt outlives removal of the installation.
+  installationId String?       @map("installation_id") @db.Uuid
+  catalogVersion Int           @map("catalog_version")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  catalog        PluginCatalog @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, operationId])
+  @@map("plugin_operations")
+}
+
+// Immutable contents, independently staged before the installation exists.
+// All storage locators are derived server-side, never accepted from callers.
+model PluginPackageRevision {
+  id             String           @id @db.Uuid
+  userId         Int              @map("user_id")
+  installationId String           @map("installation_id") @db.Uuid
+  source         String           @db.VarChar(16)
+  pluginId       String           @map("plugin_id") @db.VarChar(64)
+  packageVersion String           @map("package_version") @db.VarChar(64)
+  packageDigest  String           @map("package_digest") @db.Char(64)
+  summary        Json
+  bytes          Int
+  sha256         String           @db.Char(64)
+  objectVersion  String?          @map("object_version")
+  state          String           @db.VarChar(16)
+  gcAfter        DateTime?        @map("gc_after") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  catalog        PluginCatalog    @relation(fields: [userId], references: [userId], onDelete: Restrict, onUpdate: Restrict)
+  current        PersonalPlugin[]
+  readSlots      PluginReadSlot[]
+
+  @@unique([userId, installationId, source, pluginId, id], map: "plugin_package_revision_owner_key")
+  @@index([state, gcAfter])
+  @@map("plugin_package_revisions")
+}
+
+// One remote connection per declared MCP slot of an installed revision.
+model PluginReadSlot {
+  userId         Int    @map("user_id")
+  installationId String @map("installation_id") @db.Uuid
+  revisionId     String @map("revision_id") @db.Uuid
+  bindingRef     String @map("binding_ref") @db.VarChar(64)
+  source         String @db.VarChar(16)
+  pluginId       String @map("plugin_id") @db.VarChar(64)
+  version        Int
+  connectionId   String @map("connection_id") @db.Uuid
+  serviceId      String @map("service_id") @db.Uuid
+  revision       Int
+
+  installation PersonalPlugin        @relation(fields: [userId, installationId], references: [userId, id], onDelete: Cascade, onUpdate: Restrict, map: "plugin_read_slots_installation_fk")
+  package      PluginPackageRevision @relation(fields: [userId, installationId, source, pluginId, revisionId], references: [userId, installationId, source, pluginId, id], onDelete: Cascade, onUpdate: Restrict, map: "plugin_read_slots_package_fk")
+  links        PluginReadLink[]
+
+  @@id([userId, installationId, revisionId, bindingRef])
+  @@index([userId, connectionId], map: "plugin_read_slots_connection_idx")
+  @@map("plugin_read_slots")
+}
+
+// Active relationships only. Rediscovery replaces MCP tool rows in place.
+model PluginReadLink {
+  linkId         String  @id @map("link_id") @db.Uuid
+  previousLinkId String? @map("previous_link_id") @db.Uuid
+  userId         Int     @map("user_id")
+  installationId String  @map("installation_id") @db.Uuid
+  revisionId     String  @map("revision_id") @db.Uuid
+  bindingRef     String  @map("binding_ref") @db.VarChar(64)
+  ref            String  @db.VarChar(64)
+  toolId         String  @map("tool_id") @db.VarChar(48)
+  definitionHash String  @map("definition_hash") @db.VarChar(64)
+  grantHash      String  @map("grant_hash") @db.VarChar(64)
+
+  slot PluginReadSlot @relation(fields: [userId, installationId, revisionId, bindingRef], references: [userId, installationId, revisionId, bindingRef], onDelete: Cascade, onUpdate: Restrict, map: "plugin_read_links_slot_fk")
+
+  @@unique([userId, installationId, revisionId, ref], map: "plugin_read_links_ref_key")
+  @@index([userId, installationId, revisionId, bindingRef], map: "plugin_read_links_slot_idx")
+  @@map("plugin_read_links")
+}

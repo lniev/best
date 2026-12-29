@@ -1,0 +1,44 @@
+{
+  "name": "@best/api-client",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./generated": {
+      "types": "./dist/generated/index.d.ts",
+      "import": "./dist/generated/index.js"
+    }
+  },
+  "scripts": {
+    "prepare": "pnpm run build",
+    "api:generate": "orval && pnpm run build",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && tsc -p test/tsconfig.json && node --test \"test/unit/**/!(*.types).spec.ts\""
+  },
+  "dependencies": {
+    "@best/auth-client": "workspace:*",
+    "@best/contracts": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.8",
+    "react": "^19.3.1"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": { "optional": true },
+    "react": { "optional": true }
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "5.108.8",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "orval": "8.54.0",
+    "react": "19.3.1",
+    "typescript": "^6.0.2"
+  }
+}

@@ -1,0 +1,163 @@
+.refresh,
+.local,
+.actions,
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.actions button {
+  padding: 7px 11px;
+  min-height: 36px;
+  background: var(--control);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.refresh {
+  padding: 6px;
+  min-height: 28px;
+  margin-left: auto;
+  border-radius: 8px;
+  color: var(--mut);
+  background: transparent;
+}
+
+.local {
+  gap: 6px;
+  padding: 0 10px;
+  min-height: 32px;
+  background: var(--control);
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.actions {
+  flex-wrap: wrap;
+}
+.actions button:hover,
+.refresh:hover,
+.local:hover {
+  background: var(--sel);
+}
+
+.feedback {
+  margin-bottom: 18px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+:global(main[aria-label="扩展中心"]) .feedback {
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.feedback button,
+.section [role="alert"] button {
+  text-decoration: underline;
+}
+.feedback[role="alert"],
+.danger {
+  color: var(--danger);
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.section:not(form > .section) {
+  margin-bottom: 22px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.section h2 {
+  font-size: 16px;
+  font-weight: 630;
+}
+.help,
+.section p {
+  color: color-mix(in srgb, var(--fg) 22%, var(--mut));
+  line-height: 1.65;
+}
+.help {
+  font-size: 13px;
+}
+.section ul {
+  width: 100%;
+}
+.tool {
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.tool:last-child {
+  padding-bottom: 0;
+}
+.tool bdi {
+  font-weight: 600;
+}
+.status {
+  display: inline-block;
+  margin-left: 9px;
+  font-size: 12px;
+  color: var(--mut);
+}
+.status[data-enabled="true"] {
+  color: light-dark(#207a2a, #7dd691);
+}
+.toolAction {
+  min-height: 36px;
+  padding: 6px 15px;
+  background: var(--control);
+  font-weight: 540;
+}
+.toolAction:hover {
+  background: var(--sel);
+}
+dialog button.accept {
+  color: var(--base);
+  background: var(--fg);
+}
+.reviewLine {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 14px;
+  padding-block: 4px;
+  line-height: 1.55;
+}
+.reviewLine bdi,
+.caution {
+  color: var(--fg);
+}
+.caution {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin: 12px 0 6px;
+}
+.tool p {
+  font-size: 13px;
+  margin-top: 3px;
+}
+@media (max-width: 729px) {
+  .actions button,
+  .toolAction {
+    min-height: 40px;
+  }
+}
+
+@media (pointer: coarse) {
+  .refresh {
+    padding: 12px;
+    min-height: 40px;
+  }
+
+  .local {
+    min-height: 40px;
+    padding-inline: 14px;
+  }
+}

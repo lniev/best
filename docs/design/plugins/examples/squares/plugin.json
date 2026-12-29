@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "squares",
+  "name": "平方计算",
+  "packageVersion": "1.0.0",
+  "sdkMajor": 1,
+  "hostedOperations": [
+    {
+      "target": "math.squares",
+      "progressView": "progress"
+    }
+  ],
+  "entrypoints": {
+    "sidebar": {
+      "view": "main"
+    },
+    "chat": {
+      "cards": [
+        "progress"
+      ],
+      "panels": [
+        "main"
+      ]
+    }
+  },
+  "views": [
+    {
+      "id": "main",
+      "surface": "workspace",
+      "kind": "page",
+      "source": {
+        "type": "bundle",
+        "path": "ui/index.html"
+      }
+    },
+    {
+      "id": "progress",
+      "surface": "message",
+      "kind": "declarative",
+      "component": "taskCard",
+      "openView": "main"
+    }
+  ],
+  "permissions": [
+    {
+      "view": "main",
+      "action": "services.call",
+      "target": "math.squares"
+    },
+    {
+      "view": "main",
+      "action": "tasks.observe",
+      "target": "math.squares"
+    },
+    {
+      "view": "main",
+      "action": "tasks.cancel",
+      "target": "math.squares"
+    },
+    {
+      "view": "main",
+      "action": "tasks.readResult",
+      "target": "math.squares"
+    },
+    {
+      "view": "progress",
+      "action": "views.open",
+      "target": "main"
+    }
+  ]
+}

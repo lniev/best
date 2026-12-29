@@ -1,0 +1,134 @@
+.card {
+  container: approval / inline-size;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  color: var(--text);
+  background: var(--field);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.card header,
+.card footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.card header svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--warn);
+}
+.card strong {
+  font-weight: 550;
+}
+.card > bdi,
+.card p {
+  display: block;
+  color: var(--label);
+  font-size: 12px;
+}
+.card > bdi {
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card pre {
+  max-height: clamp(56px, 16dvh, 144px);
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  background: var(--shade);
+  color: var(--text);
+  padding: 8px 10px;
+  margin: 7px 0;
+  font: 12px/1.6 var(--font-system-mono);
+}
+.card footer {
+  flex-wrap: wrap;
+  margin-top: 9px;
+  justify-content: flex-end;
+}
+.card .network {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--label);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.card .network input {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--text);
+}
+.card button {
+  color: var(--text);
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.card button:first-child {
+  margin-right: auto;
+  border-color: transparent;
+  color: var(--label);
+}
+.card button[data-primary="true"] {
+  background: var(--text);
+  color: var(--paper);
+}
+.card button[data-primary="true"]:enabled:hover {
+  background: color-mix(in srgb, var(--text) 85%, var(--paper));
+}
+.card .persist {
+  margin: 4px 0 0;
+  color: var(--warn);
+}
+@container approval (max-width:360px) {
+  .card footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .card button[data-approval-choice] {
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+  }
+  .card button:first-child {
+    margin-right: 0;
+    border-color: var(--line);
+    color: var(--text);
+  }
+}
+@container approval (max-width:288px) {
+  .card footer {
+    gap: 4px;
+  }
+  .card button {
+    padding: 5px 6px;
+    font-size: 12px;
+  }
+}
+@container approval (max-width:204px) {
+  .card footer {
+    grid-template-columns: 1fr;
+  }
+  .card button[data-approval-choice] {
+    width: 100%;
+    justify-content: center;
+  }
+}

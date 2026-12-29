@@ -1,0 +1,26 @@
+// Cloud turn job state for resumable assistant turns. This table holds only
+// execution bookkeeping: it must never store the question, attachments,
+// credentials, or model reasoning; those stay in their own authorized stores.
+model CloudTurnJob {
+  assistantId         String    @id @map("assistant_id") @db.Uuid
+  userId              Int       @map("user_id")
+  sessionId           String    @map("session_id") @db.Uuid
+  conversationId      String    @map("conversation_id") @db.Uuid
+  ownerId             String    @map("owner_id") @db.Uuid
+  leaseUntil          DateTime  @map("lease_until") @db.Timestamptz(3)
+  deadlineAt          DateTime  @map("deadline_at") @db.Timestamptz(3)
+  stopRequested       Boolean   @default(false) @map("stop_requested")
+  attempts            Int       @default(0)
+  phase               String
+  reference           Json      @db.JsonB
+  previousAssistantId String?   @map("previous_assistant_id") @db.Uuid
+  calls               Int       @default(0)
+  tokens              Int       @default(0)
+  bytes               Int       @default(0)
+
+  assistant Message @relation(fields: [assistantId], references: [id], onDelete: Cascade)
+
+  @@index([leaseUntil])
+  @@index([userId])
+  @@map("cloud_turn_jobs")
+}

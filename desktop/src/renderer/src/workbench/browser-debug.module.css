@@ -1,0 +1,496 @@
+/* 调试面板与本地服务面板样式。参考 Orca desktop 浏览器面板风格，
+   许可见 desktop/third-party/orca-LICENSE.txt（MIT）。 */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  background: var(--side);
+  color: var(--text);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.panel.dragging {
+  user-select: none;
+  cursor: ns-resize;
+}
+
+.handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 8px;
+  flex: 0 0 auto;
+  cursor: ns-resize;
+  background: transparent;
+}
+
+.handle:hover .grip,
+.handle:focus-visible .grip {
+  background: var(--accent);
+}
+
+.grip {
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.12s ease;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tabActive {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tabCount {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: 1 1 180px;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--base);
+  color: var(--faint);
+}
+
+.search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.search input::placeholder {
+  color: var(--faint);
+}
+
+.iconBtn,
+.textBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.iconBtn {
+  width: 24px;
+  padding: 0;
+}
+
+.textBtn {
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.iconBtn:hover,
+.textBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.iconBtn:disabled,
+.textBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.iconBtnActive,
+.textBtnActive {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+}
+
+.notice {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-top: 1px solid var(--line);
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 72px;
+  padding: 12px;
+  color: var(--faint);
+  text-align: center;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-left: 2px solid transparent;
+  min-width: 0;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.time {
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.level {
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.source {
+  color: var(--label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+
+.rowLog {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.rowNet {
+  gap: 2px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.message {
+  grid-column: 2 / -1;
+  min-width: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.45;
+}
+
+.tone_error {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+
+.tone_error .level {
+  color: var(--danger);
+}
+
+.tone_warn {
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+
+.tone_warn .level {
+  color: var(--warn);
+}
+
+.tone_ok .level {
+  color: var(--ok, var(--accent));
+}
+
+.tone_info .level,
+.tone_debug .level {
+  color: var(--label);
+}
+
+.tone_muted .level {
+  color: var(--faint);
+}
+
+/* 网络请求行 */
+.row .method {
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+}
+
+.status {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status_error {
+  color: var(--danger);
+}
+
+.status_warn {
+  color: var(--warn);
+}
+
+.status_ok {
+  color: var(--ok, var(--accent));
+}
+
+.status_muted {
+  color: var(--label);
+}
+
+.url {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reqError {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--danger);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.meta {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.footerCount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.footerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.footerBtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.footerBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 本地服务面板 */
+.services {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.servicesHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.servicesTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--label);
+  font-weight: 600;
+}
+
+.serviceList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.serviceItem {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+
+.serviceSource {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--label);
+  font-size: 11px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.serviceUrl {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.openBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.openBtn:hover {
+  background: color-mix(in srgb, var(--accent) 15%, var(--base));
+}
+
+@media (max-width: 280px) {
+  .toolbar {
+    padding: 4px 6px;
+  }
+
+  .row {
+    padding: 4px 6px;
+  }
+
+  .actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}

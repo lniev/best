@@ -1,0 +1,154 @@
+.panel {
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--base);
+  color: var(--fg);
+  font-size: 12px;
+  -webkit-app-region: no-drag;
+}
+.panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.panel[hidden] {
+  display: none;
+}
+.panel[data-session-id] {
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+}
+.bar,
+.panel button,
+.empty,
+.empty span,
+.state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bar {
+  flex: none;
+  min-height: 36px;
+  gap: 9px;
+  padding: 3px 9px 3px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.bar > bdi {
+  flex: 1;
+}
+.bar > bdi {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.bar > span,
+.bar > bdi,
+.empty span {
+  color: var(--mut);
+}
+.state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #28a36e;
+}
+.panel button {
+  cursor: pointer;
+  padding: 5px 7px;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--fg);
+}
+.panel button:enabled:hover {
+  background: var(--sel);
+}
+.panel button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.screen,
+.empty {
+  position: absolute;
+  inset: 8px 6px 4px 14px;
+}
+.screen :global(.xterm) {
+  height: 100%;
+}
+.empty {
+  inset: 0;
+  z-index: 6;
+  justify-content: center;
+  gap: 16px;
+  background: var(--base);
+  flex-wrap: wrap;
+  padding: 12px;
+  overflow: auto;
+}
+.empty button {
+  border: 1px solid var(--line);
+  padding-inline: 11px;
+}
+.error {
+  color: color-mix(in srgb, #dc5555 72%, var(--fg));
+  padding: 4px 14px;
+}
+.tabs {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.panel .tabs button {
+  padding: 4px 8px;
+  color: var(--mut);
+}
+.panel .tabs button[aria-selected="true"] {
+  background: var(--sel);
+  color: var(--fg);
+}
+.bar button:focus-visible {
+  outline: 2px solid var(--mut);
+  outline-offset: -1px;
+}
+.screen[hidden] {
+  display: none;
+}
+.notice {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: var(--base);
+  color: var(--mut);
+}
+@container (max-width: 420px) {
+  .bar {
+    padding-inline: 5px;
+    gap: 4px;
+  }
+  .panel .tabs button {
+    padding-inline: 5px;
+  }
+  .bar > span {
+    white-space: nowrap;
+  }
+}
+@container (max-width: 315px) {
+  .bar > .state,
+  .tabs svg {
+    display: none;
+  }
+}

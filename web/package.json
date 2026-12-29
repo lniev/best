@@ -1,0 +1,36 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 4311",
+    "api:generate": "pnpm --filter @best/api-client run api:generate",
+    "build": "next build",
+    "start": "next start -p 4311",
+    "lint": "eslint",
+    "test": "tsc -p test/tsconfig.json && node --import ./test/register.mjs --test \"test/unit/**/!(*.types).spec.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@best/api-client": "workspace:*",
+    "@best/auth-client": "workspace:*",
+    "@best/contracts": "workspace:*",
+    "@best/workspace": "workspace:*",
+    "@tanstack/react-query": "5.108.8",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  },
+  "packageManager": "pnpm@11.21.0"
+}

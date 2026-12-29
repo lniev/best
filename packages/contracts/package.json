@@ -1,0 +1,29 @@
+{
+  "name": "@best/contracts",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./skill-package": {
+      "types": "./dist/agent/skill-package.d.ts",
+      "import": "./dist/agent/skill-package.js"
+    }
+  },
+  "scripts": {
+    "prepare": "pnpm run build",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && node --test \"test/unit/**/*.spec.js\""
+  },
+  "dependencies": {
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.2"
+  }
+}

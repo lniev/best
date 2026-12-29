@@ -1,0 +1,279 @@
+import { searchTexts } from "./sidebar-source";
+import type {
+  LocalBranch,
+  LocalProject,
+  LocalSnapshot,
+  LocalTask,
+} from "@best/desktop-sdk";
+import { conversations, recentProjects } from "./selection";
+import { listingTasks } from "./branch-state";
+
+export type Thread = ReturnType<typeof conversations>[number] & {
+  status: LocalTask["status"];
+  depth: number;
+  matchesSearch?: boolean;
+  hasChildren: boolean;
+  branchKind?: LocalBranch["kind"];
+  parentConversationId?: string;
+};
+export type ProjectSession = {
+  id: string;
+  projectId: string;
+  title: string;
+  kind: "terminal" | "draft";
+  agentId?: LocalTask["agentId"];
+  phase?: "idle" | "starting" | "running" | "stopping" | "exited";
+};
+export type Workspace = {
+  project: LocalProject;
+  threads: Thread[];
+  sessions: ProjectSession[];
+  // Available without materializing a collapsed tree.
+  count?: number;
+  status?: LocalTask["status"];
+};
+
+const priority = {
+  waiting: 4,
+  running: 3,
+  queued: 2,
+  scheduled: 1,
+  completed: 0,
+  failed: 0,
+  cancelled: 0,
+  interrupted: 0,
+};
+
+export function attention(threads: readonly Pick<Thread, "status">[]) {
+  // A follow-up may already be queued while a previous turn needs approval.
+  return threads.reduce<LocalTask["status"] | undefined>(
+    (status, row) =>
+      !status || priority[row.status] > priority[status] ? row.status : status,
+    undefined,
+  );
+}
+
+type FlatThread = Omit<Thread, "depth" | "hasChildren">;
+
+function treeOrder(
+  flat: readonly FlatThread[],
+  activities: ReadonlyMap<string, number>,
+): Thread[] {
+  const byConversation = new Map(
+    flat.map((row) => [row.first.conversationId, row]),
+  );
+  const children = new Map<string, FlatThread[]>();
+  const roots: FlatThread[] = [];
+  for (const row of flat) {
+    const parent = row.parentConversationId;
+    if (
+      parent &&
+      parent !== row.first.conversationId &&
+      byConversation.has(parent)
+    ) {
+      const siblings = children.get(parent) ?? [];
+      siblings.push(row);
+      children.set(parent, siblings);
+    } else roots.push(row);
+  }
+  for (const siblings of children.values()) {
+    siblings.sort(
+      (a, b) =>
+        (activities.get(b.first.conversationId) ?? 0) -
+        (activities.get(a.first.conversationId) ?? 0),
+    );
+  }
+  const newest = new Map<string, number>();
+  function latestUnder(conversationId: string): number {
+    const cached = newest.get(conversationId);
+    if (cached !== undefined) return cached;
+    let latest = activities.get(conversationId) ?? 0;
+    for (const child of children.get(conversationId) ?? [])
+      latest = Math.max(latest, latestUnder(child.first.conversationId));
+    newest.set(conversationId, latest);
+    return latest;
+  }
+  roots.sort(
+    (a, b) =>
+      latestUnder(b.first.conversationId) - latestUnder(a.first.conversationId),
+  );
+  const ordered: Thread[] = [];
+  const seen = new Set<string>();
+  function walk(row: FlatThread, depth: number) {
+    const id = row.first.conversationId;
+    if (seen.has(id)) return;
+    seen.add(id);
+    const kids = children.get(id) ?? [];
+    ordered.push({ ...row, depth, hasChildren: kids.length > 0 });
+    for (const kid of kids) walk(kid, depth + 1);
+  }
+  for (const root of roots) walk(root, 0);
+  // Defensive: cycles or orphans are appended only if reachable above missed them.
+  for (const row of flat) {
+    if (!seen.has(row.first.conversationId)) walk(row, 0);
+  }
+  return ordered;
+}
+
+type ProjectSnapshot = Pick<LocalSnapshot, "projects" | "tasks" | "branches">;
+export function projectGroups(
+  snapshot: ProjectSnapshot,
+  query: string,
+  sessions: readonly ProjectSession[] = [],
+) {
+  return createProjectListing(snapshot)(query, sessions);
+}
+
+// Reuse the same ordered tree across search edits and temporary tab changes.
+// A collapsed workspace needs only its count and highest-priority status.
+export function createProjectListing({
+  projects,
+  tasks,
+  branches,
+}: ProjectSnapshot) {
+  const live = new Map<string, LocalTask["status"]>();
+  const activities = new Map<string, number>();
+  const branchByConversation = new Map<string, LocalBranch>();
+  for (const branch of branches ?? [])
+    branchByConversation.set(branch.id, branch);
+  for (const task of tasks) {
+    const id = task.conversationId;
+    if (priority[task.status] > priority[live.get(id) ?? "completed"])
+      live.set(id, task.status);
+    activities.set(id, Math.max(activities.get(id) ?? 0, task.createdAt));
+  }
+  for (const branch of branches ?? []) {
+    activities.set(
+      branch.id,
+      Math.max(activities.get(branch.id) ?? 0, branch.createdAt),
+    );
+  }
+  const rows = new Map<string, FlatThread[]>();
+  for (const thread of conversations(listingTasks({ tasks, branches }))) {
+    const { first, latest } = thread;
+    const branch = branchByConversation.get(first.conversationId);
+    const bucket = rows.get(first.projectId) ?? [];
+    bucket.push({
+      ...thread,
+      status: live.get(first.conversationId) ?? latest.status,
+      branchKind: branch?.kind,
+      parentConversationId: branch?.parentConversationId,
+    });
+    rows.set(first.projectId, bucket);
+  }
+
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const sorted = recentProjects(projects);
+  const workspaces = new Map(
+    sorted.map((project) => {
+      const flat = rows.get(project.id) ?? [];
+      let ordered: Thread[] | undefined;
+      return [
+        project.id,
+        {
+          count: flat.length,
+          status: attention(flat),
+          get threads() {
+            return (ordered ??= treeOrder(flat, activities));
+          },
+        },
+      ] as const;
+    }),
+  );
+
+  return (
+    query: string,
+    sessions: readonly ProjectSession[],
+    indexedHits?: ReadonlySet<string>,
+  ) => {
+    const needle = query.trim().toLocaleLowerCase();
+    const matches = (value: string) =>
+      value.toLocaleLowerCase().includes(needle);
+    const named = new Set(
+      projects
+        .filter((p) => matches(p.alias || "") || matches(p.name))
+        .map((p) => p.id),
+    );
+    const hits = new Set(indexedHits);
+
+    if (needle) {
+      if (!indexedHits) {
+        for (const task of tasks) {
+          if (
+            !hits.has(task.conversationId) &&
+            searchTexts(task).some(matches)
+          )
+            hits.add(task.conversationId);
+        }
+      }
+      for (const b of branches ?? []) if (matches(b.title)) hits.add(b.id);
+    }
+    // Drafts and terminals are temporary tabs. Only their titles are searchable.
+    const temporary = new Map<string, ProjectSession[]>();
+    for (const session of sessions) {
+      if (needle && !matches(session.title)) continue;
+      const bucket = temporary.get(session.projectId) ?? [];
+      bucket.push(session);
+      temporary.set(session.projectId, bucket);
+    }
+
+    // Group only by main-process registration. A missing parent must never hide a checkout.
+    const groups = new Map<
+      string,
+      { root: LocalProject; workspaces: Workspace[]; nested: boolean }
+    >();
+    for (const project of sorted) {
+      const parent =
+        project.parentProjectId && byId.get(project.parentProjectId);
+      const root = parent || project;
+      let group = groups.get(root.id);
+      if (!group) {
+        group = { root, workspaces: [], nested: false };
+        groups.set(root.id, group);
+      }
+      if (parent) group.nested = true;
+      const all = named.has(project.id) || named.has(root.id);
+      const tree = workspaces.get(project.id)!;
+      const tabs = temporary.get(project.id) ?? [];
+      if (!needle) {
+        const row: Workspace = {
+          project,
+          sessions: tabs,
+          count: tree.count + tabs.length,
+          status: tree.status,
+          get threads() {
+            return tree.threads;
+          },
+        };
+        if (parent) group.workspaces.push(row);
+        else group.workspaces.unshift(row);
+        continue;
+      }
+      const ordered = tree.threads;
+      let threads = ordered;
+      if (!all) {
+        // Keep matches plus every ancestor of a match so the hierarchy stays navigable.
+        const keep = new Set<string>();
+        for (const row of ordered) {
+          if (!hits.has(row.first.conversationId)) continue;
+          let id: string | undefined = row.first.conversationId;
+          while (id && !keep.has(id)) {
+            keep.add(id);
+            id = branchByConversation.get(id)?.parentConversationId;
+          }
+        }
+        threads = ordered
+          .filter((row) => keep.has(row.first.conversationId))
+          .map((row) => ({
+            ...row,
+            matchesSearch: hits.has(row.first.conversationId),
+          }));
+      }
+      if (!all && !threads.length && !tabs.length) continue;
+      const row = { project, threads, sessions: tabs };
+      if (parent) group.workspaces.push(row);
+      else group.workspaces.unshift(row);
+    }
+    return [...groups.values()].filter((group) => group.workspaces.length);
+  };
+}

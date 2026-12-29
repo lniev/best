@@ -1,0 +1,25 @@
+// Per-user cloud files stored inline. Content is deduplicated per user by
+// SHA-256 digest; ownership is enforced through the user foreign key.
+model CloudFile {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     Int      @map("user_id")
+  name       String   @db.Text
+  kind       String   @db.Text
+  mime       String   @db.Text
+  sizeBytes  Int      @map("size_bytes")
+  body       Bytes    @db.ByteA
+  digest     String   @db.VarChar(64)
+  origin     String   @default("uploaded") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(3)
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  attachments MessageFile[]
+  resourcePages CloudResourcePage[]
+
+  @@unique([userId, id])
+  @@unique([userId, digest])
+  @@index([userId, createdAt, id])
+  @@index([userId, origin, createdAt, id])
+  @@map("cloud_files")
+}

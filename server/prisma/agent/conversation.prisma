@@ -1,0 +1,123 @@
+model Conversation {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               Int       @map("user_id")
+  modelId              String    @map("model_id") @db.Uuid
+  creationModelId      String?   @map("creation_model_id") @db.Uuid
+  clientConversationId String    @map("client_conversation_id") @db.Uuid
+  title                String    @default("新对话")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  pinnedAt             DateTime? @map("pinned_at") @db.Timestamptz(3)
+  deletedAt            DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  model    AiModel   @relation("CurrentModel", fields: [modelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  creationModel AiModel? @relation("CreationModel", fields: [creationModelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  messages Message[]
+  summaries ConversationSummary[]
+  messageFiles MessageFile[]
+  executionImages ExecutionImage[]
+
+  @@unique([userId, clientConversationId])
+  @@unique([userId, id])
+  // The partial expression index conversations_visible_order_idx lives in SQL.
+  @@index([userId, updatedAt(sort: Desc), id(sort: Desc)])
+  @@map("conversations")
+}
+
+enum MessageRole {
+  user
+  assistant
+}
+
+enum MessageStatus {
+  generating
+  completed
+  stopped
+  failed
+}
+
+model Message {
+  id              String        @id @default(uuid()) @db.Uuid
+  conversationId  String        @map("conversation_id") @db.Uuid
+  modelId         String?       @map("model_id") @db.Uuid
+  sequence        Int
+  role            MessageRole
+  content         String
+  parts           Json?         @db.JsonB
+  partsVersion    Int?          @map("parts_version") @db.SmallInt
+  revision        Int           @default(0)
+  status          MessageStatus
+  parentId        String?       @map("parent_id") @db.Uuid
+  retryOf         String?       @map("retry_of") @db.Uuid
+  clientMessageId String        @map("client_message_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  toolHistory    Json?   @map("tool_history") @db.JsonB
+  activities     Json?   @db.JsonB
+  requestedMcp   Json?   @map("requested_mcp") @db.JsonB
+  attachmentMeta Json?   @map("attachment_meta") @db.JsonB
+  mcpHistoryHash String? @map("mcp_history_hash") @db.VarChar(64)
+
+  conversation  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  model         AiModel?       @relation(fields: [modelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  parent        Message?       @relation("Answers", fields: [conversationId, parentId], references: [conversationId, id], onDelete: NoAction, onUpdate: NoAction)
+  answers       Message[]      @relation("Answers")
+  previous      Message?       @relation("Retries", fields: [conversationId, retryOf], references: [conversationId, id], onDelete: NoAction, onUpdate: NoAction)
+  retries       Message[]      @relation("Retries")
+  skillUse      MessageSkill?
+  mcpSelections McpSelection[]
+  cloudJob      CloudTurnJob?
+  messageFiles  MessageFile[]
+  executionImages ExecutionImage[]
+
+  @@unique([conversationId, id])
+  @@unique([conversationId, sequence])
+  @@unique([conversationId, clientMessageId, role])
+  @@map("messages")
+}
+
+// Ordered snapshot of the cloud files a user message references. Each row is
+// ownership-checked against the user by the composite foreign keys, so a
+// reference cannot cross users or conversations. Rows cascade with their
+// conversation, message and cloud file.
+model MessageFile {
+  userId         Int    @map("user_id")
+  conversationId String @map("conversation_id") @db.Uuid
+  messageId      String @map("message_id") @db.Uuid
+  fileId         String @map("file_id") @db.Uuid
+  position       Int
+
+  conversation Conversation @relation(fields: [userId, conversationId], references: [userId, id], onDelete: Cascade, onUpdate: Cascade)
+  message      Message      @relation(fields: [conversationId, messageId], references: [conversationId, id], onDelete: Cascade, onUpdate: Cascade)
+  cloudFile    CloudFile    @relation(fields: [userId, fileId], references: [userId, id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([messageId, position])
+  @@index([userId, fileId])
+  @@index([conversationId, messageId])
+  @@map("message_files")
+}
+
+// Images viewed by a local execution and attributed to a conversation message.
+// Ownership is enforced by the composite foreign keys, so a row cannot cross
+// users or conversations. Rows cascade with their conversation and message.
+model ExecutionImage {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         Int      @map("user_id")
+  conversationId String   @map("conversation_id") @db.Uuid
+  messageId      String   @map("message_id") @db.Uuid
+  digest         String   @db.VarChar(64)
+  mime           String   @db.VarChar(32)
+  original       Bytes    @db.ByteA
+  thumbnail      Bytes    @db.ByteA
+  sizeBytes      Int      @map("size_bytes")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [userId, conversationId], references: [userId, id], onDelete: Cascade, onUpdate: Cascade)
+  message      Message      @relation(fields: [conversationId, messageId], references: [conversationId, id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([messageId, digest])
+  @@index([userId, conversationId])
+  @@map("execution_images")
+}
