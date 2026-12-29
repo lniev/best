@@ -10,9 +10,7 @@ export type NativeChatTextRevealFrames = {
   request: (step: () => void) => number;
   cancel: (frame: number) => void;
   /** How long the last step took to render, timed by the surface around that render alone. */
-  stepCost?: (ms: number) => void;
-  /** Whether this step has been slow enough to show redrawn whole each step. */
-  redrawsWhole?: () => boolean;
+  stepCost: (ms: number) => void;
 };
 
 /** A key or click already waiting for the main thread, where the browser can tell (Chromium). */
@@ -73,186 +71,97 @@ function medianStepCost(costs: readonly number[]): number {
   return sorted[Math.floor((sorted.length - 1) / 2)] ?? 0;
 }
 
-/** A step this slow redraws the whole reply, so stepping it only lengthens each wait. */
-export const NATIVE_CHAT_WHOLE_REDRAW_STEP_MS = 100;
-/** A wait longer than this many frames sleeps on a timer instead of asking for every frame. */
-const PARK_FRAMES = 2;
-/** Hidden windows get no animation frames, so a timer steps them a little after each step is due. */
+// Allow an expensive frame or pending input to defer work, but keep up with
+// the stream as soon as the browser can paint again.
+const MAX_WAIT_MS = 32;
 const HIDDEN_STEP_MS = 100;
-/** While input is waiting, a reply never goes untouched for longer than this. */
-const INPUT_DEFER_MS = 100;
 
 type RevealRow = {
   stepCosts: number[];
-  redrawsWhole: boolean;
   steppedAt: number;
-  /** The time the row started waiting for input rather than for its spacing. */
-  deferredAt?: number;
-  waiting?: { id: number; step: () => void };
+  waiting?: { id: number; step: () => void; since: number };
 };
 
-/** One clock for every revealing reply in a window, the standard way to pace many animations: one
- *  frame loop steps at most one reply a frame, so steps never pile into one long frame, and each
- *  reply's spacing splits the busy share across all replies waiting to step. Returns each reply's
- *  frames. */
+/** Share a frame between cheap visible replies. Give older requests the
+ *  first chance to render if the last frame ran out of budget. */
 export function createNativeChatRevealScheduler(
   stepMs: number,
   busyShare = 1,
-  /** Input is waiting to be handled: a frame with input waiting steps no reply, so typing goes first. */
   inputPending: () => boolean = () => false,
 ): () => NativeChatTextRevealFrames {
-  // Replies with a step waiting; a reply between reveals costs the others nothing.
   const waiting = new Set<RevealRow>();
-  let lastFrame: number | undefined;
   const gaps: number[] = [];
+  let lastFrame: number | undefined;
   let period = FRAME_MS;
   let nextId = 0;
   let frame: number | undefined;
-  let park: ReturnType<typeof setTimeout> | undefined;
-  let hidden: ReturnType<typeof setTimeout> | undefined;
-  const requestFrame = (step: (frameStart: number) => void): number =>
-    window.requestAnimationFrame(step);
-  const cancelFrame = (id: number): void => window.cancelAnimationFrame(id);
-  // No ceiling: replies that render slowly together take no more than one share of the thread.
-  const spacing = (): number => {
-    let cost = 0;
-    for (const row of waiting) {
-      cost += medianStepCost(row.stepCosts);
-    }
-    return Math.max(stepMs, cost / busyShare);
-  };
-  const nextRow = (): RevealRow | undefined => {
-    let next: RevealRow | undefined;
-    for (const row of waiting) {
-      if (!next || row.steppedAt < next.steppedAt) {
-        next = row;
-      }
-    }
-    return next;
-  };
-  const fire = (row: RevealRow, at: number): void => {
-    const step = row.waiting!.step;
-    row.waiting = undefined;
-    row.deferredAt = undefined;
-    waiting.delete(row);
-    // Callbacks ahead of this one in the frame may have run long; spacing counts from now.
-    row.steppedAt = Math.max(at, clockNow());
-    step();
-  };
-  /** Input is waiting, but a row that has waited for it too long is not held back forever. */
-  const inputBlocks = (row: RevealRow, at: number): boolean => {
-    if (!inputPending()) {
-      row.deferredAt = undefined;
-      return false;
-    }
-    row.deferredAt ??= at;
-    return at - row.deferredAt < INPUT_DEFER_MS;
-  };
-  const schedule = (from: number): void => {
-    clearTimeout(park);
-    clearTimeout(hidden);
-    park = undefined;
-    hidden = undefined;
-    const row = nextRow();
-    if (!row) {
-      if (frame !== undefined) {
-        cancelFrame(frame);
-        frame = undefined;
-      }
-      lastFrame = undefined;
-      return;
-    }
-    const due = row.steppedAt + spacing();
-    // A hidden window has no frames; its replies still step, a little later.
-    hidden = setTimeout(
-      () => {
-        hidden = undefined;
-        const next = nextRow();
-        if (next) {
-          fire(next, clockNow());
-        }
-        schedule(clockNow());
-      },
-      Math.max(0, due - from) + HIDDEN_STEP_MS,
-    );
-    if (frame !== undefined) {
-      return;
-    }
-    if (!hasWindow()) {
-      // No display to draw on: the hidden timer above still steps the rows.
-      return;
-    }
-    // Frames between steps are only waited through: a long wait sleeps until a frame before the step.
-    // Waking two frames early leaves a gap between frames to keep reading the display's rate.
-    if (due - from > (PARK_FRAMES + 1) * period) {
-      lastFrame = undefined;
-      park = setTimeout(
-        () => {
-          park = undefined;
-          frame = requestFrame(onFrame);
-        },
-        due - from - PARK_FRAMES * period,
-      );
-      return;
-    }
-    frame = requestFrame(onFrame);
-  };
-  const onFrame = (frameStart: number): void => {
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+
+  function clear() {
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    clearTimeout(fallback);
     frame = undefined;
-    // A gap past two of the slowest frames is a restart after idling, not the display's rate.
-    if (lastFrame !== undefined && frameStart - lastFrame <= 2 * MAX_FRAME_MS) {
-      gaps.push(frameStart - lastFrame);
-      if (gaps.length > FRAME_GAP_SAMPLES) {
-        gaps.shift();
-      }
+    fallback = undefined;
+  }
+
+  function schedule() {
+    if (!waiting.size || fallback !== undefined) return;
+    if (hasWindow()) frame = window.requestAnimationFrame(tick);
+    // Some embedded windows stop receiving frames before visibility changes.
+    fallback = setTimeout(() => tick(clockNow()), HIDDEN_STEP_MS);
+  }
+
+  function tick(at: number) {
+    clear();
+    if (lastFrame !== undefined && at > lastFrame && at - lastFrame <= 2 * MAX_FRAME_MS) {
+      gaps.push(at - lastFrame);
+      if (gaps.length > FRAME_GAP_SAMPLES) gaps.shift();
       period = displayFramePeriod(gaps);
     }
-    lastFrame = frameStart;
-    // The first frame at or after a step's time, so no step comes sooner than its spacing.
-    const row = nextRow();
-    if (
-      row &&
-      frameStart >= row.steppedAt + spacing() &&
-      !inputBlocks(row, frameStart)
-    ) {
-      fire(row, frameStart);
+    lastFrame = at;
+    const pending = inputPending();
+    let budget = period * busyShare;
+    let painted = false;
+    // A step may enqueue its next frame. Never execute that callback here.
+    const limit = nextId;
+    for (const row of [...waiting]) {
+      const request = row.waiting;
+      if (!request || request.id > limit) continue;
+      const cost = medianStepCost(row.stepCosts);
+      if (at - request.since < MAX_WAIT_MS) {
+        const gap = Math.max(stepMs, Math.min(MAX_WAIT_MS, cost / busyShare));
+        if (pending || at < row.steppedAt + gap || (painted && cost > budget)) continue;
+      }
+      waiting.delete(row);
+      row.waiting = undefined;
+      row.steppedAt = at;
+      budget -= cost;
+      painted = true;
+      request.step();
     }
-    schedule(clockNow());
-  };
+    schedule();
+  }
+
   return () => {
-    const row: RevealRow = {
-      stepCosts: [],
-      redrawsWhole: false,
-      steppedAt: -Infinity,
-    };
+    const row: RevealRow = { stepCosts: [], steppedAt: -Infinity };
     return {
       now: clockNow,
       stepCost: (ms) => {
         row.stepCosts.push(Math.max(0, ms));
-        if (row.stepCosts.length > STEP_COST_SAMPLES) {
-          row.stepCosts.shift();
-        }
-        // Once over the line the reply stays there, so it doesn't switch back and forth.
-        row.redrawsWhole ||=
-          row.stepCosts.length === STEP_COST_SAMPLES &&
-          medianStepCost(row.stepCosts) > NATIVE_CHAT_WHOLE_REDRAW_STEP_MS;
+        if (row.stepCosts.length > STEP_COST_SAMPLES) row.stepCosts.shift();
       },
-      redrawsWhole: () => row.redrawsWhole,
       request: (step) => {
         const id = ++nextId;
-        row.waiting = { id, step };
-        row.deferredAt = undefined;
+        row.waiting = { id, step, since: clockNow() };
         waiting.add(row);
-        schedule(clockNow());
+        schedule();
         return id;
       },
       cancel: (id) => {
-        if (row.waiting?.id === id) {
-          row.waiting = undefined;
-          row.deferredAt = undefined;
-          waiting.delete(row);
-          schedule(clockNow());
-        }
+        if (row.waiting?.id !== id) return;
+        row.waiting = undefined;
+        waiting.delete(row);
+        if (!waiting.size) clear();
       },
     };
   };

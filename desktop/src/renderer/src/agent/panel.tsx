@@ -353,7 +353,6 @@ export function AgentWorkspace({
     projectBusy: busy,
     queueable,
     queued,
-    atLimit,
     executing,
     pending,
     approval,
@@ -646,10 +645,7 @@ export function AgentWorkspace({
     !unavailable &&
     !picker.pending &&
     !mismatch &&
-    (!!steerId ||
-      (queueable
-        ? queued.length < 10 && !minutes
-        : !pending && (!atLimit || minutes > 0))) &&
+    (!!steerId || (queueable ? queued.length < 10 && !minutes : !pending)) &&
     !!agent &&
     project?.authorized &&
     !!model &&
@@ -856,9 +852,8 @@ export function AgentWorkspace({
 
   async function review(draft: ReviewDraft): Promise<boolean> {
     if (!showingLocal || !agent || !model || !project?.authorized) return false;
-    if (busy || pending || executing.length > 0 || queued.length > 0)
+    if (busy || pending || executing.length > 0 || queued.length > 0 || delay)
       return false;
-    if (atLimit || delay) return false;
     const taskId = crypto.randomUUID();
     const context: LocalContext[] = [
       {
@@ -1625,11 +1620,6 @@ export function AgentWorkspace({
                     此任务正在排队等待确认。
                   </p>
                 )}
-                {atLimit && !pending && (
-                  <p className={styles.notice} role="status">
-                    已有 4 个本机任务执行中，可预约稍后启动。
-                  </p>
-                )}
                 {mismatch && (
                   <p role="alert" className={styles.error}>
                     {mismatch}
@@ -1798,7 +1788,7 @@ export function AgentWorkspace({
                     <p className={styles.notice}>
                       {invalidDelay
                         ? "请输入 1 至 1440 之间的整数。"
-                        : "请保持应用运行。到时如目录被占用或已达并行上限，将等待空闲。"}
+                        : "请保持应用运行。到时如会话或目录被占用，将等待空闲。"}
                     </p>
                   )}
                 </form>

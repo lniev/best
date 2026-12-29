@@ -1,5 +1,6 @@
 import { useLayoutEffect, useEffectEvent, useRef, useState } from "react";
 import type { UIMessageChunk } from "ai";
+import { ApiError } from "@best/api-client";
 import type {
   AgentUsage,
   CloudAttachment,
@@ -24,6 +25,19 @@ export type TemporaryTurn = {
 };
 
 type TemporaryHistory = NonNullable<TemporaryMessage["history"]>;
+type PendingReply = {
+  id: string;
+  controller: AbortController;
+  answer: string;
+  frame?: number;
+};
+
+function cancelPaint(pending: PendingReply) {
+  if (pending.frame === undefined) return;
+  window.cancelAnimationFrame(pending.frame);
+  pending.frame = undefined;
+}
+
 const MAX_HISTORY_ENTRIES = 128;
 const MAX_HISTORY_CHARS = 128000;
 const MAX_CONTENT_CHARS = 16000;
@@ -74,7 +88,7 @@ export function useTemporaryChat(onClose: () => void) {
   const [owner] = useState(() => auth.getSnapshot());
   const [sessionId] = useState(() => crypto.randomUUID());
   const userId = owner.status === "authenticated" ? owner.user.id : null;
-  const active = useRef<AbortController | null>(null);
+  const active = useRef<PendingReply | null>(null);
   const mounted = useRef(false);
   const [turns, setTurns] = useState<TemporaryTurn[]>([]);
   const [draft, setDraft] = useState("");
@@ -93,16 +107,20 @@ export function useTemporaryChat(onClose: () => void) {
     id: string,
     changes: Partial<Pick<TemporaryTurn, "answer" | "status" | "usage">>,
   ) {
-    setTurns((current) =>
-      current.map((item) => (item.id === id ? { ...item, ...changes } : item)),
-    );
+    setTurns((current) => {
+      const last = current.at(-1);
+      if (last?.id !== id || last.status !== "generating") return current;
+      return [...current.slice(0, -1), { ...last, ...changes }];
+    });
   }
 
   // Abort and forget the active request without touching React state.
   function cancel() {
-    const controller = active.current;
+    const pending = active.current;
     active.current = null;
-    controller?.abort();
+    if (!pending) return;
+    cancelPaint(pending);
+    pending.controller.abort();
   }
 
   // A page restored from the browser's back/forward cache must not reveal this chat.
@@ -142,15 +160,12 @@ export function useTemporaryChat(onClose: () => void) {
   }
 
   function stop() {
-    const controller = active.current;
-    if (!controller) return;
+    const pending = active.current;
+    if (!pending) return;
     cancel();
+    if (!isCurrent()) return;
     setSending(false);
-    setTurns((current) => {
-      const last = current.at(-1);
-      if (last?.status !== "generating") return current;
-      return [...current.slice(0, -1), { ...last, status: "stopped" as const }];
-    });
+    patchTurn(pending.id, { answer: pending.answer, status: "stopped" });
   }
 
   function close() {
@@ -190,8 +205,9 @@ export function useTemporaryChat(onClose: () => void) {
     };
 
     const controller = new AbortController();
-    active.current = controller;
     const turnId = body.clientMessageId;
+    const pending: PendingReply = { id: turnId, controller, answer: "" };
+    active.current = pending;
     setTurns((current) => [
       ...current,
       {
@@ -209,8 +225,11 @@ export function useTemporaryChat(onClose: () => void) {
     setError(null);
     setSending(true);
 
-    const current = () =>
-      active.current === controller && auth.getSnapshot() === owner;
+    const current = () => active.current === pending && isCurrent();
+    function paint() {
+      pending.frame = undefined;
+      if (current()) patchTurn(turnId, { answer: pending.answer });
+    }
 
     void (async () => {
       let reader: ReadableStreamDefaultReader<UIMessageChunk> | undefined;
@@ -226,7 +245,6 @@ export function useTemporaryChat(onClose: () => void) {
         );
         if (!current()) return;
         reader = stream.getReader();
-        let text = "";
         let finished = false;
         for (;;) {
           const { done, value } = await reader.read();
@@ -234,32 +252,43 @@ export function useTemporaryChat(onClose: () => void) {
           if (done) break;
           if (!value) continue;
           if (value.type === "text-delta") {
-            text += value.delta;
-            patchTurn(turnId, { answer: text });
+            if (!value.delta) continue;
+            // Drain validated deltas without waiting for a paint. Show the
+            // first text immediately, then publish at most once per frame.
+            const first = !pending.answer;
+            pending.answer += value.delta;
+            if (first) paint();
+            else if (pending.frame === undefined)
+              pending.frame = window.requestAnimationFrame(paint);
           } else if (value.type === "finish") {
             finished = true;
           } else if (value.type === "abort") {
-            patchTurn(turnId, { status: "stopped" });
+            patchTurn(turnId, { answer: pending.answer, status: "stopped" });
             return;
           } else if (value.type === "error") {
             throw new Error(value.errorText);
           }
         }
         if (!current()) return;
-        const completed = finished && text.trim().length > 0;
+        const completed = finished && pending.answer.trim().length > 0;
         patchTurn(turnId, {
-          answer: text,
+          answer: pending.answer,
           status: completed ? "completed" : "failed",
           ...(completed && usage && { usage }),
         });
         if (!completed) setError("回答已结束但未返回内容，请重试。");
       } catch (cause) {
         if (!current()) return;
-        patchTurn(turnId, { status: "failed" });
-        setError(chatError(cause, "回答生成失败，请稍后再试。"));
+        const stopped = cause instanceof ApiError && cause.kind === "abort";
+        patchTurn(turnId, {
+          answer: pending.answer,
+          status: stopped ? "stopped" : "failed",
+        });
+        if (!stopped) setError(chatError(cause, "回答生成失败，请稍后再试。"));
       } finally {
+        cancelPaint(pending);
         void reader?.cancel().catch(() => {});
-        if (active.current === controller) {
+        if (active.current === pending) {
           active.current = null;
           setSending(false);
         }

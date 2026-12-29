@@ -2,14 +2,17 @@ import {
   createContext,
   createElement,
   Fragment,
+  memo,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type CSSProperties,
 } from "react";
 import { Check, CircleAlert, Copy, Plus } from "lucide-react";
 import { code } from "@streamdown/code";
 import {
+  StreamdownContext,
   useIsCodeFenceIncomplete,
   type CodeHighlighterPlugin,
   type ExtraProps,
@@ -61,19 +64,39 @@ export async function copyCode(source: string) {
   }
 }
 
-function CopyCode({ source }: { source: string }) {
-  const [label, setLabel] = useState("复制代码");
-  const pending = label === "复制中";
+type Revision = { source: string; language: string };
+type CodeProps = { revision: Revision };
+
+// Keep the controls mounted while streaming. Feedback belongs to the exact
+// revision acted on, even when a later edit restores the original text.
+function useFeedback(revision: Revision, delay: number) {
+  const [feedback, report] = useState<{ revision: Revision; label: string }>();
   useEffect(() => {
-    if (pending || label === "复制代码") return;
-    const timer = setTimeout(() => setLabel("复制代码"), 2200);
+    if (!feedback || feedback.label === "复制中") return;
+    const timer = setTimeout(
+      () => report((current) => (current === feedback ? undefined : current)),
+      delay,
+    );
     return () => clearTimeout(timer);
-  }, [label, pending]);
+  }, [feedback, delay]);
+  return [
+    feedback?.revision === revision ? feedback.label : "",
+    report,
+  ] as const;
+}
+
+function CopyCode({ revision }: CodeProps) {
+  const { source } = revision;
+  const [feedback, report] = useFeedback(revision, 2200);
+  const label = feedback || "复制代码";
+  const pending = label === "复制中";
 
   async function copy() {
     if (pending || !source) return;
-    setLabel("复制中");
-    setLabel(await copyCode(source));
+    const request = { revision, label: "复制中" };
+    report(request);
+    const label = await copyCode(source);
+    report((current) => (current === request ? { revision, label } : current));
   }
 
   const icon =
@@ -93,27 +116,54 @@ function CopyCode({ source }: { source: string }) {
   );
 }
 
-function CodeText({ source, language }: { source: string; language: string }) {
-  const isIncomplete = useIsCodeFenceIncomplete();
-  const [highlight, setHighlight] = useState<HighlightResult | null>(null);
+// Adjacent text nodes preserve whitespace and selection offsets. Only the
+// last node needs a DOM text update when a long fence grows.
+function plainCode(source: string) {
+  const chunks: string[] = [];
+  for (let start = 0; start < source.length;) {
+    let end = Math.min(start + 2048, source.length);
+    const last = source.charCodeAt(end - 1);
+    if (end < source.length && last >= 0xd800 && last <= 0xdbff) end--;
+    chunks.push(source.slice(start, end));
+    start = end;
+  }
+  return chunks;
+}
+
+function CodeText({ revision }: CodeProps) {
+  const { isAnimating } = useContext(StreamdownContext);
+  const [highlight, setHighlight] = useState<{
+    revision: Revision;
+    result: HighlightResult;
+  }>();
   useEffect(() => {
     let active = true;
     const apply = (next: HighlightResult) => {
-      if (active) setHighlight(next);
+      if (active) setHighlight({ revision, result: next });
     };
-    // Render plain source until Shiki returns cached tokens or calls back.
-    const result = highlightCode(
-      { code: source, language, isIncomplete, themes: replyCode.getThemes() },
-      apply,
-    );
-    if (result) apply(result);
+    const highlight = () => {
+      const result = highlightCode(
+        {
+          code: revision.source,
+          language: revision.language,
+          themes: replyCode.getThemes(),
+        },
+        apply,
+      );
+      if (result) apply(result);
+    };
+    // Streamdown may not flag nested list/quote fences as incomplete. Wait
+    // for a quiet interval there, while static replies highlight immediately.
+    const timer = isAnimating ? setTimeout(highlight, 120) : undefined;
+    if (!isAnimating) highlight();
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [source, language, isIncomplete]);
+  }, [revision, isAnimating]);
 
-  if (!highlight) return source;
-  return highlight.tokens.map((line, index) =>
+  if (highlight?.revision !== revision) return plainCode(revision.source);
+  return highlight.result.tokens.map((line, index) =>
     createElement(
       Fragment,
       { key: index },
@@ -144,20 +194,10 @@ export const CodeAttachmentContext = createContext<AddCode | undefined>(
   undefined,
 );
 
-function AttachCode({
-  source,
-  language,
-}: {
-  source: string;
-  language: string;
-}) {
+function AttachCode({ revision }: CodeProps) {
+  const { source, language } = revision;
   const add = useContext(CodeAttachmentContext);
-  const [result, report] = useState("");
-  useEffect(() => {
-    if (!result) return;
-    const timeout = setTimeout(() => report(""), 3600);
-    return () => clearTimeout(timeout);
-  }, [result]);
+  const [result, report] = useFeedback(revision, 3600);
   if (!add) return null;
   return createElement(
     "div",
@@ -176,7 +216,7 @@ function AttachCode({
           const code = event.currentTarget
             .closest("[data-best-code-block]")
             ?.querySelector<HTMLElement>("pre > code");
-          if (code) report(add(code, source, language));
+          if (code) report({ revision, label: add(code, source, language) });
         },
       },
       createElement(Plus, { "aria-hidden": true, size: 15 }),
@@ -196,8 +236,12 @@ export function MarkdownCode({ node }: ExtraProps) {
   // mdast-to-hast appends one newline to nonempty code. Keep all other whitespace.
   const text = block.children[0];
   const source = text?.type === "text" ? text.value.replace(/\n$/, "") : "";
-  // Reset feedback and late tokens on each revision, keeping the scrollable pre mounted.
-  const key = language + ":" + source;
+  return createElement(CodeBlock, { source, language });
+}
+
+const CodeBlock = memo(function CodeBlock({ source, language }: Revision) {
+  const incomplete = useIsCodeFenceIncomplete();
+  const revision = useMemo(() => ({ source, language }), [source, language]);
   return createElement(
     "div",
     {
@@ -214,8 +258,8 @@ export function MarkdownCode({ node }: ExtraProps) {
         { "data-best-code-language": "" },
         languageNames.get(language.toLowerCase()) ?? language,
       ),
-      createElement(AttachCode, { key: "attach-" + key, source, language }),
-      createElement(CopyCode, { key, source }),
+      createElement(AttachCode, { revision }),
+      createElement(CopyCode, { revision }),
     ),
     createElement(
       "pre",
@@ -223,8 +267,8 @@ export function MarkdownCode({ node }: ExtraProps) {
       createElement(
         "code",
         null,
-        createElement(CodeText, { key, source, language }),
+        incomplete ? plainCode(source) : createElement(CodeText, { revision }),
       ),
     ),
   );
-}
+});

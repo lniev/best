@@ -14,29 +14,19 @@ export type Reveal = {
   /** How many UTF-16 units of `source` may be shown now. */
   shown: number;
   arrivals: RevealArrival[];
-  doneAt?: number;
+  lastAt?: number;
 };
 
-const MAX_MS = 200;
-const TINY_MS = 16;
-const BACKLOG_CHARS = 500;
-const BACKLOG_MS = 115;
-const FINISH_MS = 96;
+const FRAME_BATCH_MS = 24;
+const MAX_MS = 72;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** 1-2 chars take a frame; longer batches take 32 + 4 per char, capped at 200 ms. */
-function spanMs(length: number): number {
-  return length <= 2 ? TINY_MS : Math.min(MAX_MS, 32 + 4 * length);
-}
-
-/** Deadlines are fixed on arrival; finishing and large backlogs only pull them earlier. */
-function capDeadlines(
-  arrivals: RevealArrival[],
-  capMs: number,
-  now: number,
-): RevealArrival[] {
-  const cap = now + capMs;
-  return arrivals.map((a) => (a.deadline > cap ? { ...a, deadline: cap } : a));
+// IPC already batches deltas about once a frame. Do not pace fast arrivals a
+// second time. Interpolate sparse bursts for at most one observed interval.
+function spanMs(length: number, interval: number | undefined): number {
+  if (length <= 2 || (interval !== undefined && interval <= FRAME_BATCH_MS)) return 0;
+  if (interval === undefined && length <= 24) return 0;
+  return Math.min(MAX_MS, interval ?? MAX_MS, 16 + 3 * length);
 }
 
 /** The reveal of a source shown completely at once. */
@@ -51,35 +41,25 @@ export function arrive(
   now: number,
   finished: boolean,
 ): Reveal {
-  if (source === previous.source) {
-    if (finished && previous.arrivals.length === 0) return settled(source);
-    if (!finished || previous.doneAt !== undefined) return previous;
-    return {
-      ...previous,
-      arrivals: capDeadlines(previous.arrivals, FINISH_MS, now),
-      doneAt: now,
-    };
-  }
-  if (!source.startsWith(previous.source)) {
-    return { ...settled(source), ...(finished ? { doneAt: now } : {}) };
-  }
+  if (finished) return settled(source);
+  if (source === previous.source) return previous;
+  if (!source.startsWith(previous.source)) return settled(source);
   const from = previous.source.length;
-  let deadline = now + spanMs(source.length - from);
-  deadline = Math.max(deadline, previous.arrivals.at(-1)?.deadline ?? now);
-  if (finished) deadline = Math.min(deadline, now + FINISH_MS);
-  let arrivals = [
-    ...previous.arrivals,
-    { from, to: source.length, at: now, deadline },
-  ];
-  if (source.length - previous.shown > BACKLOG_CHARS) {
-    arrivals = capDeadlines(arrivals, BACKLOG_MS, now);
-  }
-  if (finished) arrivals = capDeadlines(arrivals, FINISH_MS, now);
+  const interval = previous.lastAt === undefined ? undefined : now - previous.lastAt;
+  const span = spanMs(source.length - from, interval);
+  const deadline = Math.max(now + span, previous.arrivals.at(-1)?.deadline ?? now);
+  const arrival = { from, to: source.length, at: now, deadline };
+  // Several deltas can arrive before a busy frame. Merge due ranges without
+  // postponing the earliest deadline or retaining a queue per token.
+  const due = previous.arrivals[0]?.deadline ?? now;
+  const arrivals = deadline === now
+    ? [{ from: previous.shown, to: source.length, at: due, deadline: due }]
+    : [...previous.arrivals, arrival];
   return {
     ...previous,
     source,
     arrivals,
-    ...(finished ? { doneAt: now } : {}),
+    lastAt: now,
   };
 }
 
@@ -97,7 +77,6 @@ export function advance(previous: Reveal, now: number): Reveal {
     position += (arrival.to - arrival.from) * fraction;
     if (fraction === 1) due = Math.max(due, arrival.to);
   }
-  const complete = previous.doneAt !== undefined;
   let shown = Math.min(
     source.length,
     Math.max(previous.shown, Math.floor(position), due),
@@ -111,7 +90,7 @@ export function advance(previous: Reveal, now: number): Reveal {
         Math.min(source.length, seg.index + seg.segment.length),
       );
   }
-  if (shown > 0 && shown === source.length && !complete) {
+  if (shown > 0 && shown === source.length) {
     // Hold a trailing lone high surrogate until its low half arrives.
     const last = source.charCodeAt(shown - 1);
     if (last >= 0xd800 && last <= 0xdbff) shown -= 1;

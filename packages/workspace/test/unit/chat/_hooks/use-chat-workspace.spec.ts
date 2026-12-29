@@ -348,6 +348,60 @@ function streamingChat(
   };
 }
 
+test("coalesces a fast cloud stream and publishes the last delta with the terminal snapshot", {
+  timeout: 6000,
+}, async (t) => {
+  const { app, begin, finish, turns } = streamingChat(t);
+  await begin();
+  const latest = () => app.view.messages.at(-1)?.content ?? "";
+  await app.wait(() => latest() === "答复");
+  const { stream, id } = turns[0];
+  const started = performance.now();
+  const observed = new Set<string>();
+  let full = "答复";
+  for (let index = 1; index <= 300; index++) {
+    const delta = index % 2 ? "中" : "🌙";
+    stream.enqueue({ type: "text-delta", id, delta });
+    full += delta;
+    const until = started + (index * 1000) / 300;
+    await delay(Math.max(0, until - performance.now()), undefined, { signal: t.signal });
+    const painted = latest();
+    assert(full.startsWith(painted));
+    observed.add(painted);
+  }
+  const ms = performance.now() - started;
+  t.diagnostic(`300 SSE deltas in ${Math.round(ms)} ms, ${observed.size} visible prefixes`);
+  assert(observed.size > 1 && observed.size <= ms / 10 + 4);
+  stream.enqueue({ type: "text-delta", id, delta: "末尾" });
+  // No stored answer can supply the final text if the stream drops it.
+  finish(0, "none");
+  await app.wait(() => !app.view.sending);
+  assert.equal(latest(), full + "末尾");
+  assert.equal(app.view.messages.at(-1)?.status, "completed");
+  assert.equal(turns.length, 1);
+});
+
+for (const end of ["error", "stop"] as const) {
+  test("the cloud stream keeps the buffered tail on " + end, { timeout: 4000 }, async (t) => {
+    const { app, begin, finish, turns } = streamingChat(t);
+    await begin();
+    await app.wait(() => app.view.messages.at(-1)?.content === "答复");
+    const { stream, id } = turns[0];
+    for (const delta of ["甲", "乙", "丙"]) stream.enqueue({ type: "text-delta", id, delta });
+    // Let the SDK apply the deltas without waiting for a throttled render.
+    await setImmediate();
+    if (end === "error") finish(0, "error");
+    else app.view.onStop();
+    await app.wait(() => !app.view.sending);
+    assert.equal(app.view.messages.at(-1)?.content, "答复甲乙丙");
+    assert.equal(app.view.messages.at(-1)?.status, end === "stop" ? "stopped" : "failed");
+    app.switchUser();
+    await delay(32);
+    assert.deepEqual(app.view.messages, []);
+    assert.equal(turns.length, 1);
+  });
+}
+
 test("cloud reasoning effort follows a queued model and resets on model change", async (t) => {
   const { app, begin, enqueue, finish, turns } = streamingChat(t, current.id, true);
   const effortControl = () => {

@@ -149,7 +149,7 @@ export function ProjectTools(props: Props) {
               <bdi>
                 {branchPanel
                   ? project?.alias || project?.name
-                  : "已占用 " + active + " / 4 个名额"}
+                  : "进行中 " + active + " 个"}
               </bdi>
               <button aria-label="关闭弹层" onClick={() => toggle(undefined)}>
                 <X size={15} />

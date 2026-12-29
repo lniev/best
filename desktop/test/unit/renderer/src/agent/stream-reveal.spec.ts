@@ -60,12 +60,41 @@ describe("stream-reveal", () => {
     expect(at(s, 120)).toBe(text);
   });
 
-  it("still animates long finished text: partial at 40ms, complete at 100ms", () => {
+  it("shows the entire final answer immediately even with a burst pending", () => {
     const text = "终".repeat(200);
-    const s = arrive(settled(""), text, 0, true);
-    expect(at(s, 40).length).toBeGreaterThan(0);
-    expect(at(s, 40).length).toBeLessThan(text.length);
-    expect(at(s, 100)).toBe(text);
+    const pending = arrive(settled(""), text, 0, false);
+    expect(prefix(arrive(pending, text, 5, true))).toBe(text);
+    expect(arrive(pending, text + "！", 5, true)).toEqual(settled(text + "！"));
+  });
+
+  it.each(["中", "word"])("keeps up with 300 tokens/s of %s on display frames", (token) => {
+    let state = settled("");
+    for (let frame = 1; frame <= 120; frame++) {
+      const now = frame * 1000 / 60;
+      const text = token.repeat(frame * 5);
+      state = arrive(state, text, now, false);
+      state = advance(state, now + 1);
+      expect(prefix(state)).toBe(text);
+      expect(state.arrivals).toHaveLength(0);
+    }
+  });
+
+  it("coalesces high-frequency arrivals while the main thread is busy", () => {
+    let state = settled("");
+    for (let i = 0; i < 300; i++) {
+      state = arrive(state, state.source + "word", i * 1000 / 300, false);
+    }
+    expect(state.arrivals).toHaveLength(1);
+    expect(at(state, 1000)).toBe("word".repeat(300));
+  });
+
+  it("smooths sparse provider batches and catches up before another 90 ms burst", () => {
+    const start = advance(arrive(settled(""), "A", 0, false), 16);
+    const text = "A" + "字".repeat(27);
+    const next = arrive(start, text, 90, false);
+    expect(at(next, 107).length).toBeGreaterThan(1);
+    expect(at(next, 140).length).toBeLessThan(text.length);
+    expect(at(next, 165)).toBe(text);
   });
 
   it("rewrites non-prefix text synchronously", () => {

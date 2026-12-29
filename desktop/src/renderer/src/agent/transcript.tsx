@@ -242,6 +242,19 @@ export const TaskTurn = memo(function TaskTurn(props: Parameters<typeof MessageT
   return <MessageTurn {...props} />;
 });
 
+// Keep frame updates inside the live Markdown block. Replaying the whole turn
+// here would also render earlier tool rows, file cards and galleries each frame.
+const LiveAnswer = memo(function LiveAnswer({
+  text,
+  onReveal,
+}: {
+  text: string;
+  onReveal?(): void;
+}) {
+  const content = useStreamReveal(text, onReveal);
+  return <ChatAnswer content={content} streaming allowLinks={false} />;
+});
+
 function MessageTurn({
   task,
   agentName,
@@ -299,16 +312,6 @@ function MessageTurn({
     authorized === true;
   const fork = canFork ? () => onFork(task) : undefined;
   const tail = parts.at(-1);
-  const tailSeq = tail?.type === "markdown" && !userParts.has(tail.id) ? tail.sourceSeq ?? null : null;
-  const tailText = tail?.type === "markdown" && tailSeq !== null ? visible(tail.text) : "";
-  const reveal = useStreamReveal({
-    taskId: tail?.id ?? task.id,
-    seq: tailSeq,
-    text: tailText,
-    status: task.status,
-    active,
-    onReveal,
-  });
   const load: ComponentProps<typeof GeneratedImages>["load"] = async (id, variant, signal) => {
     signal.throwIfAborted();
     const agent = getLocalAgent();
@@ -325,13 +328,13 @@ function MessageTurn({
   const renderers: ComponentProps<typeof MessageParts>["renderers"] = {
     markdown(part) {
       if (userParts.has(part.id)) return <ChatQuestion content={visible(part.text)} />;
-      const current = part === tail && tailSeq !== null;
-      const content = current ? reveal : visible(part.text);
+      if (active && task.status === "running" && part === tail && part.sourceSeq !== undefined)
+        return <LiveAnswer key={part.id} text={visible(part.text)} onReveal={onReveal} />;
       const reply = (
         <ChatAnswer
-          content={content}
-          streaming={task.status === "running" || (current && reveal !== tailText)}
-          allowLinks={task.status === "completed" && (!current || reveal === tailText)}
+          content={visible(part.text)}
+          streaming={task.status === "running"}
+          allowLinks={task.status === "completed"}
         />
       );
       return hasAnswer ? (

@@ -168,7 +168,6 @@ function Chat({
     projectBusy,
     queueable,
     queued,
-    atLimit,
     unavailable,
     historyOnly,
   } = resolved;
@@ -272,9 +271,7 @@ function Chat({
   );
   const reason = !authorized
     ? "请先重新授权项目目录。"
-    : atLimit && !pending
-      ? "已有 4 个本机任务执行中，请等待空位。"
-      : unavailable || (!model && !pending ? "请选择可用模型。" : undefined);
+    : unavailable || (!model && !pending ? "请选择可用模型。" : undefined);
   const prompt = draft.trim();
   const mismatch = attachmentIssue(att, images);
   const skills = useDraftSkills(

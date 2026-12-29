@@ -120,15 +120,27 @@ it("scopes steering and queued turns to the selected conversation while preservi
   });
   const snapshot = {
     ...base,
-    tasks: [main, side, task({ id: "next", status: "queued" })],
+    tasks: [
+      main,
+      side,
+      task({ id: "next", status: "queued" }),
+      ...Array.from({ length: 5 }, (_, index) =>
+        task({ id: "other" + index, conversationId: "thread" + index, status: "waiting" }),
+      ),
+    ],
   };
   for (const agentId of ["kimi", "codex"] as const) {
-    const draft = resolveSelection(snapshot, { projectId: "p", agentId });
+    const draft = resolveSelection(snapshot, {
+      projectId: "p",
+      agentId,
+      modelId: agentId === "kimi" ? "k2" : "gpt",
+    });
     expect(draft.agent?.id).toBe(agentId);
     expect(draft.running).toBeUndefined();
     expect(draft.pending).toBe(false);
     expect(draft.queueable).toBe(false);
-    expect(draft.atLimit).toBe(false);
+    expect(draft.executing).toHaveLength(7);
+    expect(draft.unavailable).toBeUndefined();
     expect(draft.projectBusy).toBe(true);
   }
   const current = resolveSelection(snapshot, {

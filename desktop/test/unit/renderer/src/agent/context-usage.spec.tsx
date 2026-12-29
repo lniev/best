@@ -73,7 +73,6 @@ function controls(
       model,
       pending: false,
       running: undefined,
-      atLimit: false,
       unavailable: undefined,
       agentTurns: [turn({ usage })],
       ...overrides,
@@ -248,7 +247,7 @@ describe("local context controls", () => {
   it("keeps /compact ahead of /auto-compact while blocked", () => {
     for (const reason of [
       { pending: true },
-      { atLimit: true },
+      { unavailable: "当前 Agent 不可用" },
       { agentTurns: [] },
     ]) {
       const { commands, popover, show, send } = controls(reason);

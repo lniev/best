@@ -835,7 +835,7 @@ it('serializes approvals by task, withdrawing a queued task and cancelling an op
   expect(execute).toHaveBeenCalledExactlyOnceWith(third.taskId)
 })
 
-it('skips busy reservations, uses at most four slots, and drains all agents on stop', async () => {
+it('starts independent reservations and immediate turns while a nested reservation waits for its directory', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   const run = vi.fn(untilStopped)
   const { request, start, snapshot, confirm, manager, choose } = await setup(run)
@@ -847,26 +847,60 @@ it('skips busy reservations, uses at most four slots, and drains all agents on s
   const child = (await request({ op: 'pick' })).activeProjectId!
   await request({ ...start, projectId: child, taskId: randomUUID(), delayMinutes: 1 })
   const other = []
-  for (let n = 0; n < 4; n++) {
+  for (let n = 0; n < 5; n++) {
     const projectId = n === 0 ? start.projectId : (await request({ op: 'pick' })).activeProjectId!
     const task = { ...start, taskId: randomUUID(), projectId }
     other.push(task)
     await request({ ...task, delayMinutes: 1 })
   }
   await vi.advanceTimersByTimeAsync(60010)
-  expect(run.mock.calls.slice(1).map(([turn]) => turn.task.id)).toEqual(
-    other.slice(0, 3).map((t) => t.taskId),
-  )
-  expect(run).toHaveBeenCalledTimes(4)
-  await expect(request({ ...other[3], taskId: randomUUID() })).rejects.toThrow('4')
-  await request({ op: 'cancel', taskId: other[1].taskId })
+  expect(run.mock.calls.slice(1).map(([turn]) => turn.task.id)).toEqual(other.map(t => t.taskId))
+  const immediate = { ...other[4], taskId: randomUUID() }
+  await request(immediate)
+  expect((await snapshot()).tasks.filter(t => t.status === 'running')).toHaveLength(7)
+  expect(run.mock.calls.at(-1)![0].task.id).toBe(immediate.taskId)
+  await request({ op: 'cancel', taskId: start.taskId })
   await vi.advanceTimersByTimeAsync(10)
-  expect(run.mock.calls[4][0].task.id).toBe(other[3].taskId)
   expect((await snapshot()).tasks[1].status).toBe('scheduled')
+  await request({ op: 'cancel', taskId: other[0].taskId })
+  await vi.advanceTimersByTimeAsync(10)
+  expect((await snapshot()).tasks[1].status).toBe('running')
+  expect(run.mock.calls.at(-1)![0].task.projectId).toBe(child)
   expect(confirm).not.toHaveBeenCalled()
-  expect(run).toHaveBeenCalledTimes(5)
+  expect(run).toHaveBeenCalledTimes(8)
   await manager.stop()
   expect(run.mock.calls.every(([turn]) => turn.signal.aborted)).toBe(true)
+})
+
+it('dispatches compaction and queued work in order while other sessions remain active', async () => {
+  const finish = Promise.withResolvers<void>()
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.bind(turn.task.conversationId)
+    if (turn.task.prompt === '独立会话') return untilStopped(turn)
+    if (turn.task.compact) return turn.emit('compact', '上下文已压缩')
+    if (!turn.nativeId) {
+      turn.usage?.({ used: 90, window: 100 })
+      await Promise.race([finish.promise, untilStopped(turn)])
+    }
+    turn.emit('answer', '完成')
+  })
+  const { request, start, snapshot } = await setup(run)
+  for (let n = 0; n < 6; n++)
+    await request({ ...start, taskId: randomUUID(), side: true, prompt: '独立会话' })
+  const { activeConversationId: conversationId } = await request(start)
+  const follow = { ...start, conversationId, taskId: randomUUID(), prompt: '后续' }
+  await expect(request(follow)).rejects.toThrow('当前会话')
+  await request({ ...follow, queue: true })
+  expect((await snapshot()).tasks.at(-1)?.status).toBe('queued')
+  expect(run).toHaveBeenCalledTimes(7)
+  finish.resolve()
+  const done = await snapshot()
+  expect(done.tasks.filter(task => task.status === 'running')).toHaveLength(6)
+  expect(done.tasks.filter(task => task.conversationId === conversationId).map(task => task.status))
+    .toEqual(['completed', 'completed', 'completed'])
+  expect(run.mock.calls.slice(6).map(([turn]) => turn.task.prompt))
+    .toEqual([start.prompt, '自动压缩上下文', follow.prompt])
+  expect(run.mock.calls.at(-1)![0].nativeId).toBe(conversationId)
 })
 
 it.runIf(localToolsAvailable)(

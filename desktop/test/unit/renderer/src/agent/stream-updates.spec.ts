@@ -48,6 +48,35 @@ function batch(
 }
 
 describe("applyStreamBatch", () => {
+  it("extends a long Markdown part after the journal splits an answer at 64 Ki units", () => {
+    const row = task(A, {
+      partsVersion: 1,
+      events: [
+        { seq: 1, kind: "answer", text: "长".repeat(65536) },
+        { seq: 2, kind: "answer", text: "🙂" },
+      ],
+    });
+    row.partMessages = projectTaskMessages(row);
+    const append = (from: number, text: string) => ({
+      taskId: A, from, event: { seq: 2, kind: "answer" as const, text },
+    });
+    const result = applyStreamBatch(snapshot(0, [row]), batch(0, 2, [
+      append(2, "a"), append(3, "b"),
+    ]))!;
+    const answer = result.tasks[0];
+    expect(answer.partMessages?.[0]).toBe(row.partMessages[0]);
+    expect(answer.partMessages?.[1].parts[0].id).toBe(row.partMessages[1].parts[0].id);
+    expect(answer.partMessages).toEqual(projectTaskMessages(answer));
+    const start = "\ue200visual";
+    const partial = applyStreamBatch(result, batch(2, 3, [append(4, start)]))!;
+    const completed = applyStreamBatch(partial, batch(3, 4, [
+      append(4 + start.length, 'ize\ue202{"path":"long.html"}\ue201尾'),
+    ]))!;
+    const final = completed.tasks[0];
+    expect(final.partMessages).toEqual(projectTaskMessages(final));
+    expect(final.partMessages?.[1].parts[1]).toMatchObject({ type: "visualization", name: "long.html" });
+  });
+
   it("appends a UTF-16 batch once and falls back to projection across preview boundaries", () => {
     const row = task(A, {
       partsVersion: 1,

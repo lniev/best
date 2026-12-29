@@ -302,6 +302,9 @@ export function useChatWorkspace({
 
   const { messages: live } = useChat({
     chat: turn?.chat ?? idleChat,
+    // Coalesce message renders only. The SDK publishes the complete snapshot
+    // immediately on status/error, and the transport still checks every frame.
+    throttle: 16,
     resume: false,
   });
   const sending = phase === "creating" || phase === "sending";

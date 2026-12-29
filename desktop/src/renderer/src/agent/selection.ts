@@ -253,7 +253,6 @@ export function resolveSelection(
     projectBusy,
     queueable,
     queued,
-    atLimit: executing.length >= 4,
     executing,
     pending,
     approval,

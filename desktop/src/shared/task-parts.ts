@@ -142,9 +142,22 @@ export function taskMessages(task: LocalTask): PartMessage[] {
   return task.partsVersion === 1 && task.partMessages ? task.partMessages : projectTaskMessages(task)
 }
 
-// Call after validating and applying the event to task.events. A plain delta
-// can only grow the original last item. Any marker, boundary or ID change
-// requires a structural projection instead.
+// A long answer spans multiple bounded journal events. Its Markdown part
+// keeps the first seq, whereas the transport offset restarts at every split.
+function partOffset(task: LocalTask, event: Event, from: number, first?: number) {
+  if (first === event.seq) return from
+  if (!first || first > event.seq || event.kind !== 'answer') return
+  let offset = from
+  for (let i = first - 1; i < event.seq - 1; i++) {
+    const prior = task.events[i]
+    if (prior?.kind !== 'answer' || prior.recoveredBefore || prior.activity?.subagent) return
+    offset += prior.text.length
+  }
+  return offset
+}
+
+// Call after validating and applying the event to task.events. Any hidden
+// preview marker or other structural boundary requires a fresh projection.
 export function appendTaskPart(task: LocalTask, change: LocalStreamChange): PartMessage[] {
   if ('usage' in change) return taskMessages(task)
   const messages = task.partMessages
@@ -154,9 +167,9 @@ export function appendTaskPart(task: LocalTask, change: LocalStreamChange): Part
   if (messages && last?.role === 'assistant' && from > 0 &&
     ((event.kind === 'answer' && tail?.type === 'markdown') ||
       (event.kind === 'summary' && tail?.type === 'reasoning')) &&
-    tail.sourceSeq === event.seq && tail.text.length === from && !event.text.includes('\uE200')) {
+    !event.text.includes('\uE200') && tail.text.length === partOffset(task, event, from, tail.sourceSeq)) {
     const reducer = new MessageReducer([tail])
-    reducer.apply({ type: 'part.delta', id: tail.id, from, text: event.text })
+    reducer.apply({ type: 'part.delta', id: tail.id, from: tail.text.length, text: event.text })
     return [...messages.slice(0, -1), { ...last, parts: [...last.parts.slice(0, -1), ...reducer.snapshot()] }]
   }
   return projectTaskMessages(task)

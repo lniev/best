@@ -57,7 +57,6 @@ type ContextSelection = Pick<
   | "model"
   | "agentTurns"
   | "pending"
-  | "atLimit"
   | "unavailable"
   | "running"
 >;
@@ -68,7 +67,6 @@ export function contextControls(
     model,
     agentTurns,
     pending,
-    atLimit,
     unavailable,
     running,
   }: ContextSelection,
@@ -125,7 +123,6 @@ export function contextControls(
       popover.compactDisabledReason = "请等待本会话的任务全部结束。";
     else if (!previous)
       popover.compactDisabledReason = "完成一轮对话后即可压缩。";
-    else if (atLimit) popover.compactDisabledReason = "请等待本机任务空位。";
     else if (disabled || !model)
       popover.compactDisabledReason = "暂时无法压缩。";
     else
