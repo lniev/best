@@ -3,6 +3,8 @@ import { HistoryViewport } from "./history-viewport";
 import {
   historyRows,
   sessionKey,
+  unassigned,
+  unassignedConversations,
   type Browse,
   type HistoryRow,
 } from "./history-rows";
@@ -44,6 +46,7 @@ import {
   GitFork,
   LockKeyhole,
   Plus,
+  Pin,
   Settings2,
   SquarePen,
   SquareTerminal,
@@ -52,7 +55,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { LocalProject, LocalSnapshot, LocalTask } from "@best/desktop-sdk";
+import type { Conversation } from "@best/contracts";
+import type { ProjectConversationRow } from "@best/workspace/session";
+import type { DesktopAgentId, LocalProject, LocalSnapshot, LocalTask } from "@best/desktop-sdk";
 import { ArchiveList } from "./archive-list";
 import { hasConversationBranches } from "./conversation-actions";
 import { AgentIcon } from "./management/agent-icon";
@@ -77,11 +82,14 @@ type Props = {
   conversationId?: string;
   sessions: readonly ProjectSession[];
   activeSession?: string;
+  cloud: readonly Conversation[];
+  owners: ReadonlyMap<string, string>;
+  currentCloud?: string;
+  cloudBusy: boolean;
 };
 export type ProjectActions = {
-  onShow(): void;
   onAdd(): void;
-  onNew(projectId: string, agentId: LocalTask["agentId"]): void;
+  onNew(projectId: string, agentId: DesktopAgentId): void;
   onManage(): void;
   onTerminal(projectId: string): void;
   onCloseTerminal(id: string): void;
@@ -181,6 +189,23 @@ function Elapsed({ time }: { time: number }) {
   );
 }
 
+// Only mounted cloud rows need the shared menu, inline editor and selection.
+// Streaming updates must not invalidate the memoized project tree.
+export const CloudRowContext = createContext<ProjectConversationRow | null>(null);
+function CloudRow({ row }: { row: Conversation }) {
+  const render = useContext(CloudRowContext);
+  return render?.(
+    row,
+    <>
+      <span className={styles.status}>{row.pinnedAt && <Pin aria-label="已置顶" />}</span>
+      <span className={styles.agent} aria-label="Best Cloud">
+        <AgentIcon agent="cloud" size={13} />
+      </span>
+    </>,
+    <Elapsed time={Date.parse(row.updatedAt)} />,
+  );
+}
+
 type Target = {
   key: string;
   mode: "pointer" | "keyboard" | "more";
@@ -207,7 +232,7 @@ function agentIndex(snapshot: LocalSnapshot) {
           ? "best-local"
           : (choices.get(item.first.conversationId) ?? item.latest.agentId)
         : item.agentId;
-    return { id, agent: id ? agents.get(id) : undefined };
+    return { id, agent: id && id !== "cloud" ? agents.get(id) : undefined };
   };
 }
 const SessionRow = memo(function SessionRow({
@@ -241,7 +266,7 @@ const SessionRow = memo(function SessionRow({
   time?: number;
   kind?: Thread["branchKind"];
   title: string;
-  agentId?: LocalTask["agentId"];
+  agentId?: DesktopAgentId;
   name: string;
   sessionId?: string;
   terminal: boolean;
@@ -429,8 +454,8 @@ function SessionMenu({
             <>
               {agentId !== "best-local" && (
                 <ContextMenu.Item
-                  disabled={disabled || !agent || !canStart(agent)}
-                  onClick={() => agent && actions.onNew(owner, agent.id)}
+                  disabled={disabled || (agentId !== "cloud" && (!agent || !canStart(agent)))}
+                  onClick={() => agentId && actions.onNew(owner, agentId)}
                 >
                   <Plus />用 {name} 新建对话
                 </ContextMenu.Item>
@@ -495,7 +520,6 @@ const ConnectedList = memo(function ConnectedList(props: Props) {
   const view = useSyncExternalStore(reader.subscribe, reader.get);
   const actions = useMemo<ProjectActions>(
     () => ({
-      onShow: (...args) => dispatch((a) => a.onShow(...args)),
       onAdd: (...args) => dispatch((a) => a.onAdd(...args)),
       onNew: (...args) => dispatch((a) => a.onNew(...args)),
       onManage: (...args) => dispatch((a) => a.onManage(...args)),
@@ -529,15 +553,23 @@ function ProjectList(
     conversationId,
     sessions,
     activeSession,
+    cloud,
+    owners,
+    currentCloud,
+    cloudBusy,
     callbacks,
     hits,
   } = props;
-  const { onAdd, onShow, onNew, onManage, onTerminal, onFavorite, select } =
+  const { onAdd, onNew, onManage, onTerminal, onFavorite, select } =
     callbacks;
   const listing = useMemo(() => createProjectListing(snapshot), [snapshot]);
   const groups = useMemo(
-    () => listing(query, sessions, hits),
-    [listing, query, sessions, hits],
+    () => listing(query, sessions, hits, cloud, owners),
+    [listing, query, sessions, hits, cloud, owners],
+  );
+  const others = useMemo(
+    () => unassignedConversations(cloud, owners, query),
+    [cloud, owners, query],
   );
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const [menu] = useState(() => Menu.createHandle<string>());
@@ -547,12 +579,14 @@ function ProjectList(
   const [browsing, setBrowsing] = useState<Browse>();
 
   const search = !!query.trim();
-  const selectedId =
-    sessions.find((s) => s.id === activeSession)?.projectId ?? projectId;
+  const selectedCloud = !activeSession ? currentCloud : undefined;
+  const selectedId = sessions.find((s) => s.id === activeSession)?.projectId ??
+    (selectedCloud ? owners.get(selectedCloud) ?? unassigned : projectId);
   const current = snapshot.projects.find((p) => p.id === selectedId);
   const groupId = current?.parentProjectId || selectedId;
-  const allClosed =
-    groups.length > 0 && groups.every((g) => closed.has(g.root.id));
+  const groupIds = groups.map((g) => g.root.id);
+  if (others.length) groupIds.push(unassigned);
+  const allClosed = groupIds.length > 0 && groupIds.every((id) => closed.has(id));
   const parents = useMemo(
     () =>
       new Map(snapshot.branches?.map((b) => [b.id, b.parentConversationId])),
@@ -562,11 +596,12 @@ function ProjectList(
   // groups stay folded on unrelated status and title updates.
   const selection =
     active && selectedId
-      ? [groupId, selectedId, conversationId, activeSession].join("/")
+      ? [groupId, selectedId, conversationId, selectedCloud, activeSession].join("/")
       : "";
   const [previous, rememberSelection] = useState(selection);
   if (previous !== selection) {
     rememberSelection(selection);
+    if (browsing && (selectedCloud || activeSession)) setBrowsing(undefined);
     if (active && groupId && selectedId && closed.size) {
       const next = new Set(closed);
       next.delete(groupId);
@@ -638,8 +673,8 @@ function ProjectList(
   }
 
   const rows = useMemo(
-    () => historyRows(groups, conversationId, browsing, closed, search),
-    [groups, conversationId, browsing, closed, search],
+    () => historyRows(groups, conversationId, browsing, closed, search, others),
+    [groups, conversationId, browsing, closed, search, others],
   );
   const [target, setTarget] = useState<Target | null>(null);
   const [failed, setFailure] = useState<string>();
@@ -679,6 +714,8 @@ function ProjectList(
     ? undefined
     : activeSession
       ? "session:" + activeSession
+      : selectedCloud
+        ? "cloud:" + selectedCloud
       : conversationId
         ? "chat:" + conversationId
         : selectedId
@@ -717,13 +754,29 @@ function ProjectList(
         terminal={terminal}
         phase={session?.phase}
         selected={selected}
-        disabled={disabled}
+        disabled={disabled || (agentId === "cloud" && cloudBusy)}
         moreOpen={target?.key === rowKey && target.mode === "more"}
         copyFailed={failed === rowKey}
       />
     );
   }
   function renderRow(row: HistoryRow) {
+    if (row.kind === "unassigned") {
+      return (
+        <div className={styles.row} data-current={!row.expanded && selectedId === unassigned}>
+          <button
+            className={styles.group}
+            aria-expanded={row.expanded}
+            disabled={search}
+            onClick={() => toggle(unassigned)}
+          >
+            <Folder className={styles.mark} />
+            <ChevronDown className={styles.chevron} />
+            未分配项目
+          </button>
+        </div>
+      );
+    }
     if (row.kind === "group") {
       const {
         group: { root, nested },
@@ -744,7 +797,7 @@ function ProjectList(
             className={styles.row}
             data-current={
               here &&
-              (!expanded || (!nested && !conversationId && !activeSession))
+              (!expanded || (!nested && !conversationId && !selectedCloud && !activeSession))
             }
             onContextMenu={context(root)}
           >
@@ -756,6 +809,7 @@ function ProjectList(
               aria-current={
                 selectedId === root.id &&
                 !conversationId &&
+                !selectedCloud &&
                 !activeSession &&
                 !nested
                   ? "page"
@@ -809,7 +863,7 @@ function ProjectList(
               className={styles.checkout}
               title={p.name}
               aria-current={
-                selected && !conversationId && !activeSession
+                selected && !conversationId && !selectedCloud && !activeSession
                   ? "page"
                   : undefined
               }
@@ -845,6 +899,7 @@ function ProjectList(
     const go = (root: string | null) =>
       setBrowsing({ projectId: row.project, selected: conversationId, root });
     const body = () => {
+      if (row.kind === "cloud") return <CloudRow row={row.conversation} />;
       if (row.kind === "session") return sessionRow(row.session);
       if (row.kind === "trail") {
         const { branch } = row;
@@ -938,7 +993,10 @@ function ProjectList(
   // Orca's TabBarNewTabMenuContent groups terminal and Agent launch actions
   // and keeps the management entry available even when no agent is enabled.
   function createMenu(projectId: string) {
-    const agents = snapshot.agents.filter(canStart);
+    const agents = [
+      { id: "cloud" as const, name: "Best Cloud" },
+      ...snapshot.agents.filter(canStart),
+    ];
     return (
       <Menu.Portal container={popup}>
         <Menu.Positioner
@@ -963,7 +1021,7 @@ function ProjectList(
               </Menu.GroupLabel>
               {agents.map((agent) => (
                 <Menu.Item
-                  disabled={disabled}
+                  disabled={disabled || (agent.id === "cloud" && cloudBusy)}
                   key={agent.id}
                   onClick={() => onNew(projectId, agent.id)}
                 >
@@ -971,9 +1029,6 @@ function ProjectList(
                   <bdi>{agent.name}</bdi>
                 </Menu.Item>
               ))}
-              {!agents.length && (
-                <p className={styles.empty}>暂无可用的本机 Agent</p>
-              )}
             </Menu.Group>
             <Menu.Separator />
             <Menu.Item disabled={disabled} onClick={onManage}>
@@ -989,14 +1044,7 @@ function ProjectList(
   return (
     <div className={styles.history}>
       <div className={styles.heading}>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onShow}
-          aria-label="本机 Agent"
-        >
-          本机项目
-        </button>
+        <span>项目</span>
         {!!snapshot.archivedConversations?.length && (
           <ArchiveList
             snapshot={snapshot}
@@ -1005,12 +1053,12 @@ function ProjectList(
             popup={popup}
           />
         )}
-        {!search && !!groups.length && (
+        {!search && !!groupIds.length && (
           <button
             type="button"
             onClick={() =>
               setClosed(
-                allClosed ? new Set() : new Set(groups.map((g) => g.root.id)),
+                allClosed ? new Set() : new Set(groupIds),
               )
             }
             aria-label={allClosed ? "展开全部项目" : "折叠全部项目"}
@@ -1022,16 +1070,16 @@ function ProjectList(
         <button
           type="button"
           title="添加文件夹"
-          aria-label="添加本机项目"
+          aria-label="添加项目"
           disabled={disabled}
           onClick={onAdd}
         >
           <FolderPlus />
         </button>
       </div>
-      {!groups.length && (
+      {!groupIds.length && (
         <p className={styles.empty}>
-          {search ? "未找到匹配的本机会话" : "尚未添加项目"}
+          {search ? "未找到匹配的项目或会话" : "尚未添加项目"}
         </p>
       )}
       <ContextMenu.Root

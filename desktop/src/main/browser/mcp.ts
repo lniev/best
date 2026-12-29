@@ -1,12 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { AgentTurn } from '@best/agent-core'
+import type { AgentMcp, AgentTurn } from '@best/agent-core'
 import { browserSkill } from '@best/browser-harness'
 import { browserActionSchema } from '@best/contracts'
 import { BrowserError } from './harness/backend'
 import { startLoopbackMcp } from '../mcp/loopback'
 
 type BrowserBridge = NonNullable<AgentTurn['browser']>
-type McpConnect = { name: string; url: string; token: string }
 
 const TOOL_NAME = 'browser'
 
@@ -22,8 +21,8 @@ const DESCRIPTION = [
   'network 查看请求，response(ref=请求编号) 分析响应，diagnostics 查看错误；dialog(text=status/accept/dismiss) 处理网页确认框，upload(ref,text=项目相对文件路径)，download(ref=链接)。',
 ].join(' ')
 
-function createServerFor(browser: BrowserBridge): McpServer {
-  const server = new McpServer({ name: 'best-browser', version: '1.0.0' })
+function createServerFor(browser: BrowserBridge, instructions?: string): McpServer {
+  const server = new McpServer({ name: 'best-browser', version: '1.0.0' }, { instructions })
   server.registerTool(
     TOOL_NAME,
     { title: '桌面浏览器', description: DESCRIPTION, inputSchema: browserActionSchema.shape },
@@ -48,6 +47,6 @@ function createServerFor(browser: BrowserBridge): McpServer {
 export async function startBrowserMcp(
   browser: BrowserBridge,
   signal: AbortSignal,
-): Promise<{ mcp: McpConnect; dispose(): void }> {
-  return startLoopbackMcp('best-browser', () => createServerFor(browser), signal, { requestTimeoutMs: 120000 })
+): Promise<{ mcp: AgentMcp; dispose(): void }> {
+  return startLoopbackMcp('best-browser', (_, rules) => createServerFor(browser, rules), signal, { requestTimeoutMs: 120000 })
 }

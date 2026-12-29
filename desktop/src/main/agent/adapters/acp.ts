@@ -690,23 +690,37 @@ async function connectAcp(
     // Only advertise HTTP MCP when the agent declares support; otherwise skip
     // injection and continue the turn without MCP tools (never yolo mode).
     // Computer-use is injected only for a live non-compact, non-read-only turn.
-    const computerUseMcp = computerUseServer(turn)
-    const mcpList = [
-      turn?.browser?.mcp,
-      turn?.terminalServicesMcp,
-      turn?.pluginToolsMcp,
-      computerUseMcp,
-    ].filter((item): item is { name: string; url: string; token: string } => item != null)
-    const mcpServers =
-      !turn?.task.compact && capabilities?.mcpCapabilities?.http === true
-      ? mcpList.map((item) => ({
-          name: item.name,
-          type: 'http' as const,
-          url: item.url,
-          headers: [{ name: 'Authorization', value: 'Bearer ' + item.token }],
-        }))
-      : []
-    const request = { cwd: root, mcpServers }
+    const mcpList =
+      turn && !turn.task.compact && capabilities?.mcpCapabilities?.http === true
+        ? [turn.browser?.mcp, turn.terminalServicesMcp, turn.pluginToolsMcp, computerUseServer(turn)]
+            .filter((item) => item != null)
+        : []
+    const mcpServers = mcpList.map((item) => ({
+      name: item.name,
+      type: 'http' as const,
+      url: item.url,
+      headers: [{ name: 'Authorization', value: 'Bearer ' + item.token }],
+    }))
+    // A session may initialize every MCP server during opening. Choose one
+    // instruction channel before that request, never prefix the user message.
+    const systemPrompt = capabilities?.sessionCapabilities?.systemPrompt != null
+    const fallback = systemPrompt ? undefined : mcpList.find((item) => item.setInstructions)
+    const visual = turn?.visualAcceptance
+    const visualInstructions = (systemPrompt || fallback) && visual &&
+      mcpList.some((server) => server.name === visual.serverName)
+      ? visual.instructions.trim()
+      : ''
+    const instructions = turn && !turn.task.compact
+      ? [turn.instructions, mcpList.length > 0 && turn.toolInstructions, visualInstructions]
+          .filter(Boolean).join('\n\n').trim()
+      : ''
+    const request = {
+      cwd: root,
+      mcpServers,
+      ...(systemPrompt && instructions && {
+        systemPrompt: { mode: 'append', content: [{ type: 'text' as const, text: instructions }] },
+      }),
+    }
     if (!turn) {
       // ACP publishes per-project options on session/new. This temporary
       // session never receives a prompt or a permission grant.
@@ -751,8 +765,10 @@ async function connectAcp(
     }
     action.negotiated?.(load || resume)
     let config: NewSessionResponse['configOptions']
-    if (turn.nativeId !== undefined) {
+    if (turn.nativeId !== undefined)
       ensure(turn.nativeId.trim() && (load || resume), '此 ACP 程序无法恢复原会话，请新建会话')
+    if (instructions) fallback?.setInstructions?.(instructions)
+    if (turn.nativeId !== undefined) {
       try {
         const existing = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
           load ? 'session/load' : 'session/resume',
@@ -828,14 +844,10 @@ async function connectAcp(
     turn.active()
     turn.bind(id)
     for (const server of mcpServers) injectedNames.add(server.name)
-    const visual = turn.visualAcceptance
-    const visualActive = !!visual && injectedNames.has(visual.serverName)
-    const text = visualActive
-      ? [turn.input?.text ?? turn.task.prompt, visual.instructions].join('\n')
-      : turn.input?.text ?? turn.task.prompt
+    const text = turn.input?.text ?? turn.task.prompt
     kimi?.ready(sessionId)
     sending = true
-    if (visualActive) turn.emit('progress', '启用技能 · 视觉验收')
+    if (visualInstructions) turn.emit('progress', '启用技能 · 视觉验收')
     const response = await agent.request<PromptResponse>(
       'session/prompt',
       {

@@ -2,6 +2,7 @@ import {
   ErrorCode,
   cloudComputerDeviceListSchema,
   cloudComputerDeviceSchema,
+  cloudProjectDeviceSchema,
   cloudComputerPollSchema,
   cloudComputerReplySchema,
   type CloudComputerDeviceList,
@@ -42,11 +43,13 @@ import { isolatedDevice } from '../browser/isolated.js';
 import { CloudComputerBroker } from './broker.js';
 
 const OK_SCHEMA = z.strictObject({ ok: z.literal(true) });
-const connectBodySchema = z.strictObject({
-  id: cloudComputerDeviceSchema.shape.id,
-  name: cloudComputerDeviceSchema.shape.name,
-  kind: z.literal('browser').optional(),
-});
+const connectBodySchema = z
+  .strictObject({
+    id: cloudComputerDeviceSchema.shape.id,
+    name: cloudComputerDeviceSchema.shape.name,
+    kind: z.literal('browser').optional(),
+  })
+  .or(cloudProjectDeviceSchema);
 const emptyBodySchema = z.strictObject({});
 const cancelBodySchema = z.strictObject({
   assistantId: cloudComputerDeviceSchema.shape.id,

@@ -3,7 +3,7 @@ import type { AgentActivity, AgentFileEdit, AgentTurn } from '@best/agent-core'
 import { agentUsageSchema } from '@best/contracts'
 import { computerToolLabel } from '../computer-use'
 import { parseStructuredImages, recordImagePath, recordStructuredImages } from '../image-recording'
-import { codexImages } from './generated-images'
+import { codexImages, generatedImageItem } from './generated-images'
 import { contextWindow, tokenCount } from '../usage'
 import { readRecord, readString, readTextContent } from './orca/item-fields'
 import { codexCollab } from './collab'
@@ -204,15 +204,13 @@ export function codexEvents(
       }
       return
     }
-    if (method === 'rawResponseItem/completed') {
-      const item = readRecord(params.item)
-      if (item.type === 'image_generation_call' && item.status === 'completed' && !item.failure)
-        images.capture({ id: item.id, result: item.result })
-      return
-    }
-    if (method !== 'item/started' && method !== 'item/completed') return
-    const complete = method === 'item/completed'
+    const raw = method === 'rawResponseItem/started' || method === 'rawResponseItem/completed'
+    if (!raw && method !== 'item/started' && method !== 'item/completed') return
+    const complete = method === 'item/completed' || method === 'rawResponseItem/completed'
     const item = readRecord(params.item)
+    const generation = generatedImageItem(item, complete ? 'completed' : 'started', params)
+    if (generation) return images.observe(generation)
+    if (raw) return
     const itemId = readString(item, 'id')
     if (!itemId || finished.has(itemId)) return
     if (complete) finished.add(itemId)
@@ -286,23 +284,6 @@ export function codexEvents(
           ? label + ' · ' + name
           : label
       turn.emit('progress', title, { ...activity, state: complete ? resultState(item) : 'running' })
-    } else if (item.type === 'imageGeneration') {
-      const activity = activityFor(itemId, 'tool')
-      const state = !complete
-        ? 'running'
-        : resultState(item) === 'cancelled'
-          ? 'cancelled'
-          : item.status === 'completed' && !item.failure && resultState(item) === 'completed'
-            ? 'completed'
-            : 'failed'
-      if (state === 'completed') images.capture(item)
-      const label = {
-        running: '正在生成图片',
-        completed: '图片生成完成',
-        cancelled: '图片生成已取消',
-        failed: '图片生成失败',
-      }[state]
-      turn.emit('progress', label, { ...activity, state })
     } else if (item.type === 'imageView') {
       const activity = activityFor(itemId, 'read')
       const state = complete ? resultState(item) : 'running'

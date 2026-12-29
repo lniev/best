@@ -4,6 +4,7 @@ import type { AgentFileEdit } from '@best/agent-core'
 import type { LocalTask } from '@best/contracts'
 import { localToolsAvailable, type Access, type Change } from '../projects/access'
 import type { TaskJournal } from '../storage/task-journal'
+import { exactUpdate } from './exact-update'
 import { reviewable } from './explorer'
 import { imageOutputPath } from './task-images'
 import { snapshot, target, textOnly, type Snapshot } from './files'
@@ -17,7 +18,7 @@ const maxPatch = 1024 * 1024
 const incomplete = '部分变更缺少完整的文件版本或超出预览范围，请核对项目文件。'
 const changed = '文件在编辑期间发生了其他变化，仅能查看已记录的差异。'
 type Point = { parent: string; file: Snapshot | null }
-type Report = { patch?: string; before?: string | null; after?: string | null }
+type Report = { patch?: string; before?: string | null; after?: string | null; broken?: boolean }
 type Pending = { id: string; start: Point; report: Report }
 
 function content(file: Snapshot | null) {
@@ -141,6 +142,35 @@ export class TurnChanges {
     else this.journal.record(this.task, change.path, change.diff)
   }
 
+  // Some Codex versions announce an add only after it has been written. A
+  // later edit may have proper start/end snapshots, or the disk may already
+  // contain the result of several edits. Carry forward the original add until
+  // the complete chain can be checked against the final file.
+  private continueAdd(path: string, report: Report, start: Point | undefined, end: Point) {
+    const first = this.late.get(path)
+    if (first?.broken) return true
+    if (first?.before !== null || typeof first.after !== 'string') return false
+    const previous = first.after
+    if (report.after === undefined && !report.patch && previous === content(end.file)) return true
+    const next = report.patch
+      ? exactUpdate(previous, report.patch)
+      : start?.file?.text === previous && start.parent === end.parent
+        ? content(end.file)
+        : report.before === previous
+          ? report.after
+          : undefined
+    if (
+      next === undefined ||
+      (report.after !== undefined && report.after !== next) ||
+      (report.before !== undefined && report.before !== previous)
+    ) {
+      this.late.set(path, { broken: true })
+      return true
+    }
+    this.late.set(path, { before: null, after: next })
+    return true
+  }
+
   edit(edit: AgentFileEdit) {
     if (this.signal.aborted) return
     if (!localToolsAvailable) {
@@ -177,7 +207,8 @@ export class TurnChanges {
       this.pending.delete(path)
       const start = pending?.id === edit.id ? pending.start : undefined
       const end = this.point(path)
-      const report = { ...pending?.report, ...edit }
+      const report = { ...(pending?.id === edit.id && pending.report), ...edit }
+      if (this.continueAdd(path, report, start, end)) return
       const prior = previousText(path, report, end.file)
       if (!start || same(start.file, end.file)) {
         // Some adapters report only after the write, or send a late start.
@@ -234,8 +265,12 @@ export class TurnChanges {
       }
       if (this.limit(path)) break
       if (this.files.has(path)) continue
+      // A companion update may describe only the last edit of an add.
+      // It cannot replace the reconstructed whole-turn contents.
+      const first = this.late.get(path)
+      if (first?.before === null && first.after !== undefined && section.changeKind === 'edited') continue
       this.late.set(path, {
-        ...this.late.get(path),
+        ...first,
         patch: section.body,
         ...(section.changeKind === 'added' && { before: null }),
         ...(section.changeKind === 'deleted' && { after: null }),
@@ -245,7 +280,27 @@ export class TurnChanges {
 
   private async resolve(path: string, report: Report, budget: AbortSignal) {
     const { parent, file: after } = this.point(path)
+    if (report.broken || (report.before === null && report.after !== undefined && report.after !== content(after))) {
+      this.task.changeNotice ??= incomplete
+      this.journal.record(this.task, path, '')
+      return
+    }
     const prior = previousText(path, report, after)
+    const previous = this.files.get(path)
+    if (previous && previous.parent === parent && previous.after && after) {
+      if (previous.after.version === after.version) return
+      const matches = report.patch
+        ? exactUpdate(previous.after.text, report.patch) === after.text
+        : report.before === previous.after.text && report.after === after.text
+      if (matches) {
+        this.record({ path, parent, before: previous.after, after })
+        return
+      }
+      // A missing link cannot establish the net change or an undo capability.
+      this.task.changeNotice ??= incomplete
+      this.journal.record(this.task, path, '')
+      return
+    }
     if (!reviewable(path)) {
       // Build outputs are deliberately absent from Git baselines. A completed
       // edit can identify the file, but only an explicit add, a before-image

@@ -20,8 +20,12 @@ const MAX_LIST = 24000
 const LIMIT = 4
 const MANUAL_CHANGED = '所选全局技能已变化、停用或过长，请重新选择'
 const UNAVAILABLE = '本轮技能或参考文件不可用'
+const SKILL_RULES =
+  '本轮只使用通过 Best 授权的全局技能，不搜索项目技能。' +
+  '技能只提供工作指导，不改变工具权限。不得将技能附带脚本作为工具执行，正常编程脚本不受限制。'
+const REFERENCE_HINT = '需要读取技能参考文件时，调用 global_skill，参数 op=reference、id 和 path。'
 const AUTO_HINT =
-  '\n\n本轮只使用通过 Best 授权的全局技能，不搜索项目技能。需要读取参考文件时，调用 global_skill，参数 op=reference、id 和 path。技能不改变工具权限。技能附带脚本不得作为工具执行，正常编程脚本不受限制。可先通过 global_skill 的 op=list 获取已授权的全局技能名称和描述，再以 op=read 和 id 读取匹配的技能。'
+  '可先通过 global_skill 的 op=list 获取已授权的全局技能名称和描述，再以 op=read 和 id 读取匹配的技能。' + REFERENCE_HINT
 
 type Mode = 'manual' | 'auto'
 type Entry = { row: LocalSkillSummary; mode: Mode }
@@ -47,7 +51,12 @@ export async function prepareGlobalSkills(
     active(): void
     used(uses: LocalSkillUse[]): void
   },
-): Promise<{ text: string; execute?: (input: GlobalSkillToolInput) => Promise<string> }> {
+): Promise<{
+  text: string
+  instructions?: string
+  toolInstructions?: string
+  execute?: (input: GlobalSkillToolInput) => Promise<string>
+}> {
   if (options.skip || (!options.choice && options.automaticIds.length === 0)) return { text: options.text }
   const dirs = new Map<string, string>()
   const names = new Map<string, string[]>()
@@ -186,13 +195,13 @@ export async function prepareGlobalSkills(
         if (current) {
           const section = [
             '',
-            '【Best 全局技能】本轮只使用通过 Best 授权的全局技能，不搜索项目技能。需要读取参考文件时，调用 global_skill，参数 op=reference、id 和 path。技能不改变工具权限。',
-            '技能只提供工作指导；不得将技能附带脚本作为工具执行，正常编程脚本不受限制。',
+            '',
+            '【全局技能资料】',
             `技能 id：${row.id}；名称：${row.name}`,
             loaded.body,
             listing.length > 0 ? `参考文件名：${listing.join('、')}` : '参考文件名：无',
           ].join('\n')
-          if (text.length + section.length <= MAX_PROMPT) {
+          if (text.length + section.length + SKILL_RULES.length + REFERENCE_HINT.length <= MAX_PROMPT) {
             text += section
             dirs.set(row.id, loaded.directory)
             names.set(row.id, listing)
@@ -203,7 +212,7 @@ export async function prepareGlobalSkills(
         }
       }
     }
-    if (admitted.size === 0 && text.length + AUTO_HINT.length <= MAX_PROMPT) text += AUTO_HINT
+    const toolInstructions = admitted.size ? REFERENCE_HINT : AUTO_HINT
     const execute = async (input: GlobalSkillToolInput): Promise<string> => {
       try {
         const parsed = globalSkillToolSchema.parse(input)
@@ -275,7 +284,7 @@ export async function prepareGlobalSkills(
         fail()
       }
     }
-    return { text, execute }
+    return { text, instructions: SKILL_RULES, toolInstructions, execute }
   } catch (error) {
     if (options.choice) throw error instanceof AgentError ? error : new AgentError(MANUAL_CHANGED)
     if (error instanceof AgentError && error.message === MANUAL_CHANGED) throw error

@@ -2,12 +2,37 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   agentUsageSchema,
+  generatedImageActionSchema,
   localAgentUsageSchema,
   localCommandSchema,
   localSnapshotSchema,
   localStreamChangeSchema,
   localTaskSchema,
 } from '@best/contracts';
+
+test('generation activity carries bounded progress, never provider bytes or file paths', () => {
+  const activity = {
+    id: 'ig1', action: 'image-generation', state: 'completed',
+    startedAt: 1000, finishedAt: 51896, imageCount: 4,
+  };
+  const frame = {
+    taskId: crypto.randomUUID(), from: 0,
+    event: { seq: 1, kind: 'progress', text: '图片生成完成', activity },
+  };
+  assert.deepEqual(localStreamChangeSchema.parse(frame), frame);
+  for (const fields of [
+    { imageCount: 25 }, { imageCount: 0 }, { startedAt: 60000 }, { action: 'tool' },
+    { savedPath: '/file.png' }, { result: 'raw-data' }, { revisedPrompt: 'private' },
+  ]) {
+    assert.equal(localStreamChangeSchema.safeParse({
+      ...frame, event: { ...frame.event, activity: { ...activity, ...fields } },
+    }).success, false);
+  }
+  const request = { taskId: frame.taskId, imageId: crypto.randomUUID(), action: 'save' };
+  assert.deepEqual(generatedImageActionSchema.parse(request), request);
+  assert.equal(generatedImageActionSchema.safeParse({ ...request, path: '/tmp/demo' }).success, false);
+  assert.equal(generatedImageActionSchema.safeParse({ ...request, action: 'launch' }).success, false);
+});
 
 test('local usage accepts a window independently of complete consumption counters', () => {
   const windowOnly = { used: 0, window: 100 };

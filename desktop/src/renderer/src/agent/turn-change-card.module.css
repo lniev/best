@@ -18,6 +18,12 @@
   background: color-mix(in srgb, var(--side) 60%, var(--base));
   border-bottom: 1px solid var(--line);
 }
+.card[data-single] header {
+  border-bottom: 0;
+}
+.card[data-single] .notice {
+  border-top: 1px solid var(--line);
+}
 .icon {
   display: grid;
   place-items: center;
@@ -36,6 +42,18 @@
 }
 .title strong {
   font-weight: 550;
+}
+.card[data-single] strong {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.title bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .card small,
 .notice {
@@ -109,6 +127,15 @@
   }
   .card .file {
     padding: 7px 10px;
+  }
+  .card[data-single] header:has(.undo) {
+    flex-wrap: wrap;
+  }
+  .card[data-single] header:has(.undo) .title {
+    flex-basis: 100%;
+  }
+  .card[data-single] .undo {
+    margin-left: auto;
   }
 }
 @container changes (max-width: 240px) {

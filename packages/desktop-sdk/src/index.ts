@@ -6,6 +6,7 @@ import type {
   GuideOverview,
   ChatLinkRequest,
   ChatLinkResult,
+  CloudProjectRequest,
   GitCommand,
   BranchList,
   BranchCommand,
@@ -32,9 +33,11 @@ import type {
   ComputerUseState,
   ExecutionImage,
   ExecutionImageVariant,
+  GeneratedImageAction,
 } from '@best/contracts'
 export type {
   TaskImage,
+  CloudProjectRequest,
   CodeGuide,
   CodeGuideRequest,
   CodeGuideSummary,
@@ -56,6 +59,7 @@ export type {
   EditorSave,
   ExecutionImage,
   ExecutionImageVariant,
+  GeneratedImageAction,
   LocalCommand,
   LocalSnapshot,
   LocalStreamCursor,
@@ -98,6 +102,8 @@ export interface LocalAgentBridge {
   request(command: LocalCommand): Promise<LocalSnapshot>
   onChange(listener: () => void): () => void
   taskImages(taskId: string): Promise<TaskImage[]>
+  generatedImageAction?(input: GeneratedImageAction): Promise<boolean>
+  recoverArtifacts?(taskId: string): Promise<void>
   executionImage?(
     taskId: string,
     imageId: string,
@@ -111,6 +117,7 @@ export interface LocalAgentBridge {
     projectId: string,
     query: string,
   ): Promise<Array<{ path: string; kind: 'file' | 'directory' }>>
+  projectFiles?(input: CloudProjectRequest): Promise<void>
   branches(projectId: string): Promise<BranchList>
   changeBranch(command: BranchCommand): Promise<LocalSnapshot>
   git(command: GitCommand): Promise<{ snapshot: LocalSnapshot; message: string }>

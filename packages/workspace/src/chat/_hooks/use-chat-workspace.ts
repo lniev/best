@@ -15,6 +15,7 @@ import {
 } from "@best/contracts";
 import type { UIMessage } from "ai";
 import type { WorkspaceRouter } from "../../routes";
+import type { ProjectFileAccess } from "../../session";
 import {
   useCallback,
   useEffect,
@@ -29,6 +30,7 @@ import type { AuthSnapshot } from "@best/auth-client";
 import { ApiError } from "@best/api-client";
 import { createConversation } from "../_lib/chat-api";
 import { createRequestGate } from "../_lib/chat-request";
+import { projectFileTurn } from "../_lib/project-file-turn";
 import {
   checkChatTools,
   toolSelection,
@@ -65,9 +67,11 @@ import {
 import { useChatHistory } from "./use-chat-history";
 import { useChatModels } from "./use-chat-models";
 import { useConversationActions } from "./use-conversation-actions";
+import { useProjectFilePreference } from "./use-project-file-preference";
 
 export interface WorkspaceOptions {
   mcp?: ChatMcpApi;
+  projectFiles?: ProjectFileAccess;
   user: LoginResponse["user"];
   routeId: string | null;
   router: WorkspaceRouter;
@@ -113,6 +117,7 @@ type Screen = {
     chat: Chat<UIMessage>;
     queuedReply?: UIMessage;
     deviceBound?: boolean;
+    projectBound?: boolean;
     withdrawn: () => boolean;
   };
   error?: string;
@@ -122,6 +127,8 @@ type Screen = {
 function openScreen(id: string | null): Screen {
   return { id, routeId: id, phase: "idle" };
 }
+
+type CreatedChat = { slot: string; id: string };
 
 // The effort for a turn defaults to none and is omitted on the wire. Only
 // effort values the current model directory still declares may be sent.
@@ -141,6 +148,7 @@ export function useChatWorkspace({
   routeId,
   router,
   mcp,
+  projectFiles,
 }: WorkspaceOptions): ChatViewProps & {
   modelOptions?: AvailableModel[];
   checkingModels: boolean;
@@ -148,6 +156,7 @@ export function useChatWorkspace({
   draftSlot: string;
   openDraft(slot: string): void;
   openSavedChat(id: string): void;
+  createdChat?: CreatedChat;
   removedChat?: string;
   logoutStatus: LogoutStatus;
   onLogout: () => void;
@@ -165,7 +174,15 @@ export function useChatWorkspace({
   const loggingOut = logoutStatus === "pending";
   const [drafts, setDrafts] = useState<Record<string, Composer>>({});
   const [draftSlot, setDraftSlot] = useState("new");
+  const [createdChat, setCreatedChat] = useState<CreatedChat>();
   const [removedChat, setRemovedChat] = useState<string>();
+  const fileOwner = useRef<string | undefined>(undefined);
+  const fileRequest = useRef<{
+    key: string;
+    projectId: string;
+    signal: AbortSignal;
+    stop(): void;
+  } | undefined>(undefined);
   const [gate] = useState(createRequestGate);
   const [queue, renderQueue] = useState<Queue>();
   // The synchronous owner invalidates callbacks immediately, including a
@@ -363,6 +380,34 @@ export function useChatWorkspace({
     !!turn &&
     phase === "sending" &&
     (turn.modelId !== activeModel?.id || turn.modelName !== activeModel?.name);
+  const access =
+    projectFiles?.scope === undefined || projectFiles.scope === key
+      ? projectFiles
+      : undefined;
+  const filePreference = useProjectFilePreference(id, draftSlot);
+  const filesEnabled = filePreference.enabled;
+  const fileConflict =
+    !!composer?.computer || !!composer?.skill || !!selected.length ||
+    plugin !== undefined || !!queue;
+  const fileGrant =
+    filesEnabled && !fileConflict && !revoked && !loggingOut ? access : undefined;
+  useLayoutEffect(() => {
+    fileOwner.current = fileGrant?.projectId;
+    const running = fileRequest.current;
+    if (!running) return;
+    // A submitted draft becomes a real route one render before the host
+    // replaces its access scope. Only that exact promotion keeps the grant.
+    const promoted = createdChat?.slot === running.key && createdChat.id === id;
+    const sameScope =
+      !!access || (promoted && projectFiles?.scope === running.key);
+    if (
+      !sameScope ||
+      (!promoted && running.key !== key) ||
+      projectFiles?.projectId !== running.projectId ||
+      !filesEnabled || revoked || modelChanged
+    )
+      running.stop();
+  }, [access, projectFiles, filesEnabled, fileGrant, createdChat, id, key, revoked, modelChanged]);
   useLayoutEffect(() => {
     if (!mcp) return;
     if (revoked || modelChanged) gate.stop();
@@ -813,6 +858,9 @@ export function useChatWorkspace({
     // items never carry it; mixing with MCP, plugins, selected tools or a
     // hand-picked skill is an error, never a silent drop.
     const device = retryOf || deferred ? undefined : computer;
+    const project = retryOf || deferred ? undefined : fileGrant;
+    if (!retryOf && !deferred && fileOwner.current !== project?.projectId) return;
+    const fileDevice = project ? crypto.randomUUID() : undefined;
     if (
       device &&
       (plugin || tools.length || skill || mcp?.signal.aborted)
@@ -869,6 +917,7 @@ export function useChatWorkspace({
               ...(plugin && { pluginSelection: pluginSelection(plugin) }),
               ...(skill && { skillId: skill.id, skillVersion: skill.version }),
               ...(device && { computerDeviceId: device.id }),
+              ...(fileDevice && { computerDeviceId: fileDevice }),
             },
     );
     if (!parsed.success) {
@@ -910,6 +959,17 @@ export function useChatWorkspace({
       ),
     );
     if (!request) return;
+    const connection = project && fileDevice
+      ? projectFileTurn(project, user.id, fileDevice, request.signal)
+      : undefined;
+    if (project) {
+      fileRequest.current = {
+        key,
+        projectId: project.projectId,
+        signal: request.signal,
+        stop: request.stop,
+      };
+    }
     const revoke = () => {
       if (usingMcp) request.stop();
     };
@@ -991,6 +1051,22 @@ export function useChatWorkspace({
         return;
       }
       const target = conversationId;
+      if (connection) {
+        patch({ phase: "creating", modelId, error: undefined });
+        try {
+          await connection.open(target);
+        } catch {
+          if (current())
+            patch({
+              error: request.signal.aborted
+                ? "已取消发送。"
+                : "无法连接项目文件。请检查本机授权，或关闭项目文件访问后再发送。",
+            });
+          return;
+        }
+        if (!current()) return;
+        request.signal.throwIfAborted();
+      }
       if ("content" in input && !deferred) {
         setDrafts((previous) => {
           const next = { ...previous };
@@ -1041,7 +1117,7 @@ export function useChatWorkspace({
       }
 
       let approvalError: string | undefined;
-      if (mcp && !mcp.signal.aborted) {
+      if (mcp && !mcp.signal.aborted && !connection) {
         approvals = watchApprovals(mcp, {
           conversationId,
           modelId,
@@ -1087,7 +1163,8 @@ export function useChatWorkspace({
           },
         }),
         deviceBound:
-          tools.some((tool) => tool.transport === "stdio") || (!!device && !device.kind),
+          !!connection || tools.some((tool) => tool.transport === "stdio") || (!!device && !device.kind),
+        projectBound: !!connection,
         withdrawn: () =>
           usingMcp &&
           (!!mcp?.signal.aborted ||
@@ -1100,6 +1177,7 @@ export function useChatWorkspace({
         !usingMcp &&
         !skill &&
         !device &&
+        !connection &&
         !retryOf &&
         !files.length &&
         !mcp?.signal.aborted
@@ -1125,13 +1203,20 @@ export function useChatWorkspace({
       // the completed model cannot remain visible as the active model.
       if (deferred) flushSync(() => patch(nextScreen));
       else patch(nextScreen);
-      if (!id) router.replace(`/chat/${conversationId}`, { scroll: false });
+      if (!id) {
+        filePreference.promote(target);
+        router.replace(`/chat/${conversationId}`, { scroll: false });
+        // Opening saved history can leave draftSlot unchanged. Only the
+        // successful creation path knows which draft became this conversation.
+        setCreatedChat({ slot: key, id: conversationId });
+      }
       let sendFailure: unknown;
       const status = await request
         .send(conversationId, input)
         .finally(() => {
           approvals?.close();
           approvals = undefined;
+          return connection?.close();
         })
         .catch((error: unknown) => {
           sendFailure = error;
@@ -1257,6 +1342,13 @@ export function useChatWorkspace({
       });
       history.refreshList();
     } finally {
+      if (connection) {
+        const closed = await connection.close();
+        if (fileRequest.current?.signal === request.signal)
+          fileRequest.current = undefined;
+        if (!closed && current())
+          patch({ error: "未能确认项目文件连接已关闭，请检查本机授权和连接状态。" });
+      }
       const owned = queueOwner.current;
       if (owned?.signal === request.signal) {
         if (
@@ -1413,6 +1505,25 @@ export function useChatWorkspace({
         ? screen.usage.value
         : undefined,
     attachments,
+    projectFiles: access && !revoked && !loggingOut
+      ? {
+          name: access.name,
+          enabled: filesEnabled,
+          suspended: phase === "sending" ? !turn?.projectBound : fileConflict,
+          toggle() {
+            if (
+              auth.getSnapshot().user !== user ||
+              activeDraft.current !== key ||
+              navigating || (sending && !filesEnabled)
+            ) return;
+            if (filesEnabled) {
+              fileOwner.current = undefined;
+              fileRequest.current?.stop();
+            }
+            filePreference.toggle();
+          },
+        }
+      : undefined,
     computer:
       !revoked && !loggingOut
         ? {
@@ -1544,6 +1655,7 @@ export function useChatWorkspace({
       select(null);
     },
     draftSlot,
+    createdChat,
     removedChat,
     // A restored desktop tab can precede pagination. Use the same authenticated
     // detail request as a direct link without modifying the history list.

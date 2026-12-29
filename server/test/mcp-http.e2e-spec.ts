@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import {
+  cloudComputerPollSchema,
   mcpApprovalListSchema,
   mcpToolAlias,
   successResponseSchema,
@@ -600,6 +601,94 @@ describe('MCP in the application HTTP module', () => {
       { sid },
     );
   }
+
+  it('exposes project search and text reads for one foreground turn only', async () => {
+    const id = randomUUID();
+    const conversationId = f.conversation.id;
+    const exchange = '/api/agent/computer-use';
+    const headers = {
+      'X-Best-Computer-Id': id,
+      'X-Best-Computer-Key': randomBytes(32).toString('base64url'),
+    };
+    const post = (route: string, body: object) =>
+      send(exchange + route, JSON.stringify(body), { headers });
+    expect(
+      (
+        await post('/connect', {
+          kind: 'project',
+          id,
+          name: 'Project files',
+          conversationId,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await (await send(exchange + '/devices')).text()).not.toContain(id);
+    const body = JSON.stringify({ ...f.input, computerDeviceId: id });
+    expect((await send(messages, body, { sid: f.other })).ok).toBe(false);
+    expect(
+      (await send(messages.replace(conversationId, randomUUID()), body)).ok,
+    ).toBe(false);
+    expect(f.conversations.beginGeneration).not.toHaveBeenCalled();
+    const path = 'src/private-file.ts';
+    const steps = [
+      { input: { fileOp: 'search', query: 'private-file' }, text: path },
+      {
+        input: { fileOp: 'read', path, startLine: 1, endLine: 2 },
+        text: 'private result',
+      },
+    ];
+    for (const { input } of steps)
+      f.model.streamStep.mockImplementationOnce(async function* () {
+        yield {
+          type: 'tool-call',
+          toolName: 'project_files',
+          toolCallId: input.fileOp,
+          input,
+        } as const;
+        yield { type: 'finish', finishReason: 'tool-calls' } as const;
+      });
+    const response = await send(messages, body);
+    expect(response.status).toBe(200);
+    const output = response.text();
+    expect((await (await turnControl('background')).json()).data).toEqual({
+      accepted: false,
+    });
+    for (const { input, text } of steps) {
+      const { job } = successResponseSchema(cloudComputerPollSchema).parse(
+        await (await post('/poll', {})).json(),
+      ).data;
+      const assistantId = f.generation.message.id;
+      expect(job).toMatchObject({ action: input, assistantId, conversationId });
+      expect(
+        (
+          await post('/reply', {
+            id: job!.id,
+            assistantId,
+            result: { ok: true, text },
+          })
+        ).status,
+      ).toBe(200);
+    }
+    const events = await output;
+    expect(events).toContain('"type":"finish"');
+    expect(events).toContain('读取项目文件');
+    expect(f.model.streamStep).toHaveBeenCalledTimes(3);
+    const last = f.model.streamStep.mock.calls[2][0];
+    expect(last.tools.map((tool) => tool.name)).toEqual(['project_files']);
+    expect(JSON.stringify(last.messages)).toContain('private result');
+    expect(f.checkpoints.open).not.toHaveBeenCalled();
+    expect(f.generation.history.recordCall).not.toHaveBeenCalled();
+    const stored = JSON.stringify([
+      f.generation.finish.mock.calls,
+      f.generation.checkpoint.mock.calls,
+    ]);
+    for (const privateText of [path, 'private result']) {
+      expect(events).not.toContain(privateText);
+      expect(stored).not.toContain(privateText);
+    }
+    expect((await send(messages, body)).ok).toBe(false);
+    expect(f.conversations.beginGeneration).toHaveBeenCalledOnce();
+  });
 
   it('finishes exactly once after an explicit background handoff and HTTP disconnect', async () => {
     const { ready, release } = gatedModel();

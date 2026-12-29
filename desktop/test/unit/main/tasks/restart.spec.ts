@@ -281,6 +281,49 @@ local('restores review references and directory access and clears both when remo
   expect((await open().snapshot()).layout?.tabs).toEqual([])
 })
 
+local('persists cloud grouping per account without granting access and drops stale project links', async () => {
+  const { open, profile, run } = fixture()
+  const first = open()
+  const projectId = (await first.send({ op: 'pick' })).projects[0].id
+  const conversationId = randomUUID()
+  const layout = {
+    side: 'hidden' as const,
+    width: 378,
+    height: 230,
+    tabs: [],
+    cloudProjects: { [conversationId]: projectId, [randomUUID()]: randomUUID() },
+  }
+  first.saveLayout(layout)
+  await first.send({ op: 'revoke', projectId })
+  await first.close()
+
+  const other = openPersistence(profile, 'https://api.example.test', 23)
+  try {
+    expect(other.load().layout?.cloudProjects).toBeUndefined()
+  } finally {
+    other.close()
+  }
+  const saved = openPersistence(profile, 'https://api.example.test', 22)
+  try {
+    const state = saved.load()
+    expect(state.layout?.cloudProjects).toEqual({ [conversationId]: projectId })
+    // A stale layout on disk must also be checked when restoring the account.
+    saved.save({ ...state, layout })
+  } finally {
+    saved.close()
+  }
+  const second = open()
+  const restored = await second.snapshot()
+  expect(restored.layout?.cloudProjects).toEqual({ [conversationId]: projectId })
+  expect(restored.projects[0].authorized).toBe(false)
+  expect(restored.tasks).toEqual([])
+  expect((await second.send({ op: 'remove', projectId })).layout?.cloudProjects).toEqual({})
+  second.saveLayout(layout)
+  await second.close()
+  expect((await open().snapshot()).layout?.cloudProjects).toEqual({})
+  expect(run).not.toHaveBeenCalled()
+})
+
 local('never replays a waiting approval or a scheduled task on reopening', async () => {
   const { open, run, confirm } = fixture()
   const execute = vi.fn()

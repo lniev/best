@@ -21,6 +21,38 @@ type Props = {
   onUndo(): void;
 };
 
+const visualization = /(?:^|\/)out\/visualizations\/[^/]+\.html$/i;
+
+function SingleFileTitle({
+  edits,
+  label,
+  note,
+}: {
+  edits: Change[];
+  label: string;
+  note: string;
+}) {
+  const path = display(edits[0].path);
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const patch = edits.length === 1 ? edits[0].diff : "";
+  const counts = useMemo(() => (patch ? parseDiff(patch) : null), [patch]);
+  return (
+    <div className={styles.title} title={path}>
+      <strong>
+        {label} <bdi>{name}</bdi>
+      </strong>
+      {counts ? (
+        <DiffLineCounts
+          additions={counts.additions}
+          deletions={counts.deletions}
+        />
+      ) : (
+        <small>{edits.length > 1 ? edits.length + " 次编辑" : note}</small>
+      )}
+    </div>
+  );
+}
+
 function FileRow({
   edits,
   open,
@@ -36,7 +68,7 @@ function FileRow({
   const counts = useMemo(() => (patch ? parseDiff(patch) : null), [patch]);
   const undone = edits.every((edit) => edit.undone);
   const preview = previewChange(edits);
-  const name = /(?:^|\/)out\/visualizations\/[^/]+\.html$/i.test(path)
+  const name = visualization.test(path)
     ? path.slice(path.lastIndexOf("/") + 1)
     : path;
   const details = (
@@ -101,7 +133,12 @@ export function TurnChangeCard({
         {display(task.changeNotice)}
       </p>
     ) : null;
-  const canUndo = authorized && reversible;
+  const single = total === 1;
+  const canUndo =
+    authorized &&
+    reversible &&
+    task.permission !== "read-only" &&
+    !task.changes.some((change) => !change.undone && visualization.test(change.path));
   const label = undone ? "已撤销" : "已编辑";
   const note = undone
     ? "历史差异"
@@ -118,17 +155,22 @@ export function TurnChangeCard({
       className={styles.card}
       aria-label="本轮变更"
       data-turn-changes={task.id}
+      data-single={single || undefined}
     >
       <header>
         <span className={styles.icon}>
           <FileDiff size={18} aria-hidden />
         </span>
-        <div className={styles.title}>
-          <strong>
-            {label} {total} 个文件
-          </strong>
-          <small>{note}</small>
-        </div>
+        {single ? (
+          <SingleFileTitle edits={rows[0]} label={label} note={note} />
+        ) : (
+          <div className={styles.title}>
+            <strong>
+              {label} {total} 个文件
+            </strong>
+            <small>{note}</small>
+          </div>
+        )}
         {canUndo && (
           <button
             type="button"
@@ -165,7 +207,7 @@ export function TurnChangeCard({
           {display(task.changeNotice)}
         </p>
       )}
-      {rows.map((edits) => (
+      {!single && rows.map((edits) => (
         <FileRow
           key={edits[0].path}
           edits={edits}

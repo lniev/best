@@ -44,10 +44,15 @@ import { CloudTurns } from './cloud-turns.js';
 import {
   CloudComputerBroker,
   computerStopped,
+  type ProjectClaim,
 } from '../computer-use/broker.js';
 import { ISOLATED_BROWSER_ID } from '@best/contracts';
 import { isolatedDevice, openIsolatedBrowser } from '../browser/isolated.js';
-import { createBrowserTurn, createComputerTurn } from '../computer-use/turn.js';
+import {
+  createBrowserTurn,
+  createComputerTurn,
+  createProjectFileTurn,
+} from '../computer-use/turn.js';
 import { createChatParts } from './chat-parts.js';
 import { turnUsage } from './turn-usage.js';
 import { generationError } from './generation-error.js';
@@ -220,6 +225,7 @@ export class ChatService implements OnModuleDestroy {
     context?.signal.throwIfAborted();
     const computerDeviceId =
       'computerDeviceId' in body ? body.computerDeviceId : undefined;
+    let project: ProjectClaim | undefined;
     if (computerDeviceId !== undefined) {
       if (
         !context?.lifecycle ||
@@ -242,9 +248,16 @@ export class ChatService implements OnModuleDestroy {
         computerDeviceId === ISOLATED_BROWSER_ID
           ? isolatedDevice()
           : devices.list.find(({ id }) => id === computerDeviceId);
-      if (!device) throw new ServiceUnavailableException();
+      if (!device) {
+        project = this.computers.claimProject(
+          context.login,
+          computerDeviceId,
+          conversationId,
+        );
+        if (!project) throw new ServiceUnavailableException();
+      }
       const original = context.lifecycle;
-      if (!device.kind)
+      if (!device?.kind)
         context = {
           ...context,
           lifecycle: { detach: () => false, close: () => original.close() },
@@ -262,31 +275,38 @@ export class ChatService implements OnModuleDestroy {
     ) => ReturnType<Begin> = this.conversations.beginGeneration.bind(
       this.conversations,
     );
-    const generation = await begin(
-      userId,
-      conversationId,
-      body,
-      (reference) => {
-        try {
-          this.model.assertAvailable(reference);
-        } catch (error) {
-          if (error instanceof ModelError && error.kind === 'unavailable') {
-            throw new ServiceUnavailableException();
+    let transferred = false;
+    try {
+      const generation = await begin(
+        userId,
+        conversationId,
+        body,
+        (reference) => {
+          try {
+            this.model.assertAvailable(reference);
+          } catch (error) {
+            if (error instanceof ModelError && error.kind === 'unavailable') {
+              throw new ServiceUnavailableException();
+            }
+            throw error;
           }
-          throw error;
-        }
-      },
-      ...(context ? ([context] as const) : []),
-    );
-    if (generation.kind === 'duplicate') return generation.message;
-    return this.stream(
-      userId,
-      generation,
-      context,
-      undefined,
-      undefined,
-      computerDeviceId,
-    );
+        },
+        ...(context ? ([context] as const) : []),
+      );
+      if (generation.kind === 'duplicate') return generation.message;
+      const response = this.stream(
+        userId,
+        generation,
+        context,
+        undefined,
+        undefined,
+        project ?? computerDeviceId,
+      );
+      transferred = true;
+      return response;
+    } finally {
+      if (!transferred) project?.close();
+    }
   }
 
   async sendPlugin(
@@ -371,14 +391,14 @@ export class ChatService implements OnModuleDestroy {
     context?: McpChatContext,
     upstream = new AbortController(),
     plugin?: PluginChatRun,
-    computerDeviceId?: string,
+    computer?: string | ProjectClaim,
   ) {
     const eligible =
       !!this.jobs &&
       !!context?.lifecycle &&
       !context.claim &&
       !plugin &&
-      computerDeviceId === undefined &&
+      computer === undefined &&
       !!context.runOwner;
     const lease =
       eligible && this.jobs
@@ -417,13 +437,12 @@ export class ChatService implements OnModuleDestroy {
       generation.message.id,
       upstream,
       lease,
-      computerDeviceId === ISOLATED_BROWSER_ID ||
-        (!!computerDeviceId &&
+      computer === ISOLATED_BROWSER_ID ||
+        (typeof computer === 'string' &&
           this.computers
             ?.list(userId)
             .list.some(
-              (device) =>
-                device.id === computerDeviceId && device.kind === 'browser',
+              (device) => device.id === computer && device.kind === 'browser',
             )),
     );
     // Nest cancels the Web Response on disconnect, including during admission.
@@ -439,7 +458,7 @@ export class ChatService implements OnModuleDestroy {
       plugin,
       lease,
       undefined,
-      computerDeviceId,
+      computer,
     );
     let waitingForReader = false;
     let expired = false;
@@ -587,7 +606,7 @@ export class ChatService implements OnModuleDestroy {
     plugin?: PluginChatRun,
     lease?: CloudLease,
     resume?: NonNullable<AgentInput['recovery']>['resume'],
-    computerDeviceId?: string,
+    computer?: string | ProjectClaim,
   ): AsyncGenerator<UIMessageChunk, void> {
     const { id, conversationId } = generation.message;
     const parts = createChatParts(id, resume ? generation.message : undefined);
@@ -640,7 +659,7 @@ export class ChatService implements OnModuleDestroy {
         if (context.signal.aborted) revoke();
         signal.throwIfAborted();
       }
-      if (computerDeviceId !== undefined) {
+      if (computer !== undefined) {
         if (
           !context?.lifecycle ||
           context.login.userId !== userId ||
@@ -658,15 +677,17 @@ export class ChatService implements OnModuleDestroy {
         )
           throw new ServiceUnavailableException();
         round =
-          computerDeviceId === ISOLATED_BROWSER_ID
-            ? openIsolatedBrowser(signal)
-            : this.computers.open(
-                userId,
-                computerDeviceId,
-                conversationId,
-                id,
-                signal,
-              );
+          typeof computer === 'object'
+            ? computer.open(conversationId, id, signal)
+            : computer === ISOLATED_BROWSER_ID
+              ? openIsolatedBrowser(signal)
+              : this.computers.open(
+                  userId,
+                  computer,
+                  conversationId,
+                  id,
+                  signal,
+                );
         round.signal.addEventListener('abort', roundAbort, { once: true });
         if (round.signal.aborted) roundAbort();
         signal.throwIfAborted();
@@ -764,19 +785,24 @@ export class ChatService implements OnModuleDestroy {
               ),
           }),
         ...(round && {
-          computer: (round.browser ? createBrowserTurn : createComputerTurn)(
-            { userId, conversationId, assistantId: id },
-            round.invoke.bind(round),
-            this.executionImages
-              ? (image, saveSignal) =>
-                  this.executionImages!.save(
-                    { userId, conversationId, assistantId: id },
-                    image,
-                    saveSignal,
-                  )
-              : undefined,
-            generation.question,
-          ),
+          computer: round.project
+            ? createProjectFileTurn(
+                { userId, conversationId, assistantId: id },
+                round.invoke.bind(round),
+              )
+            : (round.browser ? createBrowserTurn : createComputerTurn)(
+                { userId, conversationId, assistantId: id },
+                round.invoke.bind(round),
+                this.executionImages
+                  ? (image, saveSignal) =>
+                      this.executionImages!.save(
+                        { userId, conversationId, assistantId: id },
+                        image,
+                        saveSignal,
+                      )
+                  : undefined,
+                generation.question,
+              ),
           activities: true,
         }),
         signal: upstream.signal,
@@ -934,6 +960,7 @@ export class ChatService implements OnModuleDestroy {
             device?.close();
           } finally {
             round?.close();
+            if (typeof computer === 'object') computer.close();
           }
         } finally {
           plugin?.close();

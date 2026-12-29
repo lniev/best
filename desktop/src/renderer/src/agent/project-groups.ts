@@ -1,5 +1,7 @@
 import { searchTexts } from "./sidebar-source";
+import type { Conversation } from "@best/contracts";
 import type {
+  DesktopAgentId,
   LocalBranch,
   LocalProject,
   LocalSnapshot,
@@ -11,6 +13,7 @@ import { listingTasks } from "./branch-state";
 export type Thread = ReturnType<typeof conversations>[number] & {
   status: LocalTask["status"];
   depth: number;
+  rootActivity?: number;
   matchesSearch?: boolean;
   hasChildren: boolean;
   branchKind?: LocalBranch["kind"];
@@ -21,13 +24,14 @@ export type ProjectSession = {
   projectId: string;
   title: string;
   kind: "terminal" | "draft";
-  agentId?: LocalTask["agentId"];
+  agentId?: DesktopAgentId;
   phase?: "idle" | "starting" | "running" | "stopping" | "exited";
 };
 export type Workspace = {
   project: LocalProject;
   threads: Thread[];
   sessions: ProjectSession[];
+  cloud?: Conversation[];
   // Available without materializing a collapsed tree.
   count?: number;
   status?: LocalTask["status"];
@@ -99,18 +103,20 @@ function treeOrder(
   );
   const ordered: Thread[] = [];
   const seen = new Set<string>();
-  function walk(row: FlatThread, depth: number) {
+  function walk(row: FlatThread, depth: number, rootActivity: number) {
     const id = row.first.conversationId;
     if (seen.has(id)) return;
     seen.add(id);
     const kids = children.get(id) ?? [];
-    ordered.push({ ...row, depth, hasChildren: kids.length > 0 });
-    for (const kid of kids) walk(kid, depth + 1);
+    // A search can hide the root. Its matches still sort as one tree.
+    ordered.push({ ...row, depth, rootActivity, hasChildren: kids.length > 0 });
+    for (const kid of kids) walk(kid, depth + 1, rootActivity);
   }
-  for (const root of roots) walk(root, 0);
+  for (const root of roots)
+    walk(root, 0, latestUnder(root.first.conversationId));
   // Defensive: cycles or orphans are appended only if reachable above missed them.
   for (const row of flat) {
-    if (!seen.has(row.first.conversationId)) walk(row, 0);
+    if (!seen.has(row.first.conversationId)) walk(row, 0, row.latest.createdAt);
   }
   return ordered;
 }
@@ -185,6 +191,8 @@ export function createProjectListing({
     query: string,
     sessions: readonly ProjectSession[],
     indexedHits?: ReadonlySet<string>,
+    cloud: readonly Conversation[] = [],
+    owners?: ReadonlyMap<string, string>,
   ) => {
     const needle = query.trim().toLocaleLowerCase();
     const matches = (value: string) =>
@@ -216,6 +224,22 @@ export function createProjectListing({
       bucket.push(session);
       temporary.set(session.projectId, bucket);
     }
+    const byProject = new Map<string, Conversation[]>();
+    for (const conversation of cloud) {
+      const owner = owners?.get(conversation.id);
+      if (!owner || !byId.has(owner)) continue;
+      const bucket = byProject.get(owner) ?? [];
+      bucket.push(conversation);
+      byProject.set(owner, bucket);
+    }
+    for (const bucket of byProject.values()) {
+      bucket.sort(
+        (a, b) =>
+          Number(!!b.pinnedAt) - Number(!!a.pinnedAt) ||
+          Date.parse(b.pinnedAt ?? b.updatedAt) -
+            Date.parse(a.pinnedAt ?? a.updatedAt),
+      );
+    }
 
     // Group only by main-process registration. A missing parent must never hide a checkout.
     const groups = new Map<
@@ -235,11 +259,13 @@ export function createProjectListing({
       const all = named.has(project.id) || named.has(root.id);
       const tree = workspaces.get(project.id)!;
       const tabs = temporary.get(project.id) ?? [];
+      const saved = byProject.get(project.id);
       if (!needle) {
         const row: Workspace = {
           project,
           sessions: tabs,
-          count: tree.count + tabs.length,
+          cloud: saved,
+          count: tree.count + tabs.length + (saved?.length ?? 0),
           status: tree.status,
           get threads() {
             return tree.threads;
@@ -269,8 +295,12 @@ export function createProjectListing({
             matchesSearch: hits.has(row.first.conversationId),
           }));
       }
-      if (!all && !threads.length && !tabs.length) continue;
-      const row = { project, threads, sessions: tabs };
+      const matchesCloud = all
+        ? saved
+        : saved?.filter((row) => row.match || matches(row.title));
+      if (!all && !threads.length && !tabs.length && !matchesCloud?.length)
+        continue;
+      const row = { project, threads, sessions: tabs, cloud: matchesCloud };
       if (parent) group.workspaces.push(row);
       else group.workspaces.unshift(row);
     }

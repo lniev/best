@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CloudComputerAction, CloudComputerPoll, CloudComputerReply } from '@best/contracts'
+import type { CloudComputerAction, CloudComputerPoll, CloudComputerReply, CloudProjectFileAction } from '@best/contracts'
+import { AgentManager } from '../../../../src/main/tasks/manager'
+import { localToolsAvailable } from '../../../../src/main/projects/access'
 import {
   CloudComputerClient,
   type CloudBinding,
@@ -197,7 +202,164 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe.runIf(localToolsAvailable)('single-turn project file devices', () => {
+  let cleanup: () => Promise<void>
+  afterEach(async () => cleanup())
+
+  async function setup() {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'best-project-files-'))
+    const server = createServer()
+    globalThis.fetch = server.fetch as unknown as typeof fetch
+    const manager = new AgentManager({
+      userId: 1,
+      valid: () => true,
+      notify() {},
+      engines: [],
+      confirm: async () => true,
+      choose: async () => root,
+      cloud: { api: 'https://best.example', token: () => 'token' },
+    })
+    cleanup = async () => {
+      await manager.stop()
+      rmSync(root, { recursive: true, force: true })
+    }
+    const projectId = (await manager.request({ op: 'pick' })).projects[0].id
+    const deviceId = randomUUID()
+    const conversationId = randomUUID()
+    const assistantId = randomUUID()
+    const open = { op: 'open', userId: 1, deviceId, projectId, conversationId } as const
+    const start = () => manager.projectFiles(open, () => true)
+    const close = () => manager.projectFiles({ op: 'close', deviceId }, () => true)
+    const fileJob = (action: CloudProjectFileAction) => ({ id: randomUUID(), assistantId, conversationId, action })
+    const send = async (action: CloudProjectFileAction) => {
+      const job = fileJob(action)
+      server.releasePoll({ activeAssistantId: assistantId, job })
+      const reply = () => server.calls.find((c) => c.op === 'reply' && c.body.id === job.id)
+      await waitFor(() => !!reply())
+      return reply()!.body.result as CloudComputerReply['result']
+    }
+    return { root, server, manager, open, start, close, assistantId, fileJob, send }
+  }
+
+  it('uses the authorized directory, sends only bounded relative file results and stops on revocation', async () => {
+    const { root, server, manager, open, start, close, send } = await setup()
+    mkdirSync(join(root, 'src'))
+    writeFileSync(join(root, 'src/file.txt'), 'first\r\nsecond\r\nthird\r\n')
+    writeFileSync(join(root, 'long.txt'), 'x'.repeat(13_000))
+    writeFileSync(join(root, 'lines.txt'), 'test\n'.repeat(220))
+    writeFileSync(join(root, 'token.json'), 'secret')
+    writeFileSync(join(root, '.env'), 'private')
+    writeFileSync(join(root, 'binary'), Buffer.from([0, 1]))
+    symlinkSync('src/file.txt', join(root, 'link.txt'))
+    symlinkSync('src', join(root, 'alias'))
+    await expect(manager.projectFiles({ ...open, userId: 2 }, () => true)).rejects.toThrow()
+    await expect(manager.projectFiles(open, () => false)).rejects.toThrow()
+    expect(server.calls).toEqual([])
+    await start()
+    expect(server.calls[0].body).toEqual({
+      id: open.deviceId, name: '项目文件', kind: 'project', conversationId: open.conversationId,
+    })
+    expect(server.calls[0].headers['x-best-computer-id']).toBe(open.deviceId)
+    const listing = await send({ fileOp: 'search', query: '' })
+    expect(listing.text).toContain('src/file.txt')
+    expect(listing.text).not.toMatch(/token|\.env|link|alias/)
+    const result = await send({ fileOp: 'read', path: 'src/file.txt', startLine: 2, endLine: 2 })
+    expect(result).toEqual({ ok: true, text: 'src/file.txt（共 3 行）\n2\tsecond' })
+    expect((await send({ fileOp: 'read', path: 'long.txt' })).text.length).toBeLessThanOrEqual(12_000)
+    expect((await send({ fileOp: 'read', path: 'lines.txt' })).text).not.toContain('201\t')
+    for (const path of ['token.json', 'link.txt', 'alias/file.txt', 'binary', 'missing']) {
+      expect((await send({ fileOp: 'read', path })).ok).toBe(false)
+    }
+    expect(JSON.stringify(server.calls)).not.toContain(root)
+    await manager.request({ op: 'revoke', projectId: open.projectId })
+    expect(server.longPollAborted).toHaveBeenCalledOnce()
+    await expect(start()).rejects.toThrow()
+    await close()
+    expect(server.calls.filter((c) => c.op === 'disconnect')).toHaveLength(1)
+  })
+
+  it.each(['wrong conversation', 'assistant changed', 'turn ended', 'computer command', 'traversal', 'hidden'])(
+    'closes without reading or reconnecting on %s', async (reason) => {
+      const { server, start, assistantId, fileJob, open } = await setup()
+      await start()
+      server.releasePoll(pollOf(assistantId))
+      await waitFor(() => server.pollRequests() === 2)
+      const active = reason === 'assistant changed' ? randomUUID() : assistantId
+      const path = reason === 'traversal' ? '../file' : reason === 'hidden' ? '.env' : 'file'
+      const job = fileJob({ fileOp: 'read', path })
+      server.releasePoll({
+        activeAssistantId: reason === 'turn ended' ? null : active,
+        job: reason === 'turn ended' ? null
+          : reason === 'computer command' ? jobFor(active, open.conversationId)
+          : { ...job, assistantId: active, conversationId: reason === 'wrong conversation' ? randomUUID() : open.conversationId },
+      })
+      await waitFor(() => server.calls.some((c) => c.op === 'disconnect'))
+      expect(server.calls.map((c) => c.op)).toEqual(['connect', 'poll', 'poll', 'disconnect'])
+    },
+  )
+
+  it('cancels a pending open by device id and ignores a late connection response', async () => {
+    const { server, start, close } = await setup()
+    const delayed = Promise.withResolvers<Response>()
+    server.fetch.mockImplementationOnce(() => delayed.promise)
+    const opening = expect(start()).rejects.toThrow()
+    await close()
+    await close()
+    delayed.resolve(envelope({ ok: true }))
+    await opening
+    await tick()
+    expect(server.calls.map((c) => c.op)).toEqual(['disconnect'])
+  })
+
+  it('expires an idle file channel even if the renderer never closes it', async () => {
+    const { server, start } = await setup()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await start()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(server.longPollAborted).toHaveBeenCalledOnce()
+      expect(server.calls.map((c) => c.op)).toEqual(['connect', 'poll', 'disconnect'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not reply after the project grant or the renderer identity changes', async () => {
+    const { manager, server, open, assistantId, fileJob } = await setup()
+    let attached = true
+    await manager.projectFiles(open, () => attached)
+    attached = false
+    server.releasePoll({ activeAssistantId: assistantId, job: fileJob({ fileOp: 'search', query: '' }) })
+    await waitFor(() => server.calls.some((c) => c.op === 'disconnect'))
+    expect(server.calls.map((c) => c.op)).toEqual(['connect', 'poll', 'disconnect'])
+  })
+
+  it('aborts in-flight polls on logout', async () => {
+    const { server, manager, start } = await setup()
+    await start()
+    await manager.stop()
+    expect(server.longPollAborted).toHaveBeenCalledOnce()
+  })
+})
+
 describe('CloudComputerClient', () => {
+  it.each([true, false])('rejects project actions before binding a non-project device (browser=%s)', async (browser) => {
+    const server = createServer()
+    globalThis.fetch = server.fetch as unknown as typeof fetch
+    const bind = vi.fn(makeBindings().factory)
+    const client = new CloudComputerClient({ api: 'https://best.example', token: () => 't', browser }, bind, () => {})
+    client.start()
+    await waitFor(server.holdsPoll)
+    const assistantId = randomUUID()
+    server.releasePoll({
+      activeAssistantId: assistantId,
+      job: { id: randomUUID(), conversationId: randomUUID(), assistantId, action: { fileOp: 'read', path: 'file' } },
+    })
+    await waitFor(() => server.calls.some((c) => c.op === 'disconnect'))
+    expect(bind).not.toHaveBeenCalled()
+    await client.close()
+  })
+
   it('connects with auth headers, keeps polling while an action runs and never replays a job', async () => {
     const server = createServer()
     globalThis.fetch = server.fetch as unknown as typeof fetch

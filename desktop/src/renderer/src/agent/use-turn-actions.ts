@@ -1,4 +1,15 @@
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { getLocalAgent, type LocalTask } from "@best/desktop-sdk";
+
+// The main process checks all eligible turns from the same thread in one read.
+export function useArtifactRecovery(turns: readonly LocalTask[], active: boolean) {
+  const id = active ? turns.findLast(
+    task => task.agentId === "codex" && task.status === "completed" && !task.compact,
+  )?.id : undefined;
+  useEffect(() => {
+    if (id) void getLocalAgent()?.recoverArtifacts?.(id).catch(() => {});
+  }, [id]);
+}
 
 // Stable identity that always invokes the latest committed closure.
 export function useStableAction<Args extends unknown[]>(

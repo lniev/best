@@ -41,6 +41,7 @@ import {
   type Selection,
 } from "../agent/selection";
 import { TaskTurn } from "../agent/transcript";
+import { useGeneratedDraft } from "../agent/use-generated-draft";
 import { MessageFind } from "@best/workspace/message-parts";
 import { taskMessages } from "../../../shared/task-parts";
 import { LocalTurnRail } from "../agent/local-turn-rail";
@@ -56,7 +57,7 @@ import {
   startPermission,
   type Permission,
 } from "../agent/permissions";
-import { useFollowTurn, useStableAction } from "../agent/use-turn-actions";
+import { useArtifactRecovery, useFollowTurn, useStableAction } from "../agent/use-turn-actions";
 import panel from "../agent/panel.module.css";
 import { ComputerButton } from "../computer-use/surfaces";
 import styles from "./side-chat.module.css";
@@ -70,6 +71,8 @@ type Props = {
   defaultAgentId?: LocalTask["agentId"];
   initialConversationId?: string;
   onTitle(title: string, conversationId: string): void;
+  onCloudCreated?(conversationId: string, projectId: string): void;
+  cloudProjects?: ReadonlyMap<string, string>;
   onPreview: Open;
   onQuote(text: string): void;
   onFork?(task: LocalTask): void;
@@ -103,6 +106,8 @@ function Chat({
   defaultAgentId,
   initialConversationId,
   onTitle,
+  onCloudCreated,
+  cloudProjects,
   onPreview,
   onQuote,
   onFork,
@@ -110,7 +115,7 @@ function Chat({
   onComputer,
   currentConversationId,
 }: Props) {
-  const [cloud,setCloud]=useState(false);
+  const [cloud, setCloud] = useState<boolean | string>(false);
   const available = snapshot.agents.filter(canStart);
   const initialAgentId =
     available.find((item) => item.id === defaultAgentId)?.id ??
@@ -171,6 +176,7 @@ function Chat({
     project.authorized &&
     snapshot.projects.some((p) => p.id === project.id && p.authorized);
   const blocked = disabled || !active || !authorized || historyOnly;
+  useArtifactRecovery(turns, active && authorized);
   if (selection.projectId !== project.id)
     select((prev) => ({ ...prev, projectId: project.id }));
   const imageAgent =
@@ -275,6 +281,15 @@ function Chat({
     authorized && agentAvailable ? pickerKey : undefined,
     draft,
     blocked || reading || !agentAvailable,
+  );
+  const generatedDraft = useGeneratedDraft(
+    pickerKey,
+    att,
+    next => { updateItems(next); field.current?.focus(); },
+    text => { edit(text); field.current?.focus(); },
+    blocked || reading || !!unavailable,
+    images,
+    !draft && !att.length && !skills.manual,
   );
   const contextUsage = contextControls(resolved, {
     permission: mode,
@@ -503,7 +518,26 @@ function Chat({
     }
   }
 
-  if(cloud)return <CloudSideChat active={active} back={()=>setCloud(false)}/>
+  if (cloud) {
+    const request = getLocalAgent()?.projectFiles;
+    // Moving a conversation out of this pane's project revokes its file input.
+    const belongsHere = cloud === true || cloudProjects?.get(cloud) === project.id;
+    return (
+      <CloudSideChat
+        active={active}
+        projectFiles={active && belongsHere && request && project.authorized ? {
+          projectId: project.id,
+          name: project.alias || project.name,
+          request,
+        } : undefined}
+        back={() => setCloud(false)}
+        onCreated={(id) => {
+          setCloud(id);
+          onCloudCreated?.(id, project.id);
+        }}
+      />
+    );
+  }
   return (
     <section
       hidden={!active}
@@ -593,6 +627,7 @@ function Chat({
           return (
             <TaskTurn
               key={task.id}
+              {...generatedDraft}
               task={task}
               agentName={agentLabel(task.agentId, rowAgent?.name)}
               modelName={modelLabel(

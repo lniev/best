@@ -31,6 +31,7 @@ function setup(broker?: CloudComputerBroker) {
   const sessionsMock = { closing: false };
   const brokerMock = {
     list: vi.fn(() => ({ list: [{ id: deviceId, name: 'Mac' }] })),
+    claimProject: vi.fn(),
     open: vi.fn(() => round),
   };
   const chat = new ChatService(
@@ -145,6 +146,50 @@ describe('ChatService computer use', () => {
     s.brokerMock.list.mockReturnValueOnce({ list: [] });
     await expect(s.send()).rejects.toThrow();
     assertNotAdmitted(s);
+  });
+
+  it('releases an unlisted file channel on failed or duplicate admission', async () => {
+    const broker = new CloudComputerBroker();
+    try {
+      const s = setup(broker);
+      const { login } = s.context;
+      const conversationId = s.f.conversation.id;
+      const device = {
+        id: s.deviceId,
+        name: 'project',
+        kind: 'project' as const,
+        conversationId,
+      };
+      const close = vi.fn();
+      broker.register(
+        login,
+        device,
+        randomBytes(32).toString('base64url'),
+        close,
+      );
+      s.f.conversations.beginGeneration.mockRejectedValueOnce(
+        new Error('failed'),
+      );
+      await expect(s.send()).rejects.toThrow('failed');
+      expect(close).toHaveBeenCalledTimes(1);
+      broker.register(
+        login,
+        device,
+        randomBytes(32).toString('base64url'),
+        close,
+      );
+      s.f.conversations.beginGeneration.mockResolvedValueOnce({
+        kind: 'duplicate',
+        message: s.f.generation.message,
+      });
+      expect(await s.send()).toBe(s.f.generation.message);
+      expect(close).toHaveBeenCalledTimes(2);
+      await expect(s.send()).rejects.toThrow();
+      expect(s.f.conversations.beginGeneration).toHaveBeenCalledTimes(2);
+      expect(s.f.model.streamStep).not.toHaveBeenCalled();
+    } finally {
+      broker.onModuleDestroy();
+    }
   });
 
   it('rejects a user mismatch', async () => {

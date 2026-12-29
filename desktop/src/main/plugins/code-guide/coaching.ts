@@ -99,20 +99,9 @@ function containsTerm(text: string, lowerText: string, term: string): boolean {
   return findTerm(text, lowerText, term) >= 0
 }
 
-// 保留短词/路径在用户问题中的原始写法（不改大小写、不引入历史内容）
-function originalTerm(raw: string, term: string): string | undefined {
-  const index = findTerm(raw, raw.toLowerCase(), term)
-  if (index < 0) return undefined
-  const cleaned = raw.slice(index, index + term.length).trim()
-  if (cleaned === '' || cleaned.length > 80) return undefined
-  if (/[\r\n<>{}`"\\]/.test(cleaned)) return undefined
-  return cleaned
-}
-
 type Related = {
   conceptTopics: GuideTopic[]
   pathTopics: GuideTopic[]
-  promptTerms: string[]
   matched: boolean
 }
 
@@ -148,7 +137,7 @@ function relatedTopics(
   currentProjectId?: string,
 ): Related {
   const raw = visibleLines(prompt).join('\n').trim()
-  if (raw === '') return { conceptTopics: [], pathTopics: [], promptTerms: [], matched: false }
+  if (raw === '') return { conceptTopics: [], pathTopics: [], matched: false }
   const text = raw
   const lowerText = raw.toLowerCase()
   const conceptGroups = new Map<string, GuideTopic[]>()
@@ -183,30 +172,9 @@ function relatedTopics(
   const pathTopics: GuideTopic[] = []
   for (const list of pathGroups.values()) pathTopics.push(...pickWeakest(list))
 
-  // 仅有词/路径同时出现在用户问题中时才回传提示（不让路径带出隐私概念）
-  const promptTerms: string[] = []
-  const seen = new Set<string>()
-  let matched = conceptTopics.length > 0
-  for (const topic of [...conceptTopics, ...pathTopics]) {
-    const names = topicNames(topic)
-    if (names.some((name) => containsTerm(text, lowerText, name))) matched = true
-    const pathKey = (() => {
-      const p = searchablePath(topic.path)
-      return p.split('/').pop() || p
-    })()
-    for (const candidate of [...names, topic.path.trim(), pathKey]) {
-      if (promptTerms.length >= maxTerms) break
-      if (candidate === '') continue
-      const lower = candidate.toLowerCase()
-      if (seen.has(lower)) continue
-      if (!containsTerm(text, lowerText, lower)) continue
-      const original = originalTerm(raw, candidate)
-      if (original === undefined) continue
-      seen.add(lower)
-      promptTerms.push(original)
-      if (promptTerms.length >= maxTerms) break
-    }
-  }
+  // Matches choose a teaching strategy. Never interpolate prompt fragments,
+  // history labels or paths into the privileged instruction itself.
+  const matched = conceptTopics.length > 0
 
   // 概念与路径去重后各自独立限制，避免覆盖
   const concepts: GuideTopic[] = []
@@ -228,7 +196,7 @@ function relatedTopics(
       paths.push(topic)
     }
   }
-  return { conceptTopics: concepts, pathTopics: paths, promptTerms, matched }
+  return { conceptTopics: concepts, pathTopics: paths, matched }
 }
 
 type Mode = 'basics' | 'standard' | 'advanced' | 'gaps' | 'ready'
@@ -330,10 +298,8 @@ export function teachingHint(
   }
   const adaptiveNote =
     depth === 'adaptive' && effectiveLevel === undefined && mode === 'basics' ? '本次先从基础讲，再补标准步骤。' : ''
-  const termsLine =
-    related.promptTerms.length > 0 ? '\n本次问题涉及：' + related.promptTerms.join('、') + '。' : ''
   return (
-    '\n\n[Best 教学提示] ' + modeText[mode] + adaptiveNote + termsLine + prerequisiteLine +
+    '\n\n[Best 教学提示] ' + modeText[mode] + adaptiveNote + prerequisiteLine +
     '\n只给策略和当前问题本身有的短词，不输出新知识点名称或明细、完整历史、标识、用户资料或学习作答。' +
     '生成 lesson 时补充可选的 basics 和 advanced 两个字段（各 48 到 150 字内：basics 用生活案例与适用边界，advanced 强调代价与权衡）。' +
     '当用户主动选择基础时不要给出过难推导；进阶时强调权衡。' +

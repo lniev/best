@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 import {
+  Fragment,
   memo,
+  type ComponentProps,
   useContext,
   useMemo,
   useRef,
@@ -34,6 +36,8 @@ import {
 import { ExecutionImageGallery } from "@best/workspace/execution-images";
 import { effortLabel } from "./model-picker/effort-levels";
 import { TaskImages } from "../workbench/task-images";
+import { GeneratedImages } from "./generated-images";
+import { imageResults } from "./image-results";
 import { Preview } from "./visualization";
 import { MessageParts } from "@best/workspace/message-parts";
 import { hasTaskAnswer, taskMessages } from "../../../shared/task-parts";
@@ -249,6 +253,8 @@ function MessageTurn({
   handoff,
   onFork,
   onQuote,
+  onReference,
+  onRetry,
   onPreview,
   active = true,
   onReveal,
@@ -261,6 +267,8 @@ function MessageTurn({
   handoff?(answer: string): void;
   onFork?(task: LocalTask): void;
   onQuote?(answer: string): void;
+  onReference?(image: { dataUrl: string }): void;
+  onRetry?(text: string): void;
   onPreview(target: ReviewTarget): void;
   active?: boolean;
   onReveal?(): void;
@@ -268,6 +276,7 @@ function MessageTurn({
   const scheduled = task.status === "scheduled";
   const messages = useMemo(() => taskMessages(task), [task]);
   const parts = useMemo(() => messages.slice(1).flatMap((message) => message.parts), [messages]);
+  const replies = useMemo(() => imageResults(task, messages.slice(1)), [task, messages]);
   const userParts = useMemo(() => new Set(messages.slice(1)
     .filter((message) => message.role === "user")
     .flatMap((message) => message.parts.map((part) => part.id))), [messages]);
@@ -296,6 +305,77 @@ function MessageTurn({
     active,
     onReveal,
   });
+  const load: ComponentProps<typeof GeneratedImages>["load"] = async (id, variant, signal) => {
+    signal.throwIfAborted();
+    const agent = getLocalAgent();
+    if (!agent?.executionImage) throw new Error("图片暂时不可用");
+    const image = await agent.executionImage(task.id, id, variant);
+    signal.throwIfAborted();
+    return image;
+  };
+  const action: ComponentProps<typeof GeneratedImages>["onAction"] = (imageId, action) => {
+    const agent = getLocalAgent();
+    if (!agent?.generatedImageAction) return Promise.reject(new Error("当前版本不支持此操作"));
+    return agent.generatedImageAction({ taskId: task.id, imageId, action });
+  };
+  const renderers: ComponentProps<typeof MessageParts>["renderers"] = {
+    markdown(part) {
+      if (userParts.has(part.id)) return <ChatQuestion content={visible(part.text)} />;
+      const current = part === tail && tailSeq !== null;
+      const content = current ? reveal : visible(part.text);
+      const reply = (
+        <ChatAnswer
+          content={content}
+          streaming={task.status === "running" || (current && reveal !== tailText)}
+          allowLinks={task.status === "completed" && (!current || reveal === tailText)}
+        />
+      );
+      return hasAnswer ? (
+        <ReplyMenu answer={answer} disabled={disabled} handoff={handoff} fork={fork}>
+          {reply}
+        </ReplyMenu>
+      ) : reply;
+    },
+    visualization(part) {
+      if (!authorized || task.status !== "completed")
+        return <p className={styles.notice}>{task.status === "running" ? "正在生成交互预览…" : "无法预览"} · {visible(part.name)}</p>;
+      return <Preview taskId={task.id} index={part.index} name={visible(part.name)} />;
+    },
+    activity(items) {
+      const rows = items.flatMap((part) => {
+        const row = steps.get(part.sourceSeq ?? -1);
+        return row ? [row] : [];
+      });
+      return rows.length ? (
+        <ActivityGroup
+          steps={rows}
+          completed={task.status === "completed"}
+          compactRows={task.agentId === "kimi" || task.agentId === "codex"}
+        />
+      ) : null;
+    },
+    image(_part, items) {
+      if (!active || !authorized) return null;
+      return <ExecutionImageGallery
+        ids={items.map((item) => item.artifactId)}
+        owner={task.id}
+        load={load}
+      />;
+    },
+    file: () => task.status === "completed" && authorized ? <TaskImages task={task} /> : null,
+    file_changes: () => (
+      <TurnChangeCard
+        task={task}
+        disabled={disabled}
+        busy={busy}
+        authorized={authorized}
+        onPreview={onPreview}
+        onUndo={() => send({ op: "undoTurn", taskId: task.id })}
+      />
+    ),
+    notice: (part) => <p className={part.level === "error" ? styles.error : styles.notice}>{visible(part.text)}</p>,
+    approval: (part) => <p className={styles.notice}>{visible(part.title)}</p>,
+  };
   return (
     <article className={styles.turn} data-turn-id={task.id}>
       <div data-message-part={messages[0]?.parts[0]?.id}>
@@ -363,72 +443,28 @@ function MessageTurn({
           </button>
         )}
       </header>
-      <MessageParts parts={parts} renderers={{
-        markdown(part) {
-          if (userParts.has(part.id)) return <ChatQuestion content={visible(part.text)} />;
-          const current = part === tail && tailSeq !== null;
-          const content = current ? reveal : visible(part.text);
-          const reply = (
-            <ChatAnswer
-              content={content}
-              streaming={task.status === "running" || (current && reveal !== tailText)}
-              allowLinks={task.status === "completed" && (!current || reveal === tailText)}
-            />
-          );
-          return hasAnswer ? (
-            <ReplyMenu answer={answer} disabled={disabled} handoff={handoff} fork={fork}>
-              {reply}
-            </ReplyMenu>
-          ) : reply;
-        },
-        visualization(part) {
-          if (!authorized || task.status !== "completed")
-            return <p className={styles.notice}>{task.status === "running" ? "正在生成交互预览…" : "无法预览"} · {visible(part.name)}</p>;
-          return <Preview taskId={task.id} index={part.index} name={visible(part.name)} />;
-        },
-        activity(items) {
-          const rows = items.flatMap((part) => {
-            const row = steps.get(part.sourceSeq ?? -1);
-            return row ? [row] : [];
-          });
-          return rows.length ? (
-            <ActivityGroup
-              steps={rows}
-              completed={task.status === "completed"}
-              compactRows={task.agentId === "kimi" || task.agentId === "codex"}
-            />
-          ) : null;
-        },
-        image(part, items) {
-          if (!active || !authorized) return null;
-          return <ExecutionImageGallery
-            generated={part.generated}
-            ids={items.map((item) => item.artifactId)}
-            owner={task.id}
-            load={async (id, variant, signal) => {
-              signal.throwIfAborted();
-              const agent = getLocalAgent();
-              if (!agent?.executionImage) throw new Error("Execution images are unavailable");
-              const image = await agent.executionImage(task.id, id, variant);
-              signal.throwIfAborted();
-              return image;
-            }}
-          />;
-        },
-        file: () => task.status === "completed" && authorized ? <TaskImages task={task} /> : null,
-        file_changes: () => (
-          <TurnChangeCard
-            task={task}
-            disabled={disabled}
-            busy={busy}
-            authorized={authorized}
-            onPreview={onPreview}
-            onUndo={() => send({ op: "undoTurn", taskId: task.id })}
-          />
-        ),
-        notice: (part) => <p className={part.level === "error" ? styles.error : styles.notice}>{visible(part.text)}</p>,
-        approval: (part) => <p className={styles.notice}>{visible(part.title)}</p>,
-      }} />
+      {replies.map(({ id, content, files, generation }) => {
+        const body = <MessageParts parts={content} renderers={renderers} />;
+        return (
+          <Fragment key={id}>
+            {generation && active && authorized ? (
+              <GeneratedImages
+                {...generation}
+                taskId={task.id}
+                load={load}
+                onAction={getLocalAgent()?.generatedImageAction ? action : undefined}
+                onReference={onReference}
+                onRetry={onRetry && (() => onRetry(task.prompt))}
+              >
+                {body}
+              </GeneratedImages>
+            ) : body}
+            {id === replies.at(-1)?.id && task.status === "completed" && authorized &&
+              !parts.some(part => part.type === "file") && <TaskImages task={task} />}
+            <MessageParts parts={files} renderers={renderers} />
+          </Fragment>
+        );
+      })}
       <GuideCards task={task} authorized={authorized} />
       {task.status === "interrupted" && (
         <p className={styles.notice}>
@@ -445,7 +481,7 @@ function MessageTurn({
           onUndo={() => send({ op: "undoTurn", taskId: task.id })}
         />
       )}
-      {task.status === "completed" && authorized && !parts.some((part) => part.type === "file") &&
+      {task.status === "completed" && authorized && replies.length === 0 &&
         <TaskImages task={task} />}
       {hasAnswer && (
         <CopyReply

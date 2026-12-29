@@ -54,6 +54,7 @@ import { createActivitySource, type ActivityEvent } from './tool-activity.js';
 import {
   type AgentIdentity,
   type AgentTool,
+  isDeviceTool,
   isFileTool,
   ToolError,
   ToolPolicy,
@@ -197,15 +198,10 @@ export class DeepAgentService {
           input.runOwner
         )
           throw new ToolError('tool-denied');
-        if (
-          this.tools.some(
-            (tool) =>
-              tool.name === 'computer_use' || tool.name === 'browser_use',
-          )
-        )
+        if (this.tools.some((tool) => isDeviceTool(tool.name)))
           throw new ToolError('tool-denied');
       }
-      // 电脑操作轮使用独立内存图：原始截图与坐标结果绝不写入 PostgreSQL，
+      // 设备工具使用独立内存图：原始截图、坐标和项目文件结果不写入 PostgreSQL，
       // 但仍在内存中保留 checkpoint，供 prepareInput、refreshHistory 与
       // readAttempt 做最终一致性读取。
       const saver = input.computer

@@ -64,6 +64,8 @@ type Props = {
   onOpenBrowserSettings?(): void;
   onOpenComputerSettings?(): void;
   onComputer?(): void;
+  onCloudCreated?: ComponentProps<typeof SideChat>["onCloudCreated"];
+  cloudProjects?: ReadonlyMap<string, string>;
   onFork?: ComponentProps<typeof SideChat>["onFork"];
   summaryActions?: SummaryActions;
   currentConversationId?: string;
@@ -106,6 +108,8 @@ export function ToolPane({
   onOpenBrowserSettings,
   onOpenComputerSettings,
   onComputer,
+  onCloudCreated,
+  cloudProjects,
   onFork,
   summaryActions,
   currentConversationId,
@@ -195,6 +199,8 @@ export function ToolPane({
                 changeTab(host, tab.id, { title, conversationId })
               }
               onQuote={textQuote}
+              onCloudCreated={onCloudCreated}
+              cloudProjects={cloudProjects}
               onOpenConversation={onOpenConversation}
               onComputer={onComputer}
               onFork={onFork}

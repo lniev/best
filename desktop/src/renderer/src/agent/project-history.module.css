@@ -80,7 +80,7 @@
   height: 26px;
   justify-content: center;
 }
-.heading button:first-child {
+.heading > span {
   width: auto;
   margin-right: auto;
   padding-inline: 9px;
@@ -251,7 +251,7 @@
 .thread:hover {
   color: var(--text);
 }
-.thread time,
+.history time,
 .thread small {
   flex: none;
   margin-left: auto;
@@ -420,7 +420,7 @@
   .children {
     margin-left: 6px;
   }
-  .thread time {
+  .history time {
     display: none;
   }
 }

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import { executionImageIdsSchema, type LocalStreamChange, type LocalTask } from '@best/contracts'
 import type { AgentActivity, AgentEventKind } from '@best/agent-core'
 import type { Access } from '../projects/access'
@@ -35,6 +36,7 @@ function handleKey(conversationId: string, agentId: LocalTask['agentId']) {
 }
 
 const sharedNotice = '本轮与其他任务并行修改同一目录，差异可能包含其他任务的改动，仅供查看。'
+const turnIdSchema = z.uuid()
 
 export class TaskJournal {
   readonly memories: TurnMemories
@@ -218,12 +220,28 @@ export class TaskJournal {
       'Agent 程序已变化，不能替换已有会话',
     )
     this.native.set(key, {
+      ...existing,
       conversationId,
       nativeId: id,
       agentId: adapter.info.id,
       program: program(adapter),
       binary: binary(adapter),
     })
+  }
+
+  codexHandle(conversationId: string) {
+    return this.native.get(handleKey(conversationId, 'codex'))
+  }
+
+  bindCodexTurn(task: LocalTask, turnId: string, rolloutPath?: string) {
+    const handle = this.codexHandle(task.conversationId)
+    if (task.agentId !== 'codex' || !handle || this.tasks.get(task.id) !== task ||
+        !turnIdSchema.safeParse(turnId).success) return
+    const turns = handle.codexTurns ??= {}
+    if (turns[task.id] && turns[task.id] !== turnId) return
+    if (!turns[task.id] && Object.values(turns).includes(turnId)) return
+    turns[task.id] = turnId
+    if (rolloutPath && rolloutPath.length <= 4096) handle.rolloutPath = rolloutPath
   }
 
   resumeIssue(task: LocalTask, adapter?: HostAdapter) {

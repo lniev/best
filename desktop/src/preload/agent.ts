@@ -108,6 +108,16 @@ if (
       if (reply.error) throw new Error(reply.error)
       return reply.result
     },
+    async generatedImageAction(input) {
+      userAction()
+      const reply = await ipcRenderer.invoke('workbench:generated-image-action', input)
+      if (reply.error) throw new Error(reply.error)
+      return reply.result === true
+    },
+    async recoverArtifacts(taskId) {
+      const reply = await ipcRenderer.invoke('workbench:recover-artifacts', { taskId })
+      if (reply.error) throw new Error(reply.error)
+    },
     async executionImage(taskId, imageId, variant) {
       const reply = await ipcRenderer.invoke('workbench:execution-image', { taskId, imageId, variant })
       if (reply.error) throw new Error(reply.error)
@@ -145,6 +155,12 @@ if (
       if (reply.error) throw new Error(reply.error)
       return reply.result.entries
     },
+    ...(process.platform === 'darwin' && process.argv.includes('--best-project-files') && {
+      async projectFiles(input: import('@best/contracts').CloudProjectRequest) {
+        const reply = await ipcRenderer.invoke('workbench:project-files', input)
+        if (reply.error) throw new Error(reply.error)
+      },
+    }),
     async branches(projectId) {
       const reply = await ipcRenderer.invoke('workbench:branches', { projectId })
       if (reply.error) throw new Error(reply.error)

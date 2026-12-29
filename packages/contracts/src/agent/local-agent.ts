@@ -62,11 +62,22 @@ const activitySchema = z
       'diff',
       'dispatch',
       'model-wait',
+      'image-generation',
     ]),
     state: z.enum(['pending', 'running', 'completed', 'failed', 'cancelled']),
+    startedAt: z.int().nonnegative().optional(),
+    finishedAt: z.int().nonnegative().optional(),
+    imageCount: z.int().min(1).max(24).optional(),
     // Main process only: subagent metadata on progress/tool events.
     subagent: subagentSchema.optional(),
   })
+  .refine(
+    ({ action, startedAt, finishedAt, imageCount }) =>
+      action === 'image-generation'
+        ? startedAt === undefined || finishedAt === undefined || startedAt <= finishedAt
+        : startedAt === undefined && finishedAt === undefined && imageCount === undefined,
+    { message: 'invalid image generation metadata' },
+  )
   .refine(
     (activity) =>
       activity.subagent === undefined || activity.action === 'tool',
@@ -89,6 +100,9 @@ const taskEventSchema = z
     text: z.string().max(65536),
     // Main process only: identifies persisted images shown by this event.
     executionImageIds: executionImageIdsSchema.optional(),
+    // Newly recovered events keep their original journal sequence. This
+    // identifies the following user steer for display in an earlier reply.
+    recoveredBefore: z.int().positive().optional(),
     // Optional for journals created before tool updates had per-turn IDs.
     activity: activitySchema.optional(),
   })
@@ -100,7 +114,12 @@ const taskEventSchema = z
       message: 'subagent metadata requires a progress/tool event',
       path: ['activity', 'subagent'],
     },
-  );
+  )
+  .refine(event => event.activity?.action !== 'image-generation' || event.kind === 'progress')
+  .refine(event => event.recoveredBefore === undefined || (
+    event.kind === 'progress' && event.recoveredBefore < event.seq &&
+    (event.activity?.action === 'image-generation' || !!event.executionImageIds)
+  ));
 export const AUTO_COMPACT_PERCENT = 90;
 export const agentUsageSchema = z.strictObject({
   input: count,

@@ -39,6 +39,7 @@ import {
 import { useDraftSkills } from "./chat-skills";
 import { usePromptContext } from "./context";
 import { attachmentIssue } from "./context/attachments";
+import { useGeneratedDraft } from "./use-generated-draft";
 import { ComposerTools, type RunSettings } from "./composer-tools";
 import { AgentPicker } from "./agent-picker";
 import { ChatModelPicker, ModelCatalog } from "./chat-model-picker";
@@ -78,7 +79,13 @@ import {
 } from "./selection";
 import { ProjectSettings } from "./projects";
 import { hasConversationBranches } from "./conversation-actions";
-import { ProjectHistory, type ProjectActions } from "./project-history";
+import { CloudRowContext, ProjectHistory, type ProjectActions } from "./project-history";
+import {
+  moveCloudConversation,
+  projectDrafts,
+  reconcileCloudProjects,
+  restoreCloudProjects,
+} from "./cloud-projects";
 import { TaskTurn } from "./transcript";
 import { MessageFind } from "@best/workspace/message-parts";
 import { taskMessages } from "../../../shared/task-parts";
@@ -86,7 +93,7 @@ import { LocalTurnRail } from "./local-turn-rail";
 import { BranchHistory } from "./branch-history";
 import { branchHead } from "./branch-state";
 import { TaskApproval } from "./task-approval";
-import { useFollowTurn, useStableAction } from "./use-turn-actions";
+import { useArtifactRecovery, useFollowTurn, useStableAction } from "./use-turn-actions";
 import {
   conversationPermissions,
   effectivePermission,
@@ -190,7 +197,7 @@ function LocalAgentContent({
       picker: <button onClick={() => props.openChat(false)}>Best Cloud</button>,
       manager: status,
       thread: status,
-      projects: () => null,
+      projects: error ? undefined : () => null,
       browserSettings: <BrowserSettings bridge={bridge} />,
       computerSettings: bridge.computerUse ? (
         <ComputerSettings />
@@ -261,8 +268,46 @@ export function AgentWorkspace({
   onReview,
 }: WorkspaceProps) {
   const { agents, projects } = snapshot;
+  const newPicker = useRef<{ open(): void }>(null);
   const sessions = useRef<SessionActions>(null);
   const [sessionList, showSessions] = useState<SessionList>({ sessions: [] });
+  const [grouping, setGrouping] = useState(() => restoreCloudProjects(snapshot.layout));
+  const { created, removed } = cloud;
+  const synced = useMemo(
+    () => reconcileCloudProjects(grouping, projects, { created, removed }),
+    [grouping, projects, created, removed],
+  );
+  if (synced !== grouping) setGrouping(synced);
+  const { owners, drafts: cloudDrafts } = synced;
+  const sidebarSessions = useMemo(
+    () => [...projectDrafts(cloudDrafts), ...sessionList.sessions],
+    [cloudDrafts, sessionList.sessions],
+  );
+  const moveCloud = useStableAction((id: string, projectId?: string) => {
+    setGrouping((state) => moveCloudConversation(state, id, projectId));
+  });
+  const cloudProject = cloud.current
+    ? owners.get(cloud.current)
+    : cloudDrafts.get(cloud.draftSlot);
+  // Tool panes can be switched independently. A model only gets the
+  // authorized folder belonging to this chat, never the last tool pane.
+  const fileProject = active && !managing && !showingLocal
+    ? projects.find((item) => item.id === cloudProject && item.authorized)
+    : undefined;
+  const fileScope = cloud.current ?? cloud.draftSlot;
+  const setProjectFiles = cloud.setProjectFiles;
+  const fileName = fileProject?.alias || fileProject?.name;
+  const fileProjectId = fileProject?.id;
+  useLayoutEffect(() => {
+    if (!setProjectFiles || !fileProjectId || !fileName || !bridge.projectFiles) return;
+    setProjectFiles({
+      projectId: fileProjectId,
+      scope: fileScope,
+      name: fileName,
+      request: bridge.projectFiles,
+    });
+    return () => setProjectFiles(undefined);
+  }, [setProjectFiles, fileProjectId, fileScope, fileName, bridge]);
   const [reveal, setReveal] = useState(0);
   function revealChat() {
     setReveal((n) => n + 1);
@@ -327,10 +372,8 @@ export function AgentWorkspace({
     }
     void startChat(defaultId);
   }
-  const newLabel = defaultId
-    ? "使用 " + defaultName + " 新建对话"
-    : "前往 Agent 管理，选择默认 Agent";
   const visible = showingLocal && !managing && active;
+  useArtifactRecovery(turns, visible && !!project?.authorized);
   const draftKey =
     project && (first || selection.draftId)
       ? project.id +
@@ -565,6 +608,18 @@ export function AgentWorkspace({
       if (settingsKey) setContexts((old) => ({ ...old, [settingsKey]: next }));
     },
   });
+  const generatedDraft = useGeneratedDraft(
+    settingsKey,
+    items,
+    next => {
+      if (settingsKey) setContexts(old => ({ ...old, [settingsKey]: next }));
+      field.current?.focus();
+    },
+    text => { edit(text); field.current?.focus(); },
+    disabled || !visible || !project?.authorized || !!unavailable || picker.pending,
+    images,
+    !draft && !items.length && !skills.manual,
+  );
   const prediction = usePromptSuggestion({
     source: "local",
     userId: String(snapshot.userId),
@@ -941,13 +996,19 @@ export function AgentWorkspace({
   async function startChat(
     id: DesktopAgentId,
     clear = false,
-    target = project?.id,
+    target = showingLocal ? project?.id : cloudProject ?? project?.id,
   ) {
     if (disabled) return false;
     if (id === "cloud") {
       if (!newCloudChat) return false;
+      const slot = crypto.randomUUID();
+      if (target)
+        setGrouping((state) => ({
+          ...state,
+          drafts: new Map(state.drafts).set(slot, target),
+        }));
       revealChat();
-      newCloudChat();
+      newCloudChat(slot);
       return true;
     }
     if (!agents.some((a) => a.id === id && canStart(a))) {
@@ -1246,16 +1307,15 @@ export function AgentWorkspace({
   const dispatchProject = useStableAction(
     (event: (actions: ProjectActions) => void) =>
       event({
-        onShow() {
-          revealChat();
-          openChat(true);
-        },
         onAdd: pick,
         onNew: (id, agentId) => void startChat(agentId, false, id),
         onManage: openManager,
         onTerminal: (id) => sessions.current?.createTerminal(id),
         onCloseTerminal: (id) => sessions.current?.close(id),
-        onSession: (id) => sessions.current?.select(id),
+        onSession: (id) => {
+          if (cloudDrafts.has(id)) void activateTab({ kind: "cloud", draftId: id });
+          else sessions.current?.select(id);
+        },
         onFavorite: (p) =>
           submitCommand({
             op: "favorite",
@@ -1269,21 +1329,28 @@ export function AgentWorkspace({
         onConversation: (op, id) => void onConversation(op, id),
       }),
   );
-  const sidebar = (query: string) => (
-    <>
+  const sidebar: AgentChatSlots["projects"] = (query, rows, renderRow, currentCloud) => (
+    <CloudRowContext.Provider value={renderRow}>
       <ProjectHistory
         source={sidebarSource}
         dispatch={dispatchProject}
-        active={visible}
+        active={active && !managing}
+        cloud={rows}
+        owners={owners}
+        currentCloud={currentCloud}
+        cloudBusy={cloudBusy}
         query={query}
         projectId={showingLocal ? project?.id : undefined}
         conversationId={showingLocal ? first?.conversationId : undefined}
         disabled={disabled}
-        sessions={sessionList.sessions}
-        activeSession={sessionList.activeSession}
+        sessions={sidebarSessions}
+        activeSession={sessionList.activeSession ??
+          (!showingLocal && !cloud.current && cloudDrafts.has(cloud.draftSlot)
+            ? cloud.draftSlot
+            : undefined)}
       />
       {!showingLocal && issue}
-    </>
+    </CloudRowContext.Provider>
   );
   const thread = (
     <div
@@ -1430,6 +1497,7 @@ export function AgentWorkspace({
               return (
                 <TaskTurn
                   key={task.id}
+                  {...generatedDraft}
                   task={task}
                   agentName={agentLabel(task.agentId, owner?.name)}
                   modelName={modelLabel(
@@ -1747,14 +1815,18 @@ export function AgentWorkspace({
       openUrl={(url) => sessions.current?.openUrl(url)}
       picker={
         <AgentPicker
+          ref={newPicker}
           snapshot={snapshot}
           current={current}
+          projectId={showingLocal ? project?.id : cloudProject ?? project?.id}
           disabled={disabled || managing}
+          cloudBusy={cloudBusy}
           manage={openManager}
-          start={startChat}
+          start={(id, target) => void startChat(id, false, target)}
         />
       }
       projects={sidebar}
+      conversationProjects={{ choices: projects, owners, move: moveCloud }}
       revealChat={revealChat}
       resourceReveal={reveal}
       resourceProjects={createProjectSource(projects, bridge)}
@@ -1835,6 +1907,9 @@ export function AgentWorkspace({
             return true;
           }}
           cloud={cloud}
+          cloudProjects={owners}
+          cloudProject={cloudProject}
+          onCloudCreated={moveCloud}
           reveal={reveal}
           active={active && !managing && !covered}
           pending={sending}
@@ -1924,8 +1999,8 @@ export function AgentWorkspace({
       computerSettings={
         bridge.computerUse ? <ComputerSettings /> : undefined
       }
-      onNew={startDefault}
-      newLabel={newLabel}
+      onNew={() => newPicker.current?.open()}
+      newLabel="选择 Agent 新建对话"
     />
   );
 }

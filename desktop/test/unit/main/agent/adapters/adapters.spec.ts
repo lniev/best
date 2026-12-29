@@ -159,6 +159,73 @@ it('skips visual acceptance instructions when the ACP peer does not support HTTP
   expect(turn.emit).not.toHaveBeenCalledWith('progress', expect.stringContaining('[Best 内置技能'))
 })
 
+it('keeps ACP model probes free of instructions and rejects unsupported images before opening a session', async () => {
+  const probe = fixture('acp', false, 'acp-instructions-probe')
+  await acpModels(probe.program, probe.turn.root, probe.turn.signal)
+  expect(JSON.parse(readFileSync(join(probe.turn.root, 'lifecycle'), 'utf8'))).toStrictEqual({ servers: [] })
+  const { program, turn } = fixture('acp', false, 'acp-instructions-no-image')
+  await expect(runAcp(program, {
+    ...turn,
+    task: { ...turn.task, agentId: 'kimi' },
+    instructions: 'Host rules',
+    input: { text: '', images: ['data:image/png;base64,AQID'] },
+  })).rejects.toThrow('当前 ACP 程序不支持图片输入')
+  expect(readFileSync(join(turn.root, 'requests'), 'utf8')).toBe('initialize\n')
+})
+
+it.each(['new', 'load', 'resume', 'legacy', 'fallback', 'no-http', 'mismatch', 'reject', 'image-only', 'no-rules'])(
+  'keeps app instructions out of the ACP user message (%s)',
+  async (mode) => {
+    const existing = ['load', 'resume', 'reject', 'fallback'].includes(mode)
+    const { program, turn } = fixture('acp', existing, 'acp-instructions-' + mode)
+    const fallback = vi.fn()
+    const other = vi.fn()
+    const mcp = {
+      name: 'best-browser-test',
+      url: 'http://127.0.0.1:1234/mcp',
+      token: 'test',
+      ...(mode !== 'legacy' && { setInstructions: fallback }),
+    }
+    const run = runAcp(program, {
+      ...turn,
+      task: { ...turn.task, agentId: 'kimi' },
+      input: { text: mode === 'image-only' ? '' : 'User input with context', images: ['data:image/png;base64,AQID'] },
+      browser: { execute: async () => '', mcp },
+      ...(mode === 'fallback' && { terminalServicesMcp: { ...mcp, name: 'best-terminal', setInstructions: other } }),
+      ...(mode !== 'no-rules' && {
+        instructions: 'Host rules',
+        toolInstructions: 'Tool rules',
+        visualAcceptance: { instructions: 'Visual rules', serverName: mode === 'mismatch' ? 'other' : mcp.name },
+      }),
+    })
+    if (mode === 'reject') {
+      await expect(run).rejects.toThrow('本轮问题未发送')
+      expect(turn.bind).not.toHaveBeenCalled()
+    } else {
+      await run
+      expect(turn.bind).toHaveBeenCalledExactlyOnceWith('fixture-thread')
+    }
+    const http = !['no-http', 'image-only'].includes(mode)
+    const visual = http && !['legacy', 'mismatch', 'no-rules'].includes(mode)
+    const native = !['legacy', 'fallback', 'no-rules'].includes(mode)
+    const text = 'Host rules' + (http ? '\n\nTool rules' : '') + (visual ? '\n\nVisual rules' : '')
+    expect(JSON.parse(readFileSync(join(turn.root, 'lifecycle'), 'utf8'))).toStrictEqual({
+      servers: !http ? [] : mode === 'fallback' ? [mcp.name, 'best-terminal'] : [mcp.name],
+      ...(native && { systemPrompt: { mode: 'append', content: [{ type: 'text', text }] } }),
+    })
+    expect(fallback.mock.calls).toEqual(mode === 'fallback' ? [[text]] : [])
+    expect(other).not.toHaveBeenCalled()
+    expect(turn.emit.mock.calls).toEqual(
+      visual && mode !== 'reject' ? [['progress', '启用技能 · 视觉验收']] : [],
+    )
+    expect(readFileSync(join(turn.root, 'requests'), 'utf8').trim().split('\n')).toEqual([
+      'initialize',
+      existing ? mode === 'resume' ? 'session/resume' : 'session/load' : 'session/new',
+      ...(mode === 'reject' ? [] : ['session/prompt']),
+    ])
+  },
+)
+
 it.each(['max', 'on'])(
   'never sends a prompt with an unsupported or unconfirmed ACP effort (%s)',
   async (effort) => {
@@ -375,6 +442,7 @@ it.each(['ready', 'delayed-catalog'])('waits for Kimi completion and reads the n
   await runAcp(program, {
     ...turn,
     task: { ...turn.task, agentId: 'kimi', compact: true },
+    instructions: 'Not for compaction',
     previousModelId: 'previous-model',
     previousEffort: 'high',
     input: { text: 'must not be sent', images: [] },
@@ -1164,6 +1232,105 @@ it('captures generated images from the active Codex turn without exposing input,
     expect(source).toBe('generated')
   }
   expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/private|input\.png|iVBORw0KGgo|remote\.png/)
+})
+
+it.runIf(localToolsAvailable).each([false, true])(
+  'binds Codex image extensions to the current thread and supplements live results only once (resume=%s)',
+  async (resume) => {
+    const { program, turn } = fixture('codex', resume, 'image-extensions')
+    const home = realpathSync.native(turn.root)
+    const threadId = randomUUID()
+    const turnId = randomUUID()
+    const dir = join(home, 'sessions', '2026', '12', '29')
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'rollout-2026-12-29T10-35-40-' + threadId + '.jsonl')
+    if (resume) writeFileSync(path, '{"type":"session_meta"}\n')
+    const bindCodexTurn = vi.fn()
+    const recordImages = vi.fn()
+    const env = { CODEX_HOME: home, TEST_THREAD: threadId, TEST_TURN: turnId, TEST_ROLLOUT: path }
+    await runCodex({ ...program, env }, {
+      ...turn, nativeId: resume ? threadId : undefined, bindCodexTurn, recordImages,
+    })
+    expect(turn.bind).toHaveBeenCalledExactlyOnceWith(threadId)
+    expect(bindCodexTurn).toHaveBeenCalledExactlyOnceWith(turnId, path)
+    expect(recordImages).toHaveBeenCalledTimes(4)
+    for (const [images, source] of recordImages.mock.calls) {
+      expect(source).toBe('generated')
+      expect(images).toEqual([{ data: expect.stringMatching(/^iVBORw/), mimeType: 'image/png' }])
+    }
+    const action = 'image-generation'
+    const time = { startedAt: 1798510870073, finishedAt: 1798510920969 }
+    expect(turn.emit.mock.calls).toEqual([
+      ['progress', '正在生成图片', { id: 'ig1', action, state: 'running', startedAt: time.startedAt }],
+      ['progress', '图片生成完成', { id: 'ig1', action, state: 'completed', ...time }],
+      ['progress', '图片生成完成', { id: 'ig2', action, state: 'completed', imageCount: 2, ...time }],
+      ['progress', '图片生成失败', { id: 'ig3', action, state: 'failed', ...time }],
+      ['progress', '图片生成已取消', { id: 'ig4', action, state: 'cancelled', ...time }],
+      ['progress', '图片生成完成', {
+        id: 'ig5', action, state: 'completed', startedAt: 1798510870080, finishedAt: 1798510920200,
+      }],
+    ])
+    expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/private|sensitive|iVBORw|threadId|turnId/)
+  },
+)
+
+it.runIf(localToolsAvailable).each(['exec', 'both', 'missing'])('tracks rollout-only generation while waiting (%s)', async (mode) => {
+  const { turn } = fixture('codex')
+  const home = realpathSync.native(turn.root)
+  const threadId = randomUUID()
+  const turnId = randomUUID()
+  const dir = join(home, 'sessions', '2026', '12', '29')
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, 'rollout-2026-12-29T10-35-40-' + threadId + '.jsonl')
+  const recordImages = vi.fn()
+  const images = codexImages({ ...turn, recordImages }, threadId, { CODEX_HOME: home }, path)
+  const item = { type: 'Extension', id: randomUUID(), kind: 'image_gen.generation' }
+  const call = JSON.stringify({
+    type: 'response_item',
+    payload: {
+      type: 'custom_tool_call', name: 'exec', status: 'completed', id: 'ctc_private', call_id: 'call_private',
+      input: '// @exec: {"yield_time_ms": 120000}\nconst result=await tools.image_gen__imagegen({prompt:"private"}); generatedImage(result)',
+      internal_chat_message_metadata_passthrough: { turn_id: turnId },
+    },
+  }) + '\n'
+  const row = (type: string, status: string) => JSON.stringify({
+    type: 'event_msg',
+    payload: {
+      type, turn_id: turnId, thread_id: threadId, started_at_ms: 1798510870073,
+      ...(status === 'completed' && { completed_at_ms: 1798510920969 }),
+      item: { ...item, status, result: 'data:image/png;base64,AQID' },
+    },
+  }) + '\n'
+  const completion = row('item_completed', 'completed')
+  try {
+    images.begin(turnId)
+    const started = mode === 'both' ? row('item_started', 'in_progress') : ''
+    writeFileSync(path, call + call + started + completion.slice(0, 99))
+    await vi.waitFor(() => expect(turn.emit).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    const initial = turn.emit.mock.calls[0][2]
+    expect(initial).toEqual({
+      id: 'ig1', state: 'running', action: 'image-generation',
+      startedAt: mode === 'both' ? 1798510870073 : expect.any(Number),
+    })
+    expect(recordImages).not.toHaveBeenCalled()
+    if (mode !== 'missing') appendFileSync(path, completion.slice(99) + completion)
+    await images.finish(new JSONRPCClient(() => { throw new Error('Unexpected RPC') }), turnId)
+    expect(turn.emit).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/private|prompt|image_gen__|AQID|imageCount/)
+    const terminal = turn.emit.mock.calls[1][2]
+    if (mode === 'missing') {
+      expect(terminal).toMatchObject({ id: 'ig1', action: 'image-generation', state: 'failed' })
+      expect(recordImages).not.toHaveBeenCalled()
+    } else {
+      expect(terminal).toEqual({
+        id: 'ig1', action: 'image-generation', state: 'completed',
+        startedAt: 1798510870073, finishedAt: 1798510920969,
+      })
+      expect(recordImages).toHaveBeenCalledExactlyOnceWith([{ data: 'AQID', mimeType: 'image/png' }], 'generated')
+    }
+  } finally {
+    images.stop()
+  }
 })
 
 it.runIf(localToolsAvailable)('reads only the active Codex thread image or exact newly appended turn result', async () => {

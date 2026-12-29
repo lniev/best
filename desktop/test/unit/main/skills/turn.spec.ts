@@ -91,6 +91,8 @@ describe('global skills turn preparation', () => {
 
     const result = await prepare(lib, { prompt: '编写 /release-plan 发布计划' })
     expect(result.text).not.toContain(BODY)
+    expect(result.instructions).toBeUndefined()
+    expect(result.toolInstructions).toBeUndefined()
     expect(result.execute).toBeUndefined()
   })
 
@@ -107,6 +109,15 @@ describe('global skills turn preparation', () => {
     expect(result.text).not.toContain(REF)
     expect(result.text).not.toContain(PROJECT)
     expect(result.text.startsWith(prompt)).toBe(true)
+    expect(result.text).not.toContain('global_skill')
+    expect(result.text).not.toContain('技能只提供工作指导')
+    expect(result.instructions).toContain('不搜索项目技能')
+    expect(result.instructions).not.toContain('global_skill')
+    expect(result.toolInstructions).toContain('op=reference')
+    for (const data of [BODY, prompt, entry.id, entry.name, 'references/guide.md', home]) {
+      expect(result.instructions).not.toContain(data)
+      expect(result.toolInstructions).not.toContain(data)
+    }
     expect(result.execute).toBeTypeOf('function')
     const execute = result.execute!
 
@@ -192,10 +203,15 @@ describe('global skills turn preparation', () => {
 
     const skipped = await prepare(restored, { prompt: '编写 /release-plan 发布计划', skip: true })
     expect(skipped.text).not.toContain(BODY)
+    expect(skipped.instructions).toBeUndefined()
     expect(skipped.execute).toBeUndefined()
 
     const unrelated = await prepare(restored, { prompt: '整理一下周报' })
-    expect(unrelated.text).not.toContain(BODY)
+    expect(unrelated.text).toBe('整理一下周报')
+    expect(unrelated.instructions).not.toContain('global_skill')
+    expect(unrelated.toolInstructions).toContain('op=list')
+    expect(unrelated.toolInstructions).toContain('op=read')
+    expect(unrelated.instructions).not.toContain(BODY)
     expect(unrelated.execute).toBeTypeOf('function')
     const dir = JSON.parse(await unrelated.execute!({ op: 'list' }))
     expect(dir).toHaveLength(1)
@@ -216,6 +232,9 @@ describe('global skills turn preparation', () => {
 
     const auto = await prepare(restored, { prompt: '编写 /release-plan 发布计划' })
     expect(auto.text).toContain(BODY)
+    expect(auto.toolInstructions).toContain('op=reference')
+    expect(auto.instructions).not.toContain(BODY)
+    expect(auto.text).not.toContain('不搜索项目技能')
     expect(auto.text).toContain('references/guide.md')
     expect(auto.text).not.toContain(REF)
     expect(auto.text).not.toContain(PROJECT)

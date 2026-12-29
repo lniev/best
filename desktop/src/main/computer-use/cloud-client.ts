@@ -5,6 +5,7 @@ import {
   cloudComputerResultSchema,
   successResponseSchema,
   type CloudComputerAction,
+  type CloudProjectFileAction,
   type RemoteBrowserAction,
   type CloudComputerJob,
   type CloudComputerPoll,
@@ -16,6 +17,7 @@ export interface CloudConnection {
   api: string
   token: () => string
   browser?: boolean
+  project?: { deviceId: string; conversationId: string; check(): void }
 }
 
 export interface CloudBindingContext {
@@ -37,7 +39,11 @@ export interface BrowserBinding {
   executeBrowser(action: RemoteBrowserAction, signal: AbortSignal):Promise<CloudComputerResult>
   dispose(): Promise<void>
 }
-type DeviceBinding = CloudBinding | BrowserBinding
+export interface ProjectBinding {
+  executeProject(action: CloudProjectFileAction, signal: AbortSignal): Promise<CloudComputerResult>
+  dispose(): Promise<void>
+}
+type DeviceBinding = CloudBinding | BrowserBinding | ProjectBinding
 
 export type CloudLinkStatus = {
   phase: 'off' | 'connecting' | 'online' | 'error'
@@ -90,6 +96,7 @@ type Session = {
   readonly deviceId: string
   readonly key: string
   readonly name: string
+  projectAssistant?: string
   record: BindingRecord | undefined
   cleanup: Promise<void>
   ended: boolean
@@ -120,17 +127,18 @@ export class CloudComputerClient {
     })()
     this.handled.clear()
     this.revoked.clear()
-    if (!base) {
+    const { project, browser } = this.connection
+    if (!base || (browser && project)) {
       this.emit({ phase: 'error', error: ERROR_MESSAGE })
       return
     }
-    const deviceId = randomUUID()
+    const deviceId = project?.deviceId ?? randomUUID()
     const session: Session = {
       controller: new AbortController(),
       base,
       deviceId,
       key: randomBytes(32).toString('base64url'),
-      name: `${this.connection.browser ? '内置浏览器' : '本机 Mac'} · ${deviceId.slice(0, 4)}`,
+      name: project ? '项目文件' : `${browser ? '内置浏览器' : '本机 Mac'} · ${deviceId.slice(0, 4)}`,
       record: undefined,
       cleanup: Promise.resolve(),
       ended: false,
@@ -163,8 +171,15 @@ export class CloudComputerClient {
   private async run(session: Session): Promise<void> {
     const signal = session.controller.signal
     try {
-      await this.request(session, 'connect', { id: session.deviceId, name: session.name, ...(this.connection.browser && {kind:'browser'}) }, OK, signal)
+      const { project, browser } = this.connection
+      await this.request(session, 'connect', {
+        id: session.deviceId,
+        name: session.name,
+        ...(browser && { kind: 'browser' }),
+        ...(project && { kind: 'project', conversationId: project.conversationId }),
+      }, OK, signal)
       if (signal.aborted) return
+      project?.check()
       this.emit({ phase: 'online', name: session.name, id: session.deviceId })
       // 服务端 poll 已长轮询，循环间不再 sleep。
       while (!signal.aborted) {
@@ -202,6 +217,22 @@ export class CloudComputerClient {
   private receive(session: Session, poll: CloudComputerPoll): void {
     if (session.ended) return
     const assistantId = poll.activeAssistantId
+    const project = this.connection.project
+    const job = poll.job
+    if (project) {
+      // A poll can identify the active turn before its first file request.
+      // Never transfer this capability to a later turn, even in the same chat.
+      if ((session.projectAssistant && session.projectAssistant !== assistantId) ||
+          (job && (job.conversationId !== project.conversationId || job.assistantId !== assistantId ||
+            !('fileOp' in job.action)))) {
+        void this.close()
+        return
+      }
+      if (assistantId) session.projectAssistant = assistantId
+    } else if (job && 'fileOp' in job.action) {
+      void this.failSession(session)
+      return
+    }
     if (assistantId !== null && this.revoked.has(assistantId)) return
     const current = session.record
     if (current && current.assistantId !== assistantId) {
@@ -210,7 +241,6 @@ export class CloudComputerClient {
       session.cleanup = Promise.all([session.cleanup, this.revoke(current)]).then(() => {})
     }
     if (assistantId === null) return
-    const job = poll.job
     if (!job || job.assistantId !== assistantId) return
     if (this.handled.has(job.id)) return
     const record = session.record
@@ -272,10 +302,13 @@ export class CloudComputerClient {
     if (!this.isCurrent(session, record)) return
     let result: CloudComputerResult
     try {
-      const target=record.instance
-      const raw='op' in job.action
-        ? this.connection.browser && 'executeBrowser' in target && await target.executeBrowser(job.action, record.ctx.signal)
-        : !this.connection.browser && 'execute' in target && await target.execute(job.action, record.ctx.signal)
+      const target = record.instance
+      const { project, browser } = this.connection
+      const raw = 'fileOp' in job.action
+        ? project && 'executeProject' in target && await target.executeProject(job.action, record.ctx.signal)
+        : 'op' in job.action
+          ? browser && 'executeBrowser' in target && await target.executeBrowser(job.action, record.ctx.signal)
+          : !browser && !project && 'execute' in target && await target.execute(job.action, record.ctx.signal)
       const parsed = cloudComputerResultSchema.safeParse(raw)
       result = parsed.success ? parsed.data : FAILED_RESULT
     } catch {
@@ -382,6 +415,7 @@ export class CloudComputerClient {
     signal: AbortSignal,
     timeoutMs = REQUEST_TIMEOUT_MS,
   ): Promise<T> {
+    this.connection.project?.check()
     const token = this.connection.token()
     if (!token) throw new Error('missing token')
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])

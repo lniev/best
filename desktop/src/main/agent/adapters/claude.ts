@@ -274,6 +274,14 @@ export async function runClaude(program: Program, turn: AgentTurn) {
         env: programEnv(program),
         ...(model && { model }),
         resume: turn.nativeId,
+        // The SDK otherwise snapshots the first prompt and ignores later
+        // changes to the host's per-turn rules on resume.
+        systemPrompt: {
+          type: 'preset',
+          preset: 'claude_code',
+          snapshot: false,
+          ...(turn.instructions && { append: turn.instructions }),
+        },
         // Orca claude-structured-permission-options.ts (MIT). Select a mode
         // explicitly to override the user's default. Best answers consent
         // callbacks even for full access, without a permanent CLI grant.

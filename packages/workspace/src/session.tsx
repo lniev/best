@@ -1,7 +1,7 @@
 "use client";
 
 import type { AuthSnapshot } from "@best/auth-client";
-import type { AvailableModel, LocalSkillBridge } from "@best/contracts";
+import type { AvailableModel, CloudProjectRequest, Conversation, LocalSkillBridge } from "@best/contracts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createContext,
@@ -12,11 +12,34 @@ import {
 } from "react";
 import { createQueryClient, type WorkspaceClients } from "./clients";
 
+export type ProjectFileAccess = {
+  projectId: string;
+  name: string;
+  scope?: string;
+  request(input: CloudProjectRequest): Promise<void>;
+};
+
+export type ProjectConversationRow = (
+  row: Conversation,
+  leading?: ReactNode,
+  trailing?: ReactNode,
+) => ReactNode;
+
 // Desktop supplies the provider controls. Cloud routing, chat transport and
 // the shared conversation frame remain owned by the workspace.
 export type AgentChatSlots = {
   picker: ReactNode;
-  projects: (search: string) => ReactNode;
+  projects?: (
+    search: string,
+    rows: readonly Conversation[],
+    renderRow: ProjectConversationRow,
+    current?: string,
+  ) => ReactNode;
+  conversationProjects?: {
+    choices: readonly { id: string; name: string; alias?: string }[];
+    owners: ReadonlyMap<string, string>;
+    move(id: string, projectId?: string): void;
+  };
   thread: ReactNode;
   title: string;
   manager: ReactNode;
@@ -38,10 +61,12 @@ export type LocalAgentPanelProps = {
   managing: boolean;
   cloudBusy: boolean;
   cloud: {
+    setProjectFiles?(access?: ProjectFileAccess): void;
     inspector?: (view: "info" | "progress") => ReactNode;
     appendQuote?(text: string): void;
     current: string | null;
     draftSlot: string;
+    created?: { slot: string; id: string };
     removed?: string;
     title: string | null;
     history: readonly { id: string; title: string }[];

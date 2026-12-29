@@ -91,8 +91,8 @@ const FILE_TOOLS = new Set([
 export const REDACTED_TOOL_RESULT = '{"redacted":true}';
 const SUBAGENT_TASK = 'task';
 const SUBAGENT_TASK_TIMEOUT_MS = 120_000;
-const isDeviceTool = (name: string) =>
-  name === 'computer_use' || name === 'browser_use';
+export const isDeviceTool = (name: string) =>
+  name === 'computer_use' || name === 'browser_use' || name === 'project_files';
 
 export function isFileTool(name: string): boolean {
   return FILE_TOOLS.has(name);
@@ -146,7 +146,7 @@ export class ToolPolicy {
     subagents?: AgentTool,
   ) {
     for (const tool of tools) {
-      // computer_use is reserved: it can only be registered here, never listed.
+      // Device tools are reserved for the current turn's verified channel.
       if (
         isDeviceTool(tool.name) ||
         tool.name === WRITE_TODOS ||
@@ -188,7 +188,7 @@ export class ToolPolicy {
     if (tool !== this.computer || typeof tool !== 'object') return false;
     return (
       isDeviceTool(tool.name) &&
-      tool.readOnly === false &&
+      tool.readOnly === (tool.name === 'project_files') &&
       typeof tool.authorize === 'function' &&
       typeof tool.available === 'function' &&
       typeof tool.execute === 'function' &&

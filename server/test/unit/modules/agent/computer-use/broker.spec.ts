@@ -61,6 +61,10 @@ describe('CloudComputerBroker', () => {
     const host = open();
     const page = open(browser);
     expect(page.turn.browser).toBe(true);
+    for (const { turn } of [host, page])
+      await expect(
+        turn.invoke({ fileOp: 'search', query: '' }, signal()),
+      ).rejects.toThrow();
     await expect(host.turn.invoke({ op: 'read' }, signal())).rejects.toThrow();
     await expect(page.turn.invoke(action, signal())).rejects.toThrow();
     const wait = poll(browser);
@@ -79,6 +83,67 @@ describe('CloudComputerBroker', () => {
     expect(page.turn.signal.aborted).toBe(true);
     expect(host.turn.signal.aborted).toBe(false);
     host.turn.close();
+  });
+
+  it('binds the unlisted file channel once to the same login and conversation', async () => {
+    const file = {
+      ...device(),
+      kind: 'project' as const,
+      conversationId: randomUUID(),
+    };
+    const { id, conversationId } = file;
+    const channel = register(login, file);
+    expect(broker.list(login.userId).list).toEqual([conn.d]);
+    expect(() => open(channel)).toThrow(BusinessException);
+    expect(() =>
+      broker.register(
+        login,
+        { ...file, conversationId: randomUUID() },
+        channel.k,
+        vi.fn(),
+      ),
+    ).toThrow();
+    for (const who of [
+      { ...login, userId: 2 },
+      { ...login, sessionId: 'other' },
+    ])
+      expect(broker.claimProject(who, id, conversationId)).toBeUndefined();
+    expect(broker.claimProject(login, id, randomUUID())).toBeUndefined();
+    const claim = broker.claimProject(login, id, conversationId)!;
+    expect(broker.claimProject(login, id, conversationId)).toBeUndefined();
+    expect(() => claim.open(randomUUID(), randomUUID(), signal())).toThrow();
+    const turn = claim.open(conversationId, randomUUID(), signal());
+    expect(turn.project).toBe(true);
+    await expect(turn.invoke(action, signal())).rejects.toThrow();
+    await expect(turn.invoke({ op: 'read' }, signal())).rejects.toThrow();
+    await expect(
+      turn.invoke({ fileOp: 'read', path: '../file' }, signal()),
+    ).rejects.toThrow();
+    const read = turn.invoke(
+      { fileOp: 'read', path: 'src/index.ts' },
+      signal(),
+    );
+    const job = (await poll(channel)).job!;
+    expect(() =>
+      broker.reply(login, id, channel.k, {
+        id: job.id,
+        assistantId: job.assistantId,
+        result: {
+          ok: true,
+          text: 'unexpected',
+          image: { mimeType: 'image/png', data: 'YQ==' },
+        },
+      }),
+    ).toThrow();
+    reply(job.id, job.assistantId, 'content', channel);
+    await expect(read).resolves.toEqual({ ok: true, text: 'content' });
+    turn.close();
+    expect(channel.cb).toHaveBeenCalledTimes(1);
+    expect(broker.claimProject(login, id, conversationId)).toBeUndefined();
+    const fresh = register(login, file);
+    expect(() => claim.open(conversationId, randomUUID(), signal())).toThrow();
+    claim.close();
+    expect(fresh.cb).not.toHaveBeenCalled();
   });
 
   it('caps devices at 12, validates login and refuses foreign replacement', () => {

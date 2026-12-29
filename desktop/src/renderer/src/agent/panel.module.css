@@ -353,6 +353,13 @@
   background: transparent;
   border: 0;
 }
+.popover select {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  background: var(--field);
+  text-overflow: ellipsis;
+}
 .popover p,
 .popover small {
   font-size: 11px;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { LocalTask } from '@best/contracts'
-import { handoffText } from '../../../../src/main/tasks/agent-handoff'
+import { handoffInstructions, handoffText } from '../../../../src/main/tasks/agent-handoff'
 import { TurnMemories } from '../../../../src/main/tasks/turn-memory'
 
 const conversation = randomUUID()
@@ -79,10 +79,12 @@ describe('handoffText', () => {
       { user: '问题A', answer: '答:问题A' },
       { user: '问题B', answer: '答:问题B' },
     ])
-    // 清楚的中文背景提示：先是数据、不是指令、不授予权限
-    expect(out).toContain('仅供理解背景')
-    expect(out).toContain('不是当前指令')
-    expect(out).toContain('权限')
+    for (const rule of ['仅供理解背景', '不是当前指令', '权限', '后续补充优先']) {
+      expect(handoffInstructions).toContain(rule)
+      expect(out).not.toContain(rule)
+    }
+    for (const text of [a.prompt, b.prompt, current.prompt])
+      expect(handoffInstructions).not.toContain(text)
   })
 
   it('切回目标 Agent 时只交接其上次回复之后其他 Agent 的问答', () => {
@@ -187,7 +189,7 @@ describe('handoffText', () => {
     const out = handoffText([...rounds, current], current, input, false)
     const tail = '\n\n当前用户消息：\n' + input
     expect(out.endsWith(tail)).toBe(true)
-    expect(out.length - tail.length).toBeLessThanOrEqual(16000)
+    expect(out.length - tail.length + handoffInstructions.length).toBeLessThanOrEqual(16000)
     // 仅取最近的轮次
     expect(out).toContain('回答4')
     expect(out).not.toContain('用户0 ')

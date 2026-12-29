@@ -19,10 +19,21 @@ export type AgentApproval = {
   id?: string
   target?: string
 }
+export type AgentMcp = {
+  name: string
+  url: string
+  token: string
+  /** Host-only fallback for clients that can read MCP instructions but have no system prompt. */
+  setInstructions?(instructions: string): void
+}
 export interface AgentTurn {
   readonly task: Readonly<LocalTask>
   readonly root: string
   readonly input?: { text: string; images: string[] }
+  /** Host-authored rules only. User data, history and skills remain in input. */
+  readonly instructions?: string
+  /** Withhold tool-specific instructions until ACP negotiates HTTP MCP. */
+  readonly toolInstructions?: string
   /** Optional, transient handoff after the visible turn has finished. */
   readonly prediction?: {
     offer(sample: (signal: AbortSignal) => Promise<string | null>): Promise<void>
@@ -41,26 +52,25 @@ export interface AgentTurn {
   readonly browser?: {
     execute(action: BrowserAction): Promise<string | { text: string; image: { data: string; mimeType: string } }>
     dispose?(): void
-    mcp?: { name: string; url: string; token: string }
+    mcp?: AgentMcp
   }
   /** Bound only by the desktop main process for this task's terminal service. */
-  readonly terminalServicesMcp?: { name: string; url: string; token: string }
+  readonly terminalServicesMcp?: AgentMcp
   /** Bound only by the desktop main process for this turn's computer-use tools. */
-  readonly computerUseMcp?: { name: string; url: string; token: string }
+  readonly computerUseMcp?: AgentMcp
   /** Bound only by the desktop main process for this turn's plugin tools service. */
-  readonly pluginToolsMcp?: {
-    name: string
-    url: string
-    token: string
+  readonly pluginToolsMcp?: AgentMcp & {
     globalSkills?: true
     parentContext?: true
     codeGuide?: true
     pluginTools?: false
   }
-  /** Bound only by the desktop main process for an ACP turn; appended to the prompt only when the server is injected. */
+  /** ACP can apply this instruction only when it actually injects the named server. */
   readonly visualAcceptance?: { readonly instructions: string; readonly serverName: string }
   active(): void
   bind(nativeId: string): void
+  /** Main-only identity for the provider's journal. Never a renderer-supplied path. */
+  bindCodexTurn?(turnId: string, rolloutPath?: string): void
   emit(kind: AgentEventKind, text: string, activity?: AgentActivity): void
   /** CLI initialization can overlap the host checkpoint. Wait only before sending the prompt. */
   readonly filesReady?: Promise<void>

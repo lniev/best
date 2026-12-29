@@ -92,6 +92,84 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     }
   }
   if (behavior && method && behavior !== 'project-read-only') appendFileSync('requests', method + '\n')
+  if (codex && behavior === 'image-extensions') {
+    const { TEST_THREAD: threadId, TEST_TURN: turnId, TEST_ROLLOUT: path } = process.env
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGJpbKgHAAAA///OBpueAAAABklEQVQDAAMWAYU4tV2sAAAAAElFTkSuQmCC'
+    if (method === 'initialize') return ok({ userAgent: 'fixture' })
+    if (method === 'initialized') return
+    if (method === (scenario === 'new' ? 'thread/start' : 'thread/resume')) {
+      if (scenario === 'new') assert.equal(params.experimentalRawEvents, true)
+      else assert.equal(params.threadId, threadId)
+      return ok({ ...workspace, thread: { id: threadId, path }, model: params.model })
+    }
+    assert.equal(params.threadId, threadId)
+    if (method === 'thread/images/read') {
+      assert.equal(params.turnId, turnId)
+      assert.equal(params.itemId, 'two-slots')
+      assert([0, 1].includes(params.index))
+      return ok({ result: png })
+    }
+    assert.equal(method, 'turn/start')
+    const item = {
+      type: 'extension', id: 'private-live', kind: 'image_gen.generation', status: 'completed',
+      result: png, revisedPrompt: 'sensitive', savedPath: '/sensitive/image.png',
+    }
+    const frame = { threadId, turnId, item, startedAtMs: 1798510870073, completedAtMs: 1798510920969 }
+    const completed = (patch, owner = {}) => send({
+      method: 'item/completed', params: { ...frame, ...owner, item: { ...item, ...patch } },
+    })
+    send({ method: 'item/started', params: { ...frame, item: { ...item, status: 'in_progress' } } })
+    ok({ turn: { id: turnId }, threadId })
+    completed({ id: 'wrong-turn' }, { turnId: 'old' })
+    completed({ id: 'child-image' }, { threadId: 'child' })
+    completed({ id: 'input', type: 'custom_tool_call_output', input_image: png })
+    completed({ id: 'extension', kind: 'other' })
+    completed({})
+    send({ method: 'rawResponseItem/completed', params: frame })
+    completed({ id: 'two-slots', results: [{ fileId: 'first' }, { fileId: 'second' }] })
+    completed({ id: 'private-error', failure: 'sensitive error' })
+    completed({ id: 'private-cancel', status: 'cancelled' })
+    const row = (id, thread_id) => JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed', thread_id, turn_id: turnId, item: { ...item, id, type: 'Extension' },
+        started_at_ms: 1798510870080, completed_at_ms: 1798510920200,
+      },
+    }) + '\n'
+    appendFileSync(path, row('private-live', threadId) + row('private-late', threadId) + row('child', 'other'))
+    return send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed' } } })
+  }
+  if (behavior.startsWith('acp-instructions-')) {
+    const mode = behavior.slice('acp-instructions-'.length)
+    if (method === 'initialize')
+      return ok({
+        protocolVersion: params.protocolVersion,
+        agentCapabilities: {
+          loadSession: mode !== 'resume',
+          promptCapabilities: { image: mode !== 'no-image' },
+          mcpCapabilities: { http: !['no-http', 'image-only'].includes(mode) },
+          sessionCapabilities: {
+            systemPrompt: mode === 'legacy' ? null : mode === 'fallback' ? undefined : {},
+            ...(mode === 'resume' && { resume: {} }),
+          },
+        },
+      })
+    if (method === 'session/prompt') {
+      assert.equal(params.sessionId, sessionId)
+      assert.deepEqual(params.prompt, [
+        { type: 'text', text: mode === 'image-only' ? '' : 'User input with context' },
+        { type: 'image', mimeType: 'image/png', data: 'AQID' },
+      ])
+      return ok({ stopReason: 'end_turn' })
+    }
+    assert.equal(method, scenario === 'new' ? 'session/new' : mode === 'resume' ? 'session/resume' : 'session/load')
+    if (scenario === 'resume') assert.equal(params.sessionId, sessionId)
+    const servers = params.mcpServers.map((server) => server.name)
+    writeFileSync('lifecycle', JSON.stringify({ servers, systemPrompt: params.systemPrompt }))
+    if (mode === 'reject') return send({ id, error: { code: -32602, message: 'Unsupported instructions' } })
+    if (mode === 'probe') return ok({ sessionId, ...catalog('kimi-code/k2') })
+    return ok(scenario === 'new' ? { sessionId } : {})
+  }
   if (behavior.startsWith('kimi-context-')) {
     const mode = behavior.slice('kimi-context-'.length)
     const update = (update, target = sessionId) =>
@@ -106,11 +184,15 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     const usage = (used) => update({ sessionUpdate: 'usage_update', used, size: 10000 })
     const end = () => ok({ stopReason: 'end_turn' })
     if (method === 'initialize')
-      return ok({ protocolVersion: params.protocolVersion, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } })
+      return ok({
+        protocolVersion: params.protocolVersion,
+        agentCapabilities: { loadSession: true, mcpCapabilities: { http: true }, sessionCapabilities: { systemPrompt: {} } },
+      })
     if (method === 'session/cancel') return
     assert.equal(params.sessionId, sessionId)
     if (method === 'session/load') {
       assert.deepEqual(params.mcpServers, [])
+      assert.equal('systemPrompt' in params, false)
       usage(9800)
       chunk('Compaction completed.\n- Messages compacted: 99\n- Tokens before: 1\n- Tokens after: 2')
       commands(['compact', 'usage'], 'other')

@@ -81,6 +81,8 @@ export const workbenchLayoutSchema = z.strictObject({
   side: z.enum(['info', 'progress', 'files', 'changes', 'browser', 'hidden']),
   width: z.int().min(280).max(720),
   height: z.int().min(120).max(640),
+  // Sidebar grouping only. A cloud conversation never inherits a directory grant.
+  cloudProjects: z.record(z.uuid(), projectId).optional(),
   // Optional for older desktops. Each workspace saves references, never live processes or URLs.
   toolGroups: z.array(z.strictObject({
     projectId: projectId.nullable(),

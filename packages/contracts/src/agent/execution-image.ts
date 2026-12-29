@@ -3,6 +3,13 @@ import { z } from 'zod';
 export const executionImageVariantSchema = z.enum(['thumbnail', 'original']);
 export type ExecutionImageVariant = z.infer<typeof executionImageVariantSchema>;
 
+export const generatedImageActionSchema = z.strictObject({
+  taskId: z.uuidv4(),
+  imageId: z.uuidv4(),
+  action: z.enum(['copy', 'download', 'save', 'reveal']),
+});
+export type GeneratedImageAction = z.infer<typeof generatedImageActionSchema>;
+
 export const EXECUTION_IMAGE_MAX_DATA_URL_LENGTH = 12 * 1024 * 1024;
 
 const base64 = /^[A-Za-z0-9+/]+={0,2}$/;

@@ -18,6 +18,20 @@ function fileName(path: string) {
   return (path.split(/[\\/]/).at(-1)?.trim() || '文件').slice(0, 1024)
 }
 
+function displayEvents(task: LocalTask) {
+  const events = task.events.filter(event => !event.activity?.subagent)
+  if (!events.some(event => event.recoveredBefore)) return events
+  const inserted = new Map<number, Event[]>()
+  for (const event of events) {
+    const seq = event.recoveredBefore
+    if (seq === undefined || task.events[seq - 1]?.kind !== 'steer') continue
+    const group = inserted.get(seq) ?? []
+    group.push(event)
+    inserted.set(seq, group)
+  }
+  return events.flatMap(event => event.recoveredBefore ? [] : [...(inserted.get(event.seq) ?? []), event])
+}
+
 /**
  * Events remain the incremental source for the local task runner. A native
  * round may contain *multiple* user messages: a steer is not assistant text.
@@ -46,7 +60,9 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
     }
     assistant.parts.push(part)
   }
-  const events = task.events.filter(event => !event.activity?.subagent)
+  const events = displayEvents(task)
+  const generated = new Set(events.flatMap(event =>
+    event.text === '已生成图片' ? event.executionImageIds ?? [] : []))
   for (let i = 0; i < events.length; i++) {
     const event = events[i]!
     const { kind, activity, seq, text } = event
@@ -85,7 +101,7 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
     }
     if (event.executionImageIds?.length) {
       for (const artifactId of event.executionImageIds) {
-        if (images.has(artifactId)) continue
+        if (images.has(artifactId) || (generated.has(artifactId) && text !== '已生成图片')) continue
         images.add(artifactId)
         append({ ...source, id: id + ':' + artifactId, type: 'image', artifactId, generated: text === '已生成图片' })
       }

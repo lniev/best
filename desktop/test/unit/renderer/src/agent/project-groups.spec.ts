@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
+import type { Conversation } from "@best/contracts";
 import type { LocalProject, LocalTask } from "@best/desktop-sdk";
 import {
   attention,
+  createProjectListing,
   projectGroups,
 } from "../../../../../src/renderer/src/agent/project-groups";
 
@@ -81,6 +83,55 @@ it("does not hide an outstanding approval behind a later queued follow-up", () =
   expect(rows[1].first.prompt).toBe("检查计算");
   expect(rows[1].status).toBe("waiting");
   expect(attention(rows)).toBe("waiting");
+});
+
+it("keeps cloud history under its registered project when filtering by title, message or project", () => {
+  const other = { ...root, id: "other" };
+  const list = createProjectListing({
+    projects: [root, linked, other],
+    tasks: [task],
+  });
+  const saved: Conversation = {
+    id: "conversation",
+    modelId: "model",
+    title: "Deployment",
+    createdAt: new Date(1).toISOString(),
+    updatedAt: new Date(2).toISOString(),
+    pinnedAt: null,
+  };
+  const sibling = { ...saved, id: "sibling", title: "Notes" };
+  const cloud = [
+    saved,
+    sibling,
+    { ...saved, id: "orphan" },
+    { ...saved, id: "web" },
+  ];
+  const owners = new Map([
+    [saved.id, linked.id],
+    [sibling.id, other.id],
+    ["orphan", "removed"],
+  ]);
+  const find = (query: string, source = cloud) =>
+    list(query, [], new Set(), source, owners).flatMap(
+      (group) => group.workspaces,
+    );
+  expect(find("").map((w) => [w.project.id, w.count])).toEqual([
+    [root.id, 0],
+    [linked.id, 2],
+    [other.id, 1],
+  ]);
+  expect(find("").flatMap((w) => w.cloud ?? [])).toEqual([saved, sibling]);
+  expect(find(" DEPLOY ")).toMatchObject([
+    { project: linked, threads: [], cloud: [saved] },
+  ]);
+  expect(find("报价")).toMatchObject([{ project: linked, cloud: [saved] }]);
+  expect(find("atlas").flatMap((w) => w.cloud ?? [])).toEqual([saved, sibling]);
+  const hit = {
+    ...sibling,
+    match: { messageId: "message", partId: "part", snippet: "Found in body" },
+  };
+  expect(find("body", [hit])).toMatchObject([{ project: other, cloud: [hit] }]);
+  expect(find("unknown")).toEqual([]);
 });
 
 it("keeps temporary tabs under their own project even with matching names and no history", () => {

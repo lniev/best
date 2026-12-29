@@ -59,7 +59,7 @@ function ordinary(path: string) {
   return stat
 }
 
-function readImage(path: string, stat: BigIntStats, mime: string, open: boolean) {
+function readImage(path: string, stat: BigIntStats, mime: string, open: boolean, inspect?: (bytes: Buffer) => void) {
   requireTool(stat.size > 0n && stat.size <= 8n * 1024n * 1024n, '请使用不超过 8 MiB 的图片')
   const fd = openSync(path, readFlags)
   const data = Buffer.alloc(Number(stat.size))
@@ -94,6 +94,7 @@ function readImage(path: string, stat: BigIntStats, mime: string, open: boolean)
     type === (mime === 'jpeg' ? 'jpg' : mime) && width > 0 && height > 0 && width * height <= 24000000,
     '图片格式不匹配或超过 2400 万像素',
   )
+  inspect?.(data)
   const url = () => 'data:image/' + mime + ';base64,' + data.toString('base64')
   if (open) return { image: url() }
   // Decode the checked bytes, never ask the OS to reopen a model-supplied path.
@@ -111,7 +112,7 @@ function readImage(path: string, stat: BigIntStats, mime: string, open: boolean)
 
 // Only the validated, completed task supplies this relative path. The
 // .temp exception is image-only and never broadens file or command access.
-export function readTaskImage(project: Access, path: string, open: boolean): ChatLinkResult {
+export function readTaskImage(project: Access, path: string, open: boolean, inspect?: (bytes: Buffer) => void): ChatLinkResult {
   const visible = path.startsWith('.temp/') ? path.slice(6) : path
   const extension = extname(path).toLowerCase()
   const mime = extension === '.svg' ? 'svg+xml' : imageTypes.get(extension)
@@ -120,7 +121,7 @@ export function readTaskImage(project: Access, path: string, open: boolean): Cha
   const absolute = join(project.root, path)
   const parent = directory(dirname(absolute))
   const stat = ordinary(absolute)
-  const image = readImage(absolute, stat, mime, open)
+  const image = readImage(absolute, stat, mime, open, inspect)
   project.current()
   requireTool(directory(dirname(absolute)) === parent && stamp(ordinary(absolute)) === stamp(stat), conflict)
   return { kind: 'image', path, bytes: Number(stat.size), ...image }

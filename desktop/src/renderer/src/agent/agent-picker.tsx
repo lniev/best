@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Check, ChevronsUpDown, Search, Settings2 } from "lucide-react";
 import type { DesktopAgentId, LocalSnapshot } from "@best/desktop-sdk";
 import { canStart, agentLabel, defaultChat } from "./engine-options";
@@ -7,20 +7,29 @@ import { searchAgentPickerEntries } from "./management/agent-picker-search";
 import styles from "./panel.module.css";
 
 export function AgentPicker({
+  ref,
   snapshot,
   current,
+  projectId,
   disabled,
+  cloudBusy,
   manage,
   start,
 }: {
+  ref?: Ref<{ open(): void }>;
   snapshot: LocalSnapshot;
   current?: DesktopAgentId;
+  projectId?: string;
   disabled: boolean;
+  cloudBusy?: boolean;
   manage(): void;
-  start(id: DesktopAgentId): void;
+  start(id: DesktopAgentId, projectId?: string): void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, search] = useState("");
+  const [selected, select] = useState<string>();
+  const target = snapshot.projects.find((p) => p.id === (selected ?? projectId))
+    ?? snapshot.projects[0];
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const options = [
@@ -34,7 +43,13 @@ export function AgentPicker({
   function close() {
     setOpen(false);
     search("");
+    select(undefined);
   }
+  useImperativeHandle(ref, () => ({
+    open() {
+      if (!disabled) setOpen(true);
+    },
+  }), [disabled]);
   if (open && disabled) close();
   useEffect(() => {
     if (!open) return;
@@ -65,10 +80,11 @@ export function AgentPicker({
           trigger.current?.focus();
           event.preventDefault();
         }
+        if (event.target instanceof HTMLSelectElement) return;
         if (open && ["ArrowDown", "ArrowUp"].includes(event.key)) {
           const buttons = Array.from(
             root.current?.querySelectorAll<HTMLButtonElement>(
-              "[role=dialog] button",
+              "[role=dialog] button:not(:disabled)",
             ) ?? [],
           );
           const index = buttons.indexOf(
@@ -90,7 +106,7 @@ export function AgentPicker({
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={label + "，切换 Agent"}
+        aria-label={label + "，选择 Agent 新建对话"}
         disabled={disabled}
         onClick={() => (open ? close() : setOpen(true))}
       >
@@ -100,6 +116,22 @@ export function AgentPicker({
       </button>
       {open && (
         <div className={styles.popover} role="dialog" aria-label="选择 Agent">
+          {target && (
+            <label>
+              项目
+              <select
+                aria-label="新对话所属项目"
+                value={target.id}
+                onChange={(event) => select(event.target.value)}
+              >
+                {snapshot.projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.alias || project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             <Search aria-hidden />
             <input
@@ -113,11 +145,11 @@ export function AgentPicker({
                 if (
                   e.key === "Enter" &&
                   !e.nativeEvent.isComposing &&
-                  listed[0]
+                  listed[0] && !(cloudBusy && listed[0].id === "cloud")
                 ) {
                   e.preventDefault();
                   close();
-                  start(listed[0].id);
+                  start(listed[0].id, target?.id);
                 }
               }}
             />
@@ -127,10 +159,11 @@ export function AgentPicker({
             <button
               key={agent.id}
               type="button"
+              disabled={cloudBusy && agent.id === "cloud"}
               aria-current={agent.id === current || undefined}
               onClick={() => {
                 close();
-                start(agent.id);
+                start(agent.id, target?.id);
               }}
             >
               <AgentIcon agent={agent.id} />

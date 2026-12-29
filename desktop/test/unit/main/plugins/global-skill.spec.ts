@@ -14,6 +14,26 @@ async function connectClient(mcp: { url: string; token: string }) {
 }
 
 describe('global_skill 技能代理', () => {
+  it('scopes fallback instructions to one MCP initialization without changing tool content', async () => {
+    const signal = new AbortController().signal
+    const execute = async () => 'skill data'
+    const first = await startPluginToolsMcp(undefined, signal, execute)
+    const second = await startPluginToolsMcp(undefined, signal, execute)
+    const clients: Client[] = []
+    try {
+      first.mcp.setInstructions?.('host instructions')
+      clients.push(await connectClient(first.mcp), await connectClient(second.mcp))
+      expect(clients[0].getInstructions()).toBe('host instructions')
+      expect(clients[1].getInstructions()).toBeUndefined()
+      expect(JSON.stringify(await clients[0].listTools())).not.toContain('host instructions')
+      expect(JSON.stringify(first.mcp)).not.toContain('host instructions')
+    } finally {
+      await Promise.all(clients.map((client) => client.close()))
+      first.dispose()
+      second.dispose()
+    }
+  })
+
   it('仅技能代理时只暴露 global_skill、精确回传参数并拒绝非法入参', async () => {
     const controller = new AbortController()
     const skill = vi.fn(async (input: unknown) => JSON.stringify(input))

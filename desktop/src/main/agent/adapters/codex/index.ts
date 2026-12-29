@@ -13,6 +13,7 @@ import { codexInput } from '../input'
 import { codexEvents, compactionEvent } from './events'
 import { codexCollab } from './collab'
 import { codexImages } from './generated-images'
+import { isGeneratedImageItem } from './image-generation'
 import { codexApproval, codexPermissions } from './permissions'
 import { projectSkillExclusions } from './project-skill-exclusions'
 import { createIncrementalNdjsonFramer } from './orca/json-stream/main-process-ndjson-framer'
@@ -358,6 +359,7 @@ export async function runCodex(program: Program, turn: AgentTurn) {
   const policy = codexPermissions(turn.task.permission)
   ensure(!turn.task.compact || turn.nativeId, '请先打开已有的 Codex 会话再压缩')
   let finished = false
+  let stopImages: (() => void) | undefined
   const deadline = turn.task.compact ? AbortSignal.timeout(120000) : undefined
   const signal = deadline ? AbortSignal.any([turn.signal, deadline]) : turn.signal
   try {
@@ -391,6 +393,7 @@ export async function runCodex(program: Program, turn: AgentTurn) {
         let turnId: string | null = null
         const rollout = readString(readRecord(readRecord(start).thread), 'path')
         const images = codexImages(turn, threadId, program.env, rollout)
+        stopImages = images.stop
         const collab = codexCollab(turn)
         const events = codexEvents(turn, images, collab)
         const announced = new Map<string, Record<string, unknown>>()
@@ -403,6 +406,7 @@ export async function runCodex(program: Program, turn: AgentTurn) {
         // the reply identifies our turn, including for approval and cancellation.
         const early: Frame[] = []
         let buffered = 0
+        let bufferedImages = 0
         function dispatch({ method, params, id }: Frame) {
           const current = readCodexThreadId(params) === threadId
           const eventTurn = readCodexTurnId(params)
@@ -500,8 +504,8 @@ export async function runCodex(program: Program, turn: AgentTurn) {
           // Some app servers only expose generated images on the raw stream.
           // Drop every other raw notification before buffering early turn events.
           if (frame.id == null && frame.method.startsWith('rawResponse')) {
-            const item = readRecord(frame.params.item)
-            if (frame.method !== 'rawResponseItem/completed' || item.type !== 'image_generation_call') return
+            if (frame.method !== 'rawResponseItem/completed' && frame.method !== 'rawResponseItem/started') return
+            if (!isGeneratedImageItem(frame.params.item)) return
           }
           if (frame.id == null && readRecord(frame.params.item).type === 'userMessage') return
           // Orca codex-structured-prompt-ownership.ts: thread/compact/start only
@@ -525,8 +529,13 @@ export async function runCodex(program: Program, turn: AgentTurn) {
           }
           if (turnId !== null) return dispatch(frame)
           if (frame.id == null && readCodexThreadId(frame.params) !== threadId) return
-          buffered += Buffer.byteLength(JSON.stringify(frame))
-          ensure(early.length < 512 && buffered <= 4 * 1024 * 1024, 'Codex 启动时返回了过多事件')
+          const size = Buffer.byteLength(JSON.stringify(frame))
+          if (frame.id == null && isGeneratedImageItem(frame.params.item)) bufferedImages += size
+          else buffered += size
+          ensure(
+            early.length < 512 && buffered <= 4 * 1024 * 1024 && bufferedImages <= 16 * 1024 * 1024,
+            'Codex 启动时返回了过多事件',
+          )
           early.push(frame)
         })
         try {
@@ -536,24 +545,41 @@ export async function runCodex(program: Program, turn: AgentTurn) {
           }
           const controls = await turnControls(rpc, turn, start)
           turn.active()
+          // Thread instructions can retain the initial rules after resume.
+          // Codex deduplicates unchanged context by source, so use a fresh
+          // source for each turn, even when consecutive rules are identical.
+          const additionalContext = turn.instructions
+            ? {
+                [randomUUID()]: {
+                  kind: 'application',
+                  value: '以下应用规则仅限当前一轮，后续轮次不继承。\n' + turn.instructions,
+                },
+              }
+            : {}
           const send = Promise.resolve(
             rpc.timeout(30000).request('turn/start', {
               threadId,
               input: codexInput(turn),
+              ...((turn.instructions || turn.nativeId) && { additionalContext }),
               ...(model && { model }),
               ...controls,
               summary: 'auto',
               ...policy.turn,
             }),
           ).then((reply) => {
-            turnId = readCodexTurnId(reply)
-            ensure(turnId, 'Codex 未返回本轮标识')
+            const expectedTurnId = readCodexTurnId(reply)
+            ensure(expectedTurnId && expectedTurnId.trim() && expectedTurnId.length <= 512, 'Codex 未返回本轮标识')
+            const owner = readCodexThreadId(reply)
+            ensure(!owner || owner === threadId, 'Codex 返回了不同的会话，已停止')
+            turn.active()
+            turnId = expectedTurnId
+            turn.bindCodexTurn?.(turnId, images.rolloutPath)
+            images.begin(turnId)
             for (const frame of early) dispatch(frame)
             early.length = 0
             if (finished || turn.signal.aborted) return
             // Adapted from Orca codex-structured-turn-steer.ts. A supplement must
             // target exactly the active turn; never fall back to a new request.
-            const expectedTurnId = turnId
             turn.onSteer?.(async (text) => {
               turn.active()
               ensure(!finished, '本轮已经结束')
@@ -593,7 +619,7 @@ export async function runCodex(program: Program, turn: AgentTurn) {
         }
       },
       policy.args,
-      !!turn.prediction || !!turn.recordImages,
+      !!turn.prediction || !!turn.recordImages || !!turn.instructions || !!turn.nativeId,
     )
   } catch (error) {
     if (deadline?.aborted && !turn.signal.aborted)
@@ -601,6 +627,7 @@ export async function runCodex(program: Program, turn: AgentTurn) {
     throw error
   } finally {
     finished = true
+    stopImages?.()
     turn.onSteer?.(undefined)
   }
 }

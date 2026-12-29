@@ -1,3 +1,4 @@
+import type { Conversation } from "@best/contracts";
 import type { LocalTask } from "@best/desktop-sdk";
 import { branchWindow } from "./branch-window";
 import {
@@ -16,6 +17,7 @@ export type Browse = {
 type Group = ReturnType<typeof projectGroups>[number];
 type Branch = ReturnType<typeof branchWindow>;
 type RowData =
+  | { kind: "unassigned"; expanded: boolean }
   | {
       kind: "group";
       group: Group;
@@ -32,6 +34,7 @@ type RowData =
     }
   | { kind: "trail"; branch: Branch }
   | { kind: "session"; session: ProjectSession }
+  | { kind: "cloud"; conversation: Conversation }
   | { kind: "thread"; entry: Branch["rows"][number] };
 export type HistoryRow = RowData & {
   key: string;
@@ -48,16 +51,31 @@ export function sessionKey(item: Thread | ProjectSession) {
     : "session:" + item.id;
 }
 
+export const unassigned = "unassigned";
+
+export function unassignedConversations(
+  cloud: readonly Conversation[],
+  owners: ReadonlyMap<string, string>,
+  query: string,
+) {
+  const needle = query.trim().toLocaleLowerCase();
+  return cloud.filter((row) =>
+    !owners.has(row.id) &&
+    (!needle || row.match || row.title.toLocaleLowerCase().includes(needle)),
+  );
+}
+
 export function historyRows(
   groups: Group[],
   selected: string | undefined,
   browsing: Browse | undefined,
   closed: ReadonlySet<string>,
   search: boolean,
+  others: readonly Conversation[] = [],
 ) {
   const rows: HistoryRow[] = [];
   const countOf = (w: Workspace) =>
-    w.count ?? w.threads.length + w.sessions.length;
+    w.count ?? w.threads.length + w.sessions.length + (w.cloud?.length ?? 0);
   for (const group of groups) {
     const { root, workspaces, nested } = group;
     const hasChildren = nested || countOf(workspaces[0]) > 0;
@@ -127,7 +145,32 @@ export function historyRows(
           key: "trail:" + project,
           size: 31,
         });
+      // Merge only at root boundaries so a reply never leaves its parent.
+      const cloud = branch.root ? [] : (w.cloud ?? []);
+      let next = 0;
+      function appendCloudBefore(activity: number) {
+        while (next < cloud.length) {
+          const conversation = cloud[next];
+          if (
+            !conversation.pinnedAt &&
+            Date.parse(conversation.updatedAt) < activity
+          )
+            break;
+          rows.push({
+            ...common,
+            kind: "cloud",
+            conversation,
+            key: "cloud:" + conversation.id,
+            size: 28,
+          });
+          next++;
+        }
+      }
       for (const entry of branch.rows) {
+        if (!entry.depth)
+          appendCloudBefore(
+            entry.thread.rootActivity ?? entry.thread.latest.createdAt,
+          );
         rows.push({
           ...common,
           kind: "thread",
@@ -136,8 +179,23 @@ export function historyRows(
           size: (entry.depth ? 26 : 28) + (search && entry.path ? 15 : 0),
         });
       }
+      appendCloudBefore(-Infinity);
       if (nested) rows[rows.length - 1].after = 5;
     }
+  }
+  if (others.length) {
+    const expanded = search || !closed.has(unassigned);
+    const common = { project: unassigned, tree: false, size: 28, before: 0, after: 0 };
+    rows.push({
+      ...common,
+      kind: "unassigned",
+      key: unassigned,
+      before: rows.length ? 6 : 0,
+      expanded,
+    });
+    if (expanded)
+      for (const conversation of others)
+        rows.push({ ...common, kind: "cloud", conversation, key: "cloud:" + conversation.id });
   }
   return rows;
 }

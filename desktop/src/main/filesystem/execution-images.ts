@@ -125,14 +125,27 @@ export function createExecutionImages(
   project: Access,
   record: (original: Uint8Array, thumbnail: Uint8Array) => string | undefined,
   publish: (ids: string[], source?: 'generated') => void,
+  prior: Iterable<{ id: string; original: Uint8Array; generated: boolean }> = [],
 ): Pick<AgentTurn, 'recordImages' | 'recordImagePath'> {
-  const seen = new Set<string>()
+  const seen = new Map<string, { id: string; generated: boolean }>()
   let images = 0
   let bytes = 0
+  for (const item of prior) {
+    seen.set(digest(item.original), { id: item.id, generated: item.generated })
+    images++
+    bytes += item.original.byteLength
+  }
 
-  function accept(kind: Kind, image: Buffer): string | undefined {
+  function accept(kind: Kind, image: Buffer, source?: 'generated'): string | undefined {
     const key = digest(image)
-    if (seen.has(key)) return undefined
+    const previous = seen.get(key)
+    if (previous) {
+      // A later generation event can promote an inspected image, but never
+      // store it twice or demote it when another tool returns the same bytes.
+      if (!source || previous.generated) return
+      previous.generated = true
+      return previous.id
+    }
     if (images >= maxImagesPerTurn || bytes + image.byteLength > maxBytesPerTurn) return undefined
     const thumbnail = thumbnailFor(image, kind)
     // undefined means the native decode failed; an empty Buffer is the WebP
@@ -145,7 +158,7 @@ export function createExecutionImages(
       id = undefined
     }
     if (!id) return undefined
-    seen.add(key)
+    seen.set(key, { id, generated: source === 'generated' })
     images++
     bytes += image.byteLength
     return id
@@ -173,7 +186,7 @@ export function createExecutionImages(
         if (!kind || !decoded) continue
         const image = checkedImage(decoded, kind)
         if (!image) continue
-        const id = accept(kind, image)
+        const id = accept(kind, image, source)
         if (id) ids.push(id)
       }
     } catch {
@@ -206,7 +219,7 @@ export function createExecutionImages(
       const decoded = Buffer.from(match[1], 'base64')
       const image = checkedImage(decoded, kind)
       if (!image) return
-      const id = accept(kind, image)
+      const id = accept(kind, image, source)
       if (!id) return
       publishIds([id], source)
     } catch {

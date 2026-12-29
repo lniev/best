@@ -62,7 +62,7 @@ export function HistoryViewport({
   search,
 }: Props) {
   const content = useRef<HTMLDivElement>(null);
-  // The projects and the cloud history share a single scroll container.
+  // The project list shares its scroll container with pagination controls.
   const getScrollElement = useCallback(
     () => content.current?.closest<HTMLElement>("nav") ?? null,
     [],
@@ -173,7 +173,7 @@ export function HistoryViewport({
     if (!scroller?.clientHeight) return;
     lastReveal.current = reveal;
     // The last project row is not the bottom of the shared scroller.
-    // TanStack's last-item "end" alignment would skip to the end of Cloud.
+    // TanStack's last-item "end" alignment would scroll past the last row.
     const end = margin + totalSize;
     if (
       i === rows.length - 1 &&
@@ -224,6 +224,7 @@ export function HistoryViewport({
         return (
           <div
             key={item.key}
+            ref={row.kind === "cloud" ? virtualizer.measureElement : undefined}
             data-index={item.index}
             data-history-row={row.key}
             style={{
@@ -231,6 +232,7 @@ export function HistoryViewport({
               top: 0,
               left: 0,
               width: "100%",
+              paddingBottom: row.kind === "cloud" ? row.after : undefined,
               transform:
                 "translateY(" + (item.start - margin + row.before) + "px)",
             }}

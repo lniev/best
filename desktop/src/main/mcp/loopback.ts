@@ -1,9 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { AgentMcp } from '@best/agent-core'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-
-type McpConnect = { name: string; url: string; token: string }
 
 const MAX_BODY_BYTES = 256 * 1024
 const REQUEST_TIMEOUT_MS = 30_000
@@ -77,10 +76,10 @@ function readBody(req: IncomingMessage, signal: AbortSignal): Promise<Buffer | n
 
 export async function startLoopbackMcp(
   prefix: string,
-  createServerFor: (signal: AbortSignal) => McpServer,
+  createServerFor: (signal: AbortSignal, instructions?: string) => McpServer,
   signal: AbortSignal,
   options?: LoopbackMcpOptions,
-): Promise<{ mcp: McpConnect; dispose(): void }> {
+): Promise<{ mcp: AgentMcp; dispose(): void }> {
   if (signal.aborted) throw new Error('MCP 已取消')
 
   const requestTimeoutMs = resolveRequestTimeout(options?.requestTimeoutMs)
@@ -88,6 +87,7 @@ export async function startLoopbackMcp(
   const expectedAuth = Buffer.from(`Bearer ${token}`)
 
   let disposed = false
+  let instructions: string | undefined
   let expectedHost = ''
   let active = 0
   const transports = new Set<StreamableHTTPServerTransport>()
@@ -105,6 +105,7 @@ export async function startLoopbackMcp(
   const dispose = (): void => {
     if (disposed) return
     disposed = true
+    instructions = undefined
     signal.removeEventListener('abort', dispose)
     for (const onDispose of [...pending]) onDispose()
     pending.clear()
@@ -143,7 +144,7 @@ export async function startLoopbackMcp(
       }
 
       if (requestSignal.aborted || disposed) return
-      server = createServerFor(requestSignal)
+      server = createServerFor(requestSignal, instructions)
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -301,10 +302,14 @@ export async function startLoopbackMcp(
   }
   const port = address.port
   expectedHost = `127.0.0.1:${port}`
-  const mcp: McpConnect = {
+  const mcp: AgentMcp = {
     name: prefix + '-' + randomBytes(6).toString('hex'),
     url: `http://127.0.0.1:${port}/mcp`,
     token,
+    // Bound to this one loopback endpoint and never serialized to the agent.
+    setInstructions(text) {
+      if (!disposed) instructions = text
+    },
   }
 
   if (signal.aborted) dispose()

@@ -2,15 +2,20 @@ import { calendar, id as freshId } from "../_lib/chat-plugins.fixture";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { SessionError } from "@best/auth-client";
-import type { ChatMessage, Conversation } from "@best/contracts";
+import type { ChatMessage, CloudProjectRequest, Conversation } from "@best/contracts";
+import type { ProjectFileAccess } from "../../../../src/session";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createUIMessageStreamResponse, type UIMessageChunk } from "ai";
 import { createMcpApi } from "../../../../src/_lib/mcp-api";
 import { useWorkspace } from "../../../../src/_hooks/use-workspace";
+import {
+  ProjectFilePreferences,
+  useProjectFilePreference,
+} from "../../../../src/chat/_hooks/use-project-file-preference";
 import { useSkillPicker } from "../../../../src/chat/_hooks/use-skill-picker";
 import { conversationKeys } from "../../../../src/chat/_lib/conversation-cache";
 import {
@@ -133,11 +138,22 @@ function mount(
     },
   };
   let workspace: ReturnType<typeof useWorkspace>;
+  let projectFiles: ProjectFileAccess | undefined;
+  let peer: ReturnType<typeof useProjectFilePreference>;
   let picker: ReturnType<typeof useSkillPicker>;
   const form = { current: null };
   const input = { current: null };
+  function Account({ routeId }: { routeId: string | null }) {
+    const preferences = useState(() => new Set<string>());
+    return createElement(
+      ProjectFilePreferences.Provider,
+      { value: preferences },
+      createElement(Capture, { routeId }),
+    );
+  }
   function Capture({ routeId }: { routeId: string | null }) {
-    workspace = useWorkspace({ user, routeId, router, mcp });
+    peer = useProjectFilePreference(routeId, "new");
+    workspace = useWorkspace({ user, routeId, router, mcp, projectFiles });
     picker = useSkillPicker({
       ...workspace.chat,
       form,
@@ -155,7 +171,7 @@ function mount(
           createElement(
             WorkspaceApiContext.Provider,
             { value: services },
-            createElement(Capture, { key: user.id, routeId }),
+            createElement(Account, { key: user.id, routeId }),
           ),
         ),
       ),
@@ -163,6 +179,9 @@ function mount(
   }
   render(initialId);
   return {
+    get peer() {
+      return peer;
+    },
     get picker() {
       return picker;
     },
@@ -178,6 +197,10 @@ function mount(
     query,
     calls,
     render,
+    project(access: ProjectFileAccess | undefined, routeId = initialId) {
+      projectFiles = access;
+      render(routeId);
+    },
     switchUser() {
       user = { id: 2, username: "two" };
       snapshot = { status: "authenticated", user };
@@ -218,6 +241,7 @@ function streamingChat(
       clientMessageId: string;
       modelId: string;
       reasoningEffort?: string;
+      computerDeviceId?: string;
     };
     stream: ReadableStreamDefaultController<UIMessageChunk>;
   }[] = [];
@@ -346,6 +370,260 @@ test("cloud reasoning effort follows a queued model and resets on model change",
   finish(1);
   await app.wait(() => !app.view.sending);
 });
+
+test("project sharing preferences are separate for drafts and shared only for the same saved chat", async (t) => {
+  const app = mount(t, () => undefined, null);
+  app.project({ projectId: crypto.randomUUID(), name: "资料", async request() {} });
+  await app.wait(() => !app.view.sendDisabled);
+  assert.equal(app.view.draftSlot, "new");
+  flushSync(() => app.peer.toggle());
+  assert.equal(app.peer.enabled, false);
+  assert.equal(app.view.projectFiles?.enabled, true);
+  flushSync(() => app.peer.promote(current.id));
+  app.render(current.id);
+  await app.wait();
+  assert.equal(app.view.projectFiles?.enabled, false);
+  app.switchUser();
+  app.render(current.id);
+  await app.wait();
+  assert.equal(app.view.projectFiles?.enabled, true);
+});
+
+test(
+  "a project draft opens read access for the saved id before posting and closes at stream end",
+  { timeout: 4000 },
+  async (t) => {
+    const { app, turns, finish } = streamingChat(t, null);
+    const events: CloudProjectRequest[] = [];
+    const connected = Promise.withResolvers<void>();
+    const project = {
+      projectId: crypto.randomUUID(),
+      name: "资料",
+      scope: app.view.draftSlot,
+      async request(input: CloudProjectRequest) {
+        events.push(input);
+        if (input.op === "open") await connected.promise;
+      },
+    };
+    app.project(project);
+    await app.wait(() => !app.view.sendDisabled);
+    assert.equal(app.view.projectFiles?.enabled, true);
+    flushSync(() => app.view.onDraftChange("找出计划"));
+    app.view.onSend();
+    await app.wait(() => events.length > 0);
+    assert.equal(turns.length, 0);
+    const deviceId = events[0].deviceId;
+    assert.deepEqual(events, [
+      { op: "open", userId: 1, conversationId: current.id, projectId: project.projectId, deviceId },
+    ]);
+    connected.resolve();
+    await app.wait(() => turns.length === 1);
+    assert.deepEqual(turns[0].body, {
+      content: "找出计划",
+      clientMessageId: turns[0].body.clientMessageId,
+      modelId: primary.id,
+      computerDeviceId: deviceId,
+    });
+    assert.equal(app.view.queue, undefined);
+    assert.equal(app.view.turnControl, undefined);
+    app.project({ ...project, scope: current.id }, current.id);
+    assert.equal(events.length, 1);
+    finish(0);
+    await app.wait(() => !app.view.sending);
+    assert.deepEqual(events.slice(1), [{ op: "close", deviceId }]);
+  },
+);
+
+test("moving a project during a live answer stops the shared stream and closes once", { timeout: 4000 }, async (t) => {
+  const { app, turns } = streamingChat(t);
+  const events: CloudProjectRequest[] = [];
+  const project = {
+    projectId: crypto.randomUUID(),
+    name: "资料",
+    async request(input: CloudProjectRequest) { events.push(input); },
+  };
+  app.project(project);
+  await app.wait(() => !app.view.sendDisabled);
+  flushSync(() => app.view.onDraftChange("读取计划"));
+  app.view.onSend();
+  await app.wait(() => turns.length === 1 && app.view.canStop);
+  app.project({ ...project, projectId: crypto.randomUUID() });
+  await app.wait(() => !app.view.sending);
+  assert.deepEqual(events.slice(1), [{ op: "close", deviceId: events[0].deviceId }]);
+  assert.equal(turns.length, 1);
+});
+
+test("a project assigned mid-queue cannot grant access to a deferred message", { timeout: 4000 }, async (t) => {
+  const { app, begin, enqueue, finish, turns } = streamingChat(t);
+  const events: CloudProjectRequest[] = [];
+  await begin();
+  enqueue("继续");
+  app.project({
+    projectId: crypto.randomUUID(),
+    name: "资料",
+    async request(input) { events.push(input); },
+  });
+  finish(0);
+  await app.wait(() => turns.length === 2);
+  finish(1);
+  await app.wait(() => !app.view.sending);
+  assert.equal(turns[1].body.computerDeviceId, undefined);
+  assert.deepEqual(events, []);
+});
+
+for (const action of ["stop", "switch", "revoke", "logout", "disable"]) {
+  test(`a late project connection after ${action} is closed without posting`, { timeout: 4000 }, async (t) => {
+    const { app, turns } = streamingChat(t);
+    const events: CloudProjectRequest[] = [];
+    const connected = Promise.withResolvers<void>();
+    const project = {
+      projectId: crypto.randomUUID(),
+      name: "资料",
+      async request(input: CloudProjectRequest) {
+        events.push(input);
+        if (input.op === "open") await connected.promise;
+      },
+    };
+    app.project(project);
+    await app.wait(() => !app.view.sendDisabled);
+    flushSync(() => app.view.onDraftChange("查看计划"));
+    app.view.onSend();
+    await app.wait(() => events.length > 0 && app.view.canStop);
+    if (action === "stop") app.view.onStop();
+    if (action === "switch") app.project({ ...project, projectId: crypto.randomUUID() });
+    if (action === "revoke") app.project(undefined);
+    if (action === "logout") app.switchUser();
+    if (action === "disable") app.view.projectFiles!.toggle();
+    await app.wait(() => !app.view.sending);
+    const close = { op: "close", deviceId: events[0].deviceId };
+    assert.deepEqual(events.slice(1), [close]);
+    connected.resolve();
+    await setImmediate();
+    assert.deepEqual(events.slice(1), [close, close]);
+    assert.equal(turns.length, 0);
+    if (action !== "logout") assert.equal(app.view.draft, "查看计划");
+  });
+}
+
+test("failed project connection retains the draft and opting out survives creation", { timeout: 4000 }, async (t) => {
+  const { app, turns, finish } = streamingChat(t, null);
+  const events: CloudProjectRequest[] = [];
+  const project = {
+    projectId: crypto.randomUUID(),
+    name: "资料",
+    async request(input: CloudProjectRequest) {
+      events.push(input);
+      if (input.op === "open") throw new Error("private path");
+    },
+  };
+  app.project(project);
+  await app.wait(() => !app.view.sendDisabled);
+  flushSync(() => app.view.onDraftChange("查看计划"));
+  app.view.onSend();
+  await app.wait(() => !!app.view.error);
+  assert.match(app.view.error!, /无法连接项目文件/);
+  assert.doesNotMatch(app.view.error!, /private path/);
+  assert.equal(app.view.draft, "查看计划");
+  assert.equal(turns.length, 0);
+  assert.equal(app.view.createdChat, undefined);
+  flushSync(() => app.view.projectFiles!.toggle());
+  app.view.onSend();
+  await app.wait(() => turns.length === 1);
+  assert.equal("computerDeviceId" in turns[0].body, false);
+  assert.deepEqual(events.map((event) => event.op), ["open", "close"]);
+  app.render(current.id);
+  finish(0);
+  await app.wait(() => !app.view.sending);
+  assert.equal(app.view.projectFiles?.enabled, false);
+  assert.equal(app.peer.enabled, false);
+  app.render(other.id);
+  await app.wait();
+  assert.equal(app.view.projectFiles?.enabled, true);
+  app.render(current.id);
+  await app.wait();
+  assert.equal(app.view.projectFiles?.enabled, false);
+});
+
+test("retrying an existing answer never opens a project connection", { timeout: 4000 }, async (t) => {
+  const app = mount(t, (_url, init) => init.method === "POST" ? fail(403) : undefined);
+  const events: CloudProjectRequest[] = [];
+  app.project({
+    projectId: crypto.randomUUID(),
+    name: "资料",
+    async request(input) { events.push(input); },
+  });
+  await app.wait(() => app.view.retryableId === answer.id);
+  app.view.onRetry(answer.id);
+  await app.wait(() => app.calls.some(({ init }) => init.method === "POST") && !app.view.sending);
+  const post = app.calls.find(({ init }) => init.method === "POST")!;
+  const body = JSON.parse(String(post.init.body));
+  assert.deepEqual(body, { clientMessageId: body.clientMessageId, retryOf: answer.id });
+  assert.deepEqual(events, []);
+});
+
+for (const choice of ["computer", "browser", "skill", "stale"]) {
+  test(`project access does not override a ${choice} selection`, { timeout: 4000 }, async (t) => {
+    const { app, turns, finish } = streamingChat(t);
+    const events: CloudProjectRequest[] = [];
+    app.project({
+      projectId: crypto.randomUUID(),
+      name: "资料",
+      scope: choice === "stale" ? other.id : current.id,
+      async request(input) { events.push(input); },
+    });
+    await app.wait(() => !app.view.sendDisabled);
+    const deviceId = crypto.randomUUID();
+    flushSync(() => {
+      if (choice === "computer" || choice === "browser")
+        app.view.computer!.choose({ id: deviceId, name: "Mac", kind: choice === "browser" ? "browser" : undefined });
+      if (choice === "skill") app.view.onSkillChange(manual);
+      app.view.onDraftChange("查询");
+    });
+    app.view.onSend();
+    await app.wait(() => turns.length > 0);
+    assert.deepEqual(events, []);
+    assert.equal(
+      turns[0].body.computerDeviceId,
+      choice === "computer" || choice === "browser" ? deviceId : undefined,
+    );
+    finish(0);
+    await app.wait(() => !app.view.sending);
+  });
+}
+
+test(
+  "only a new cloud conversation promotes its own draft slot, never an opened chat",
+  { timeout: 4000 },
+  async (t) => {
+    const { app, begin, finish } = streamingChat(t, null);
+    await app.wait(() => !app.view.sendDisabled);
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    flushSync(() => app.view.openDraft(first));
+    flushSync(() => app.view.openSavedChat(other.id));
+    app.render(other.id);
+    await app.wait();
+    assert.equal(app.view.draftSlot, first);
+    assert.equal(app.view.createdChat, undefined);
+
+    flushSync(() => app.view.openDraft(second));
+    app.render(null);
+    await begin();
+    const created = app.view.createdChat;
+    assert.deepEqual(created, { slot: second, id: current.id });
+    app.render(current.id);
+    finish(0);
+    await app.wait(() => !app.view.sending);
+    flushSync(() => app.view.openDraft(first));
+    app.render(null);
+    flushSync(() => app.view.openSavedChat(other.id));
+    app.render(other.id);
+    await app.wait();
+    assert.equal(app.view.createdChat, created);
+    app.switchUser();
+    assert.equal(app.view.createdChat, undefined);
+  },
+);
 
 test(
   "cloud queue waits for first-turn URL promotion; new chats have fresh drafts",
@@ -1606,6 +1884,7 @@ test(
       () => app.view.model?.kind === "select" && app.view.model.revoked,
     );
     assert.equal(app.view.draft, "  想问的事情  ");
+    assert.equal(app.view.createdChat, undefined);
     assert.ok(app.view.sendDisabled);
     assert.equal(posts, 1);
     assert.deepEqual(app.paths, []);

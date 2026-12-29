@@ -60,6 +60,12 @@ export interface ChatViewProps {
   pluginHistory?: ReadonlySet<ChatMessage>;
   draft: string;
   draftSlot?: string;
+  projectFiles?: {
+    name: string;
+    enabled: boolean;
+    suspended: boolean;
+    toggle(): void;
+  };
   attachments?: CloudAttachment[];
   onAttachmentsChange?(next: CloudAttachment[]): void;
   usage?: AgentUsage;

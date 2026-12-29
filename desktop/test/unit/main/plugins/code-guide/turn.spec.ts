@@ -370,7 +370,7 @@ describe('createGuideTurn', () => {
     expect(oldRow.codeGuides?.[0]?.initialView).toBeUndefined()
   })
 
-  it('rewrites leading /guide into a natural-language prompt and keeps instruction', () => {
+  it('rewrites leading /guide into a natural-language prompt and separates the tool instruction', () => {
     const cases: [string, string][] = [
       ['/guide 架构：登录模块的调用', '架构：登录模块的调用'],
       ['  /GUIDE\n登录流程', '登录流程'],
@@ -379,16 +379,17 @@ describe('createGuideTurn', () => {
     for (const [prompt, rest] of cases) {
       const row = { ...task(), prompt }
       const turn = createGuideTurn(row, project, () => [row], new AbortController().signal, () => {})
-      const sent = turn.prompt(prompt, 'srv')
+      const sent = turn.prompt(prompt)
       expect(sent.startsWith('/')).toBe(false)
-      expect(sent).toBe('请为下列内容生成导读。\n' + rest + turn.instruction('srv'))
-      expect(sent).toContain('mcp__srv__code_guide')
+      expect(sent).toBe('请为下列内容生成导读。\n' + rest)
+      expect(sent).not.toContain('mcp__srv__code_guide')
+      expect(turn.instruction('srv')).toContain('mcp__srv__code_guide')
       expect(row.prompt).toBe(prompt)
     }
     const normal = '架构：登录模块的调用'
     const row = { ...task(), prompt: normal }
     const turn = createGuideTurn(row, project, () => [row], new AbortController().signal, () => {})
-    expect(turn.prompt(normal, 'srv')).toBe(normal + turn.instruction('srv'))
+    expect(turn.prompt(normal)).toBe(normal)
     expect(row.prompt).toBe(normal)
   })
 
@@ -396,7 +397,7 @@ describe('createGuideTurn', () => {
     for (const prompt of ['看下 /guide 架构', '/guides 架构', '/guide.md', '/guideX', '请/guide 架构']) {
       const row = { ...task(), prompt }
       const turn = createGuideTurn(row, project, () => [row], new AbortController().signal, () => {})
-      expect(turn.prompt(prompt, 'srv')).toBe(prompt + turn.instruction('srv'))
+      expect(turn.prompt(prompt)).toBe(prompt)
     }
   })
 

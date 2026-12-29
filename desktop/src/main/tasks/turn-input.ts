@@ -94,11 +94,13 @@ export class TurnInputs {
     ensure(entry && project === entry.project, '原任务上下文或目录授权已失效，请重新发送')
     const turn: {
       text: string
+      instructions?: string
       images: Prepared['images']
       skill?: Start['skill']
       skipAutoSkills?: true
       automaticSkillIds?: string[]
     } = { text: entry.input.text, images: entry.input.images }
+    if (entry.input.instructions) turn.instructions = entry.input.instructions
     if (entry.skill) turn.skill = { id: entry.skill.id, revision: entry.skill.revision }
     if (entry.skipAutoSkills) turn.skipAutoSkills = entry.skipAutoSkills
     if (entry.automaticSkillIds?.length) turn.automaticSkillIds = entry.automaticSkillIds

@@ -202,7 +202,11 @@ export function ChatView({
     setLibraryOpen(false);
     if (spaceOpen) closeSpace();
     selected.current = null;
-    if (agentSlots) return agentSlots.onNew();
+    if (agentSlots) {
+      // The desktop picker lives in the sidebar, including in compact mode.
+      setCollapsed(false);
+      return agentSlots.onNew();
+    }
     onNew();
     input.current?.focus();
   }
@@ -361,6 +365,7 @@ export function ChatView({
         conversationId={temp ? null : conversationId}
         local={local}
         projects={agentSlots?.projects}
+        conversationProjects={agentSlots?.conversationProjects}
         onSelect={select}
         desktopSearch={
           desktopBar && {
@@ -464,6 +469,7 @@ export function ChatView({
         )}
         <ChatComposer
           {...props}
+          onNew={agentSlots ? newChat : onNew}
           active={visible && !local && !temp && !spaceOpen}
           welcome={welcome}
           input={input}

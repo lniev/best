@@ -10,6 +10,7 @@ import {
   CloudUpload,
   CodeXml,
   CircleStop,
+  FolderOpen,
   GitPullRequest,
   SquarePen,
   Cable,
@@ -71,6 +72,7 @@ type ComposerProps = Pick<
   | "turnControl"
   | "usage"
   | "draftSlot"
+  | "projectFiles"
   | "onNew"
   | "tools"
   | "confirmation"
@@ -113,6 +115,7 @@ export function ChatComposer({
   side,
   draft,
   draftSlot,
+  projectFiles,
   attachments = [],
   onAttachmentsChange,
   queue,
@@ -456,6 +459,28 @@ export function ChatComposer({
         {computerConflicts && (
           <div role="alert" className={styles.alert}>
             操作电脑不能与插件、工具或手选技能一起发送，请移除其中一项。
+          </div>
+        )}
+        {projectFiles && (
+          <div className={styles.projectFiles}>
+            <FolderOpen aria-hidden />
+            <span>
+              <bdi title={projectFiles.name}>{projectFiles.name}</bdi>
+              {!projectFiles.enabled
+                ? "本会话已关闭项目文件访问"
+                : projectFiles.suspended
+                  ? "本轮不访问项目文件"
+                  : "云端可搜索并读取项目文件（只读）"}
+            </span>
+            <button
+              type="button"
+              aria-label={`本会话允许云端只读访问项目 ${projectFiles.name}`}
+              aria-pressed={projectFiles.enabled}
+              disabled={sending && !projectFiles.enabled}
+              onClick={projectFiles.toggle}
+            >
+              {projectFiles.enabled ? "关闭" : "开启"}
+            </button>
           </div>
         )}
         <form

@@ -122,6 +122,7 @@ export function frameworkContext(
           excludeTools: [
             'browser_use',
             'computer_use',
+            'project_files',
             'read_chat_file',
             'list_chat_files',
             'search_chat_files',

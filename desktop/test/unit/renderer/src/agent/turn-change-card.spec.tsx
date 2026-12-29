@@ -47,23 +47,30 @@ it("shows net line counts, groups legacy writes and offers undo only for a compl
   expect(render({ changes: [] })).toBe("");
   const card = render({});
   expect(card).toContain("新增 2 行，删除 1 行");
+  expect(card).toContain("已编辑 <bdi>price.ts</bdi>");
+  expect(card).toContain('title="src/price.ts"');
+  expect(card).not.toContain("预览文件变更");
+  expect(card).toContain("查看变更");
   expect(card).toContain("撤销本轮变更");
   expect(render({}, false)).not.toContain("撤销本轮变更");
+  expect(render({ permission: "read-only" })).not.toContain("撤销本轮变更");
   expect(render({ status: "running" })).not.toContain("撤销本轮变更");
   expect(render({ changeNotice: "有文件已变化" })).not.toContain(
     "撤销本轮变更",
   );
   const mixed = render({ changes: [first, { ...second, canUndo: false }] });
+  expect(mixed).toContain("已编辑 2 个文件");
+  expect(mixed).toContain("预览文件变更 src/price.ts");
   expect(mixed).toContain("无行数统计");
   expect(mixed).not.toContain("撤销本轮变更");
   const old = render({
     changes: [first, { ...first, id: "older", canUndo: false }],
   });
-  expect(old).toContain("已编辑 1 个文件");
+  expect(old).toContain("已编辑 <bdi>price.ts</bdi>");
   expect(old).toContain("2 次编辑");
   expect(old).not.toContain("新增 2 行");
   expect(render({ changes: [{ ...first, undone: true }] })).toContain(
-    "已撤销 1 个文件",
+    "已撤销 <bdi>price.ts</bdi>",
   );
 });
 
@@ -72,17 +79,17 @@ it("only shows the edited files summary once the turn has finished", () => {
     expect(render({ status })).toBe("");
   }
   const completed = render({ status: "completed" });
-  expect(completed).toContain("已编辑 1 个文件");
+  expect(completed).toContain("已编辑 <bdi>price.ts</bdi>");
   expect(completed).not.toContain("正在编辑");
-  expect(render({ status: "failed" })).toContain("已编辑 1 个文件");
+  expect(render({ status: "failed" })).toContain("已编辑 <bdi>price.ts</bdi>");
 });
 
 it("lists an HTML output by name without inventing a diff, line count or undo", () => {
   const path = "desktop/out/visualizations/best-menu-bar.html";
   const output = { ...second, path, canUndo: false };
   const card = render({ changes: [output] });
-  expect(card).toContain("已编辑 1 个文件");
-  expect(card).toContain("<bdi>best-menu-bar.html</bdi>");
+  expect(card).toContain("已编辑 <bdi>best-menu-bar.html</bdi>");
+  expect(card).not.toContain("1 个文件");
   expect(card).toContain(path);
   expect(card).toContain("未记录文件差异");
   expect(card).not.toContain("查看变更");
@@ -94,6 +101,19 @@ it("lists an HTML output by name without inventing a diff, line count or undo", 
   expect(withPatch).toContain("新增 2 行，删除 1 行");
   expect(withPatch).toContain("查看变更");
   expect(withPatch).not.toContain("撤销本轮变更");
+});
+
+it("shows a single read-only visualization as one net change even with a stale undo flag", () => {
+  const path = "desktop/out/visualizations/best-menu-bar.html";
+  const diff = "--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,233 @@\n" + "+<p>row</p>\n".repeat(233);
+  const card = render({ changes: [{ ...first, path, diff }] });
+  expect(card).toContain("已编辑 <bdi>best-menu-bar.html</bdi>");
+  expect(card).toContain("新增 233 行，删除 0 行");
+  expect(card).toContain("+233");
+  expect(card).toContain("−0");
+  expect(card).toContain("查看变更");
+  expect(card).not.toContain("撤销本轮变更");
+  expect(card).not.toContain("预览文件变更");
 });
 
 it("only resolves a preview for the exact project, task, change and path", () => {

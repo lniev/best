@@ -101,6 +101,9 @@ type Props = {
     item: Extract<LocalContext, { kind: "selection" }>,
   ): Promise<boolean>;
   cloud: Cloud;
+  cloudProjects: ReadonlyMap<string, string>;
+  cloudProject?: string;
+  onCloudCreated(conversationId: string, projectId: string): void;
   reveal: number;
   active: boolean;
   changeBranch(command: BranchCommand): Promise<void>;
@@ -147,6 +150,9 @@ export function Workbench({
   current,
   quote,
   cloud,
+  cloudProjects,
+  cloudProject,
+  onCloudCreated,
   changeBranch,
   git,
   stopTask,
@@ -170,7 +176,15 @@ export function Workbench({
   reviewImages,
 }: Props) {
   // Choosing a checkout for a local tool must not replace the cloud conversation.
-  const [linkedProject, linkProject] = useState<string>();
+  const [linkedProject, linkProject] = useState(cloudProject);
+  const cloudScopeKey = current.kind === "cloud"
+    ? [current.conversationId ?? current.draftId, cloudProject].join("/")
+    : undefined;
+  const [toolOwner, setToolOwner] = useState(cloudScopeKey);
+  if (toolOwner !== cloudScopeKey) {
+    setToolOwner(cloudScopeKey);
+    linkProject(cloudProject);
+  }
   const [chooser, chooseProject] = useState<
     "home" | "terminal" | "side" | "changes" | "files" | "bottom"
   >();
@@ -785,8 +799,11 @@ export function Workbench({
     return () => terminalLive(false);
   }, [live, terminalLive]);
   const durable = useMemo(
-    () => JSON.stringify(saveGroups(groups, scope, height)),
-    [groups, scope, height],
+    () => JSON.stringify({
+      ...saveGroups(groups, scope, height),
+      ...(cloudProjects.size && { cloudProjects: Object.fromEntries(cloudProjects) }),
+    }),
+    [groups, scope, height, cloudProjects],
   );
   const saved = useRef<string | undefined>(JSON.stringify(snapshot.layout));
   useEffect(() => {
@@ -795,7 +812,7 @@ export function Workbench({
     void bridge.saveLayout(JSON.parse(durable)).catch(() => {
       if (saved.current === durable) {
         saved.current = undefined;
-        warn("无法保存工具布局，请检查本机存储。");
+        warn("无法保存会话分组和工具布局，请检查本机存储。");
       }
     });
   }, [bridge, durable, measure]);
@@ -1871,6 +1888,8 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                     blocked={blocked}
                     focused={focused}
                     cloud={cloud}
+                    onCloudCreated={onCloudCreated}
+                    cloudProjects={cloudProjects}
                     models={models}
                     agentName={agentName}
                     send={send}

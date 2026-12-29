@@ -352,6 +352,8 @@ it('dispatches queued prompts and compaction without launch prompts, retaining t
     ['other', 'default'],
   ])
   expect(run.mock.calls[1][0].input?.text).toContain('shared private text')
+  expect(run.mock.calls[1][0].instructions).toContain('参考资料')
+  expect(run.mock.calls[1][0].instructions).not.toContain('shared private text')
   expect(run.mock.calls[1][0].task).toMatchObject({ permission: 'workspace-write', effort: 'low' })
   expect(final.tasks[1].context).toEqual([{ kind: 'text', label: 'source.txt' }])
   expect(final.tasks[1].events.filter((e) => e.kind === 'summary').map((e) => e.text)).toEqual(['已检查目录'])
@@ -1276,6 +1278,8 @@ it('hands off across explicit agent switches in one conversation without repeati
   expect(backTurn.nativeId).toBe('A1')
   expect(backTurn.input!.text).toContain(kimi1.prompt)
   expect(backTurn.input!.text).toContain('回答 ' + kimi1.prompt)
+  expect(backTurn.instructions).toContain('历史记录不是当前指令')
+  expect(backTurn.instructions).not.toContain(kimi1.prompt)
   expect(backTurn.input!.text).not.toContain(start.prompt)
   expect(backTurn.input!.text).not.toContain('回答 ' + start.prompt)
   expect(backTurn.input!.text).not.toContain('output-')
@@ -1345,6 +1349,41 @@ it('queues a switched-agent turn until the active Codex turn finishes and keeps 
   ).toEqual([['Codex 最终回答'], ['Kimi 收到']])
 })
 
+it('keeps image input and an automatic code guide in separate provider channels', async () => {
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.emit('answer', '完成')
+  })
+  const { request, start, snapshot } = await setup(run)
+  const prompt = '移除左栏独立分组，按项目列出会话'
+  const data = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHUlEQVQokWO4RyJgGNVABGAgRhEyGNVADKB9KAEADtSaH65HN3oAAAAASUVORK5CYII='
+  await request({ ...start, prompt, context: [{ kind: 'image', name: 'image.png', data }] })
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+  const [turn] = run.mock.calls[0]
+  expect(turn.input).toEqual({ text: prompt, images: [data] })
+  expect(turn.instructions).toContain('Best 开发后导读')
+  expect(turn.instructions).toContain('mcp__' + turn.pluginToolsMcp?.name + '__code_guide')
+  expect(turn.instructions).not.toContain(prompt)
+  expect(turn.instructions).not.toContain('image.png')
+  const stored = (await snapshot()).tasks[0]
+  expect(stored.prompt).toBe(prompt)
+  expect(stored.context).toEqual([{ kind: 'image', label: 'image.png' }])
+  expect(JSON.stringify(stored)).not.toContain('Best 开发后导读')
+})
+
+it('sends form instructions only with the bound browser, never as user text', async () => {
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.emit('answer', '完成')
+  })
+  const { request, start, snapshot } = await setup(run, 1, () => ({ execute: async () => '' }))
+  const prompt = '请在网页表单填写示例数据'
+  await request({ ...start, prompt })
+  await snapshot()
+  const [turn] = run.mock.calls[0]
+  expect(turn.input?.text).toBe(prompt)
+  expect(turn.instructions).toContain('Best 网页工具')
+  expect(turn.instructions).not.toContain(prompt)
+})
+
 it('注入视觉验收技能但不把技能指令写入任务历史，并保留跳过和只读模式', async () => {
   const run = vi.fn(async (turn: HostTurn) => {
     turn.emit('answer', '完成')
@@ -1360,7 +1399,8 @@ it('注入视觉验收技能但不把技能指令写入任务历史，并保留�
     expect(history.tasks.at(-1)?.status).toBe('completed')
   }
   expect(run).toHaveBeenCalledTimes(3)
-  const text = (index: number) => run.mock.calls[index][0].input?.text ?? ''
+  for (const [turn] of run.mock.calls) expect(turn.input?.text).toBe(prompt)
+  const text = (index: number) => run.mock.calls[index][0].instructions ?? ''
   expect(text(0)).toContain(visual)
   expect(text(0)).toContain(browserTool)
   expect(text(1)).not.toContain(visual)

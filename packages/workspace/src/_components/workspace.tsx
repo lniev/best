@@ -31,12 +31,13 @@ import { PluginNavigation } from "./plugin-workspace/plugin-navigation";
 import { LeavePlugin, PluginPanel } from "./plugin-workspace/plugin-panel";
 import { usePluginNavigation } from "../_hooks/use-workspace-plugin-navigation";
 import { useWorkspace } from "../_hooks/use-workspace";
-import { type AgentChatSlots, useExtensionSlots } from "../session";
+import { type AgentChatSlots, type ProjectFileAccess, useExtensionSlots } from "../session";
 import { BestMark } from "../chat/_components/best-brand";
 import { chatPluginTools } from "../chat/_lib/chat-plugins";
 import { ChatView } from "../chat/_components/chat-view";
 import { CloudInspector } from "../chat/_components/cloud-inspector";
 import type { WorkspaceOptions } from "../chat/_hooks/use-chat-workspace";
+import { ProjectFilePreferences } from "../chat/_hooks/use-project-file-preference";
 import type { McpManagement } from "./mcp/mcp-management";
 import { SkillsView } from "./skills/skills-view";
 import { Settings, type SettingsSection } from "./settings/settings";
@@ -320,19 +321,34 @@ function useAppendQuote(
   };
 }
 
-export function Workspace({
+type WorkspaceProps = WorkspaceOptions & {
+  mcpManagement?: McpManagement;
+  pluginHost?: PluginHost;
+};
+
+export function Workspace(props: WorkspaceProps) {
+  const preferences = useState(() => new Set<string>());
+  return (
+    <ProjectFilePreferences.Provider value={preferences}>
+      <WorkspaceContent {...props} />
+    </ProjectFilePreferences.Provider>
+  );
+}
+
+function WorkspaceContent({
   mcpManagement,
   pluginHost,
   ...options
-}: WorkspaceOptions & {
-  mcpManagement?: McpManagement;
-  pluginHost?: PluginHost;
-}) {
+}: WorkspaceProps) {
   const { root, mobile, desktop: platform } = useWorkspaceViewport();
   const { localAgent, localView } = useExtensionSlots() ?? {};
   const desktop = platform ?? (localAgent ? "linux" : undefined);
   const [localPending, setLocalPending] = useState(false);
-  const workspace = useWorkspace(options, localAgent ? localView : undefined);
+  const [projectFiles, setProjectFiles] = useState<ProjectFileAccess>();
+  const workspace = useWorkspace(
+    { ...options, projectFiles: localAgent ? projectFiles : undefined },
+    localAgent ? localView : undefined,
+  );
   const apps = usePluginNavigation(workspace, pluginHost);
   const { active, management } = apps;
   const pluginReturn = useRef<"plugins" | "apps">("plugins");
@@ -569,12 +585,14 @@ export function Workspace({
             managing,
             cloudBusy: chatState.sending,
             cloud: {
+              setProjectFiles,
               appendQuote,
               inspector: (view) => (
                 <CloudInspector view={view} chat={chatState} />
               ),
               current: chatState.conversationId,
               draftSlot: chatState.draftSlot,
+              created: chatState.createdChat,
               removed: chatState.removedChat,
               title: chatState.currentTitle,
               history: chatState.conversations,

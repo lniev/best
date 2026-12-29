@@ -2,7 +2,7 @@
 import { useMemo, useState, useRef, useEffect, useLayoutEffect } from "react";
 import type { CloudAttachment } from "@best/contracts";
 import { cloudAttachmentsSchema } from "@best/contracts";
-import { useSession } from "../../session";
+import { type ProjectFileAccess, useSession } from "../../session";
 import { useChatWorkspace } from "../_hooks/use-chat-workspace";
 import { libraryAttachmentId } from "../_lib/library-attachments";
 import { conversationRoute } from "../../routes";
@@ -28,25 +28,19 @@ export type ResourceChat = {
 
 const CURRENT_REFRESH_ID = "__current__";
 
-export function CloudSideChat({
-  active,
-  back,
-  resource,
-}: {
+type CloudSideChatProps = {
   active: boolean;
   back(): void;
+  onCreated?(conversationId: string): void;
+  projectFiles?: ProjectFileAccess;
   resource?: ResourceChat;
-}) {
+};
+
+export function CloudSideChat(props: CloudSideChatProps) {
   const { session } = useSession();
   // 父组件按 resource 的 id 作为 key 渲染 CloudSideChat，保证隔离状态。
   return session.status === "authenticated" ? (
-    <Conversation
-      key={session.user.id}
-      user={session.user}
-      active={active}
-      back={back}
-      resource={resource}
-    />
+    <Conversation {...props} key={session.user.id} user={session.user} />
   ) : null;
 }
 
@@ -54,12 +48,11 @@ function Conversation({
   user,
   active,
   back,
+  onCreated,
+  projectFiles,
   resource,
-}: {
+}: CloudSideChatProps & {
   user: Parameters<typeof useChatWorkspace>[0]["user"];
-  active: boolean;
-  back(): void;
-  resource?: ResourceChat;
 }) {
   const [routeId, select] = useState<string | null>(() =>
     resource?.initialId ? conversationRoute(resource.initialId) : null,
@@ -88,7 +81,20 @@ function Conversation({
   }, []);
 
   // An independent route and request gate keep the main conversation intact.
-  const chat = useChatWorkspace({ user, routeId, router });
+  const chat = useChatWorkspace({
+    user,
+    routeId,
+    router,
+    projectFiles: resource ? undefined : projectFiles,
+  });
+  const createdId = chat.createdChat?.id;
+  const reported = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    // A later sidebar move must survive callback changes and tab switches.
+    if (!onCreated || !createdId || reported.current === createdId) return;
+    reported.current = createdId;
+    onCreated(createdId);
+  }, [createdId, onCreated]);
   const { attachments, onAttachmentsChange } = chat;
   // 每个渲染都同步最新会话，异步回调里不再引用过期状态。
   const latestChat = useRef(chat);

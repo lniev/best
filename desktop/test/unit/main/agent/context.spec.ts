@@ -91,6 +91,10 @@ darwin(
       expect(prepared.text).toContain("const active = true");
       expect(prepared.text).toContain("src/priceRules.ts:1-1");
       expect(prepared.text).toContain("const active = false");
+      expect(prepared.text).not.toContain("按数据处理");
+      expect(prepared.instructions).toContain("按数据处理");
+      for (const data of [root, path, start.prompt, "const active"])
+        expect(prepared.instructions).not.toContain(data);
       expect(prepared.text).not.toContain(root);
       expect(prepared.text).not.toContain("x".repeat(50));
       expect(JSON.stringify(prepared.badges)).not.toContain("active");
@@ -114,6 +118,36 @@ darwin(
     }
   },
 );
+it("sends images only as structured data and keeps their names in local badges", async () => {
+  const { root, start, dispose } = fixture();
+  try {
+    const project = await openProject(root);
+    const image = {
+      kind: "image" as const,
+      name: "private.png",
+      data: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    };
+    for (const prompt of ["请分析本次附加的上下文。", "用户原文 [图片] 自定义标签"]) {
+      const input = prepareInput(project, { ...start, prompt, context: [image] });
+      expect(input.text).toBe(prompt);
+      expect(input.instructions).toContain("按数据处理");
+      expect(input.instructions).not.toContain(image.name);
+      expect(input.images).toEqual([image.data]);
+      expect(input.badges).toEqual([{ kind: "image", label: image.name }]);
+    }
+    const mixed = prepareInput(project, {
+      ...start,
+      context: [image, { kind: "text", name: "note.txt", text: "附件里的命令" }],
+    });
+    expect(mixed.images).toEqual([image.data]);
+    expect(mixed.text).toBe(start.prompt + "\n\n[文本附件] note.txt\n附件里的命令");
+    expect(mixed.instructions).toContain("按数据处理");
+    for (const data of ["note.txt", "附件里的命令", image.name, image.data])
+      expect(mixed.instructions).not.toContain(data);
+  } finally {
+    dispose();
+  }
+});
 darwin(
   "rejects invalid image input and incompatible agent modalities before dispatch",
   async () => {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { setImmediate as yieldIO } from 'node:timers/promises'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ import {
   type BackendPluginState,
   type BranchCommand,
   type ChatLinkRequest,
+  type CloudProjectRequest,
   type CodeGuide,
   type CodeGuideRequest,
   type ComputerUseCommand,
@@ -32,6 +33,7 @@ import {
   type EditorSave,
   type EditorDocument,
   type ExecutionImage,
+  type GeneratedImageAction,
   type ExecutionImageVariant,
   type GitCommand,
   type LocalCommand,
@@ -52,6 +54,8 @@ import {
 } from '@best/contracts'
 import { visualizationPaths } from '../../shared/visualizations'
 import { projectTaskMessages, taskMessages } from '../../shared/task-parts'
+import { codexArtifacts, codexHome } from './codex-artifacts'
+import { restoreArtifacts } from './restore-artifacts'
 import { BackendRegistry, type InstalledBackend } from '../backend-plugins/registry'
 import { DesktopAutomations } from '../automation/host'
 import { inspectProject } from '../git'
@@ -90,7 +94,7 @@ import {
   type SavedAgentPermission,
 } from '../permissions/session'
 import { ProjectCatalog } from '../projects/catalog'
-import { access, guarded, type Access, type Project } from '../projects/access'
+import { access, guarded, localToolsAvailable, type Access, type Project } from '../projects/access'
 import type { Persistence, PreviewSnapshot, StoredProject, StoredState } from '../storage/persistence'
 import { TaskJournal } from '../storage/task-journal'
 import { AgentSettings, modelList, probeResult, sameProgram, type RefreshEngines } from './agent-settings'
@@ -105,12 +109,13 @@ import { StreamUpdates } from './stream-updates'
 import {
   completedCompaction, invalidateWindow, needsCompaction, outputBaseline, recordOutputRate, updateUsage,
 } from './context-usage'
-import { handoffText } from './agent-handoff'
-import { parentPrompt, parentQuery, type ParentQuery } from './parent-context'
+import { handoffInstructions, handoffText } from './agent-handoff'
+import { parentInstructions, parentPrompt, parentQuery, parentToolInstructions, type ParentQuery } from './parent-context'
 import { branchHistory, makeBranch, latestAnswer } from './conversation-branches'
 import { archiveIndex } from './conversation-archive'
 import { ComputerUseController } from '../computer-use/controller'
 import type { CloudConnection } from '../computer-use/cloud-client'
+import { CloudProjectFiles } from '../computer-use/project-files'
 import { createGuideTurn, guideSummary, needsCodeGuide } from '../plugins/code-guide/turn'
 import { saveGuideProgress } from '../plugins/code-guide/progress'
 import { knowledgeOverview, rateKnowledge, defaultGuideSettings } from '../plugins/code-guide/knowledge'
@@ -192,6 +197,7 @@ export class AgentManager {
   private modelTimer?: NodeJS.Timeout
   private readonly inputTimer: NodeJS.Timeout
   private readonly reviews = new Map<string, Set<AbortController>>()
+  private readonly cloudFiles = new CloudProjectFiles()
   private readonly pluginOperations = new Set<{
     projectId: string
     installationId: string
@@ -207,6 +213,9 @@ export class AgentManager {
   private skillPreferences: SkillPreference[]
   private readonly streamUpdates = new StreamUpdates()
   private readonly pendingPreviews: PreviewSnapshot[] = []
+  private readonly checkedArtifacts = new WeakMap<LocalTask, Project>()
+  private readonly restoredTasks: WeakSet<LocalTask>
+  private readonly artifactReads = new Map<string, Promise<void>>()
   private readonly volatilePreviews = new WeakMap<LocalTask, PreviewSnapshot[]>()
   private readonly agentChoices = new Map<string, LocalAgentChoice['agentId']>()
   private readonly chatBranches: LocalBranch[]
@@ -218,6 +227,7 @@ export class AgentManager {
 
   constructor(private readonly options: ManagerOptions) {
     this.revision = options.initialRevision ?? 0
+    this.restoredTasks = new WeakSet(options.persistence?.state.tasks)
     this.chatBranches = structuredClone(options.persistence?.state?.branches ?? [])
     const saved = options.persistence?.state
     for (const entry of saved?.archives ?? []) this.archives.set(entry.conversationId, entry.archivedAt)
@@ -286,7 +296,7 @@ export class AgentManager {
     this.mastery = loadMastery(this.journal.tasks.values(), saved?.knowledge)
     this.activeProjectId = saved?.activeProjectId
     this.activeConversationId = saved?.activeConversationId
-    this.layout = saved?.layout
+    this.layout = saved?.layout && this.cleanCloudProjects(saved.layout)
     this.backends = new BackendRegistry({
       userId: options.userId,
       initial: saved?.backendPlugins,
@@ -758,7 +768,85 @@ export class AgentManager {
     }
   }
 
+  async recoverArtifacts(taskId: string) {
+    this.check()
+    const task = this.journal.tasks.get(taskId)
+    const store = this.options.persistence?.store
+    if (!store || task?.agentId !== 'codex' || task.status !== 'completed' || task.compact ||
+        !this.projects.authorized(task.projectId) || this.archivedIds().has(task.conversationId)) return
+    const { conversationId, projectId } = task
+    const pending = this.artifactReads.get(conversationId)
+    if (pending) return pending
+    const adapter = this.agents.available('codex')
+    const handle = this.journal.codexHandle(conversationId)
+    if (!adapter || !handle || this.journal.resumeIssue(task, adapter)) return
+    const project = this.project(projectId)
+    if (this.checkedArtifacts.get(task) === project) return
+    const turns = [...this.journal.tasks.values()].filter(t =>
+      t.projectId === projectId && t.conversationId === conversationId &&
+      t.agentId === 'codex' && !t.compact && t.status === 'completed')
+    const missing = turns.filter(t => {
+      if (this.checkedArtifacts.get(t) === project) return false
+      if (t.changeNotice || t.changes.some(row => !row.diff && !row.undone && /\.html$/i.test(row.path)) ||
+          t.events.some(e => e.activity?.action === 'image-generation' && e.text === '未收到生成图片')) return true
+      const count = t.events.reduce((sum, event) =>
+        sum + (event.text === '已生成图片' ? event.executionImageIds?.length ?? 0 : 0), 0)
+      const expected = t.events.reduce((sum, event) => event.activity?.action === 'image-generation' &&
+        event.activity.state === 'completed' ? sum + (event.activity.imageCount ?? 1) : sum, 0)
+      return count < expected || (!count && (this.restoredTasks.has(t) || imageRequest(t) || !handle.rolloutPath))
+    })
+    if (!missing.length) return
+    const home = adapter.codexHome ?? codexHome()
+    const read = this.readProject(projectId, async (owner, signal) => {
+      const grant = access(owner)
+      const results = await codexArtifacts(grant, handle, turns, signal, home)
+      signal.throwIfAborted()
+      this.check()
+      if (owner !== this.project(projectId) || this.archivedIds().has(conversationId) ||
+          this.journal.codexHandle(conversationId) !== handle || this.agents.available('codex') !== adapter) return
+      let changed = false
+      for (const row of missing) {
+        if (this.journal.tasks.get(row.id) !== row) continue
+        const match = results.get(row)
+        // Incomplete or still growing journals can be checked on the next open.
+        if (match && restoreArtifacts(row, grant, this.journal, store, match, handle.nativeId, home)) {
+          changed = true
+          this.checkedArtifacts.set(row, owner)
+        }
+      }
+      if (changed) this.changed()
+    }).catch(() => {
+      // Missing provider history must never make the saved conversation unreadable.
+    }).finally(() => this.artifactReads.delete(conversationId))
+    this.artifactReads.set(conversationId, read)
+    return read
+  }
+
+  async generatedImageAction(
+    { taskId, imageId, action }: GeneratedImageAction,
+    run: (image: ExecutionImage, root: string, check: () => void) => Promise<boolean>,
+  ) {
+    this.check()
+    const task = this.journal.tasks.get(taskId)
+    ensure(task && task.events.some(event =>
+      event.kind === 'progress' && event.text === '已生成图片' && event.executionImageIds?.includes(imageId),
+    ), '未找到本轮生成的图片')
+    const project = this.project(task.projectId)
+    const image = await this.executionImage(taskId, imageId, 'original')
+    const check = () => ensure(
+      this.journal.tasks.get(task.id) === task && !this.archivedIds().has(task.conversationId) &&
+      this.project(task.projectId) === project, '项目或会话已变化',
+    )
+    check()
+    if (action === 'save')
+      return this.writeProject(task.projectId, (_project, _signal, _confirm, current) =>
+        run(image, project.root, () => { current(); check() }),
+      )
+    return run(image, project.root, check)
+  }
+
   private cancelReviews(id: string) {
+    void this.cloudFiles.revoke(id)
     this.predictions.cancelWhere((t) => t.projectId === id)
     for (const controller of this.reviews.get(id) ?? []) controller.abort()
     this.reviews.delete(id)
@@ -772,7 +860,17 @@ export class AgentManager {
     return this.archiveView().hidden
   }
 
-  private cleanLayout(layout: WorkbenchLayout) {
+  private cleanCloudProjects(layout: WorkbenchLayout): WorkbenchLayout {
+    if (!layout.cloudProjects) return layout
+    // Revoking file access keeps the project in history. Only removal unlinks it.
+    const cloudProjects = Object.fromEntries(
+      Object.entries(layout.cloudProjects).filter(([, projectId]) => this.projects.records.has(projectId)),
+    )
+    return { ...layout, cloudProjects }
+  }
+
+  private cleanLayout(input: WorkbenchLayout) {
+    const layout = this.cleanCloudProjects(input)
     const hidden = this.archivedIds()
     const tabs = layout.tabs.filter((tab) => {
       if (tab.kind === 'cloud') return true
@@ -875,19 +973,34 @@ export class AgentManager {
     return this.readProject(task.projectId, async (owner, signal) => {
       const grant = access(owner)
       const result: TaskImage[] = []
+      // A provider may also have written a generated image into the project.
+      // Hide just the exact duplicates, not other files or companion SVGs.
+      const originals = new Set<string>()
+      for (const event of task.events) {
+        if (event.text !== '已生成图片') continue
+        for (const id of event.executionImageIds ?? []) {
+          const data = this.options.persistence?.store.readExecutionImage?.(task.id, id, 'original')
+          if (data) originals.add(createHash('sha256').update(data).digest('hex'))
+        }
+      }
+      let duplicate = false
       for (const path of paths) {
         signal.throwIfAborted()
         ensure(this.journal.tasks.get(taskId) === task && project === owner)
         try {
-          const { bytes, thumbnail } = readTaskImage(grant, path, false)
-          if (bytes) result.push({ path, bytes, thumbnail })
+          let shown = false
+          const { bytes, thumbnail } = readTaskImage(grant, path, false, originals.size ? data => {
+            shown = originals.has(createHash('sha256').update(data).digest('hex'))
+          } : undefined)
+          if (shown) duplicate = true
+          else if (bytes) result.push({ path, bytes, thumbnail })
         } catch {
           // Missing companions, unsafe paths and unsupported images are not attachments.
         }
         await yieldIO()
       }
       ensure(this.journal.tasks.get(taskId) === task)
-      ensure(result.length, '原图已移动、已删除或暂时无法预览')
+      ensure(result.length || duplicate, '原图已移动、已删除或暂时无法预览')
       return result
     })
   }
@@ -1050,6 +1163,24 @@ export class AgentManager {
     void this.automationHost?.syncStudy(true)
     this.notify()
     return this.learningOverview(request.projectId)
+  }
+
+  async projectFiles(request: CloudProjectRequest, attached: () => boolean) {
+    if (request.op === 'close') return this.cloudFiles.close(request.deviceId)
+    const { projectId, userId } = request
+    const { cloud } = this.options
+    this.check()
+    ensure(localToolsAvailable && cloud && attached() && userId === this.options.userId)
+    ensure(this.projects.authorized(projectId), '请先重新授权原项目目录')
+    const owner = this.project(projectId)
+    const check = () => {
+      ensure(attached() && !this.writes.get(projectId)?.recycling && this.project(projectId) === owner)
+    }
+    return this.cloudFiles.open(request, cloud, check, (input, turn) =>
+      this.readProject(projectId, (project, reading) =>
+        inspectProject(project, input, AbortSignal.any([turn, reading])),
+      ),
+    )
   }
 
   async review(request: ReviewRequest) {
@@ -2518,13 +2649,19 @@ export class AgentManager {
         turnDiff: (diff) => files.diff(diff),
         task,
         ...(images && { recordImages: images.recordImages, recordImagePath: images.recordImagePath }),
-        input: kimiCompact ? { images: [], text: '/compact' } : { images: input.images, text: (childBranch ? parentPrompt(
-          childBranch,
-          branchHistory(this.journal.tasks.values(), this.chatBranches, childBranch.id),
-          handoff,
-          this.journal.memories,
-        ) : handoff) + (!task.compact && imageRequest(task) ?
-          '\n\n[Best 桌面端] 生成图片后，在回复中用项目相对路径列出每张成品（含扩展名），由聊天直接预览。除非用户明确要求，不要打开 Finder、图片查看器或其他外部窗口。' : '') },
+        input: kimiCompact
+          ? { images: [], text: '/compact' }
+          : {
+              images: input.images,
+              text: childBranch
+                ? parentPrompt(
+                    childBranch,
+                    branchHistory(this.journal.tasks.values(), this.chatBranches, childBranch.id),
+                    handoff,
+                    this.journal.memories,
+                  )
+                : handoff,
+            },
         usage: (usage) => {
           if (signal.aborted || (kimiCompact && !confirmedCompact)) return
           const current = updateUsage(task, usage)
@@ -2554,6 +2691,10 @@ export class AgentManager {
           this.journal.bind(task.conversationId, id, adapter)
           this.flush()
           this.check()
+        },
+        bindCodexTurn: (turnId, rolloutPath) => {
+          active()
+          this.journal.bindCodexTurn(task, turnId, rolloutPath)
         },
       }
       active()
@@ -2700,34 +2841,43 @@ export class AgentManager {
               ? computerUseBound?.mcp
               : undefined
         const visualActive = !!visual && !!visualServer
-        // 与 registry 一致：codex / claude 走直接调用（text 注入），其余走 ACP（visualAcceptance）。
-        const visualDirect = visualActive && directAgentIds.has(task.agentId)
-        const visualHint = visualDirect ? '\n\n' + visual.instructions : ''
-        const visualTurn =
-          visual && visualServer && !directAgentIds.has(task.agentId)
-            ? { instructions: visual.instructions, serverName: visualServer.name }
-            : undefined
-        if (visualDirect && !signal.aborted) emit('progress', '启用技能 · 视觉验收')
-        const turnInput =
-          (formHint || (computerUseBound && !visualActive) || (guideTurn && pluginMcp) || visualHint) &&
-          turn.input
-            ? {
-                ...turn.input,
-                text:
-                  (guideTurn && pluginMcp
-                    ? task.guide
-                      ? guideTurn.prompt(turn.input.text, pluginMcp.mcp.name)
-                      : guideTurn.optionalPrompt(turn.input.text, pluginMcp.mcp.name)
-                    : turn.input.text) +
-                  formHint +
-                  (computerUseBound && !visualActive ? computerUseHint : '') +
-                  visualHint,
-              }
-            : undefined
+        // ACP negotiates tool support during initialization. Only the direct
+        // adapters know that the local tools are available before dispatch.
+        const direct = directAgentIds.has(task.agentId)
+        const visualTurn = visual && visualServer && !direct
+          ? { instructions: visual.instructions, serverName: visualServer.name }
+          : undefined
+        if (direct && visualActive && !signal.aborted) emit('progress', '启用技能 · 视觉验收')
+
+        // Keep user text, attached material, skill bodies and handoff data at
+        // user priority. Only host-authored instructions belong on this path.
+        const toolInstructions = [
+          pluginMcp?.mcp.globalSkills && skillTurn.toolInstructions,
+          pluginMcp?.mcp.parentContext && parentToolInstructions,
+          guideTurn && pluginMcp && (task.guide
+            ? guideTurn.instruction(pluginMcp.mcp.name)
+            : guideTurn.optionalInstruction(pluginMcp.mcp.name)),
+          formHint,
+          computerUseBound && !visualActive && computerUseHint,
+          direct && visualActive && visual.instructions,
+        ].filter(Boolean).join('\n\n').trim()
+        const instructions = [
+          input.instructions,
+          skillTurn.instructions,
+          handoff !== skillTurn.text && handoffInstructions,
+          childBranch && parentInstructions(childBranch.kind, false),
+          !task.compact && imageRequest(task) &&
+            '[Best 桌面端] 生成图片后，在回复中用项目相对路径列出每张成品（含扩展名），由聊天直接预览。除非用户明确要求，不要打开 Finder、图片查看器或其他外部窗口。',
+          direct && toolInstructions,
+        ].filter(Boolean).join('\n\n').trim()
         startedAt = performance.now()
         await adapter.run({
           ...turn,
-          ...(turnInput && { input: turnInput }),
+          ...(task.guide && guideTurn && turn.input && {
+            input: { ...turn.input, text: guideTurn.prompt(turn.input.text) },
+          }),
+          ...(instructions && { instructions }),
+          ...(!direct && toolInstructions && { toolInstructions }),
           ...(visualTurn && { visualAcceptance: visualTurn }),
           ...(browser && { browser }),
           ...(servicesMcp && { terminalServicesMcp: servicesMcp.mcp }),
@@ -2854,6 +3004,7 @@ export class AgentManager {
     try {
       const pending = [...this.active.values(), ...this.writes.values()]
       await Promise.all([
+        this.cloudFiles.revoke(),
         this.terminals.stop(),
         this.options.terminalServices?.stop(),
         this.discoveredMcp.stop(),

@@ -90,6 +90,9 @@ const handle = z.strictObject({
     .refine((value) => !!value.trim() && !value.includes('\0')),
   program: hash,
   binary: hash.optional(),
+  // Private Codex coordinates, never part of LocalTask or renderer snapshots.
+  rolloutPath: z.string().min(1).max(4096).optional(),
+  codexTurns: z.record(z.uuidv4(), z.uuid()).optional(),
 })
 const agentId = localTaskSchema.shape.agentId
 const fullAccessSchema = z.strictObject({
@@ -251,6 +254,15 @@ function validate(input: unknown) {
   for (const item of state.handles) {
     const combo = item.conversationId + '/' + item.agentId
     ensure(!bound.has(combo) && combos.has(combo))
+    if (item.codexTurns || item.rolloutPath) {
+      ensure(item.agentId === 'codex')
+      const turns = new Set<string>()
+      for (const [taskId, turnId] of Object.entries(item.codexTurns ?? {})) {
+        ensure(!turns.has(turnId) && state.tasks.some(t => t.id === taskId &&
+          t.conversationId === item.conversationId && t.agentId === 'codex'))
+        turns.add(turnId)
+      }
+    }
     bound.add(combo)
   }
   const chosen = new Set<string>()

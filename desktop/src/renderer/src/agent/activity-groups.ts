@@ -4,7 +4,7 @@ import { compactedLabel } from "./compaction";
 type Event = LocalTask["events"][number];
 type Activity = NonNullable<Event["activity"]>;
 type Action =
-  Exclude<Activity["action"], "dispatch" | "model-wait"> | "summary";
+  Exclude<Activity["action"], "dispatch" | "model-wait" | "image-generation"> | "summary";
 
 export const actionLabels = {
   read: "读取文件",
@@ -202,7 +202,7 @@ export function transcriptBlocks({
       continue;
     }
     const action = activity?.action ?? legacyAction(event);
-    if (action === "dispatch" || action === "model-wait") continue;
+    if (action === "dispatch" || action === "model-wait" || action === "image-generation") continue;
     // Retain the raw provider diff in partial or historical turns without a full card.
     if (hasPatchCard && activity?.action === "diff") continue;
     if (

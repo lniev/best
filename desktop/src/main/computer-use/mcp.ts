@@ -1,10 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import type { AgentMcp } from '@best/agent-core'
 import { z } from 'zod'
 import { startLoopbackMcp } from '../mcp/loopback'
 import type { ComputerUseSession } from './provider'
 
-type McpConnect = { name: string; url: string; token: string }
 type ToolResult = CallToolResult
 
 export type ComputerCall = ComputerUseSession['call']
@@ -79,8 +79,9 @@ function createServerFor(
   call: ComputerCall,
   lifetimeSignal: AbortSignal,
   requestSignal: AbortSignal,
+  instructions?: string,
 ): McpServer {
-  const server = new McpServer({ name: 'best-computer-use', version: '1.0.0' })
+  const server = new McpServer({ name: 'best-computer-use', version: '1.0.0' }, { instructions })
 
   const run = async (name: ComputerCallName, args: Record<string, unknown>): Promise<ToolResult> => {
     const merged = AbortSignal.any([lifetimeSignal, requestSignal])
@@ -123,10 +124,10 @@ function createServerFor(
 export async function startComputerUseMcp(
   call: ComputerCall,
   signal: AbortSignal,
-): Promise<{ mcp: McpConnect; dispose(): void }> {
+): Promise<{ mcp: AgentMcp; dispose(): void }> {
   return startLoopbackMcp(
     'best-computer-use',
-    (requestSignal) => createServerFor(call, signal, requestSignal),
+    (requestSignal, rules) => createServerFor(call, signal, requestSignal, rules),
     signal,
     { requestTimeoutMs: REQUEST_TIMEOUT_MS },
   )

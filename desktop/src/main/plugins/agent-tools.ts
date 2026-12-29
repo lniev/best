@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { AgentMcp } from '@best/agent-core'
 import {
   codeGuideInputSchema,
   codeGuideToolSchema,
@@ -20,8 +21,6 @@ import {
 import { AgentError, ensure } from '../agent/errors'
 import { startLoopbackMcp } from '../mcp/loopback'
 import { parentQuerySchema, type ParentQuery } from '../tasks/parent-context'
-
-type McpConnect = { name: string; url: string; token: string }
 
 export type GuideReply = {
   id: string
@@ -198,7 +197,7 @@ export async function startPluginToolsMcp(
   codeGuide?: (input: CodeGuideInput) => Promise<GuideReply>,
   confirm?: (input: GuideDecisions) => GuideReply,
 ): Promise<{
-  mcp: McpConnect & { globalSkills?: true; parentContext?: true; codeGuide?: true; pluginTools?: false }
+  mcp: AgentMcp & { globalSkills?: true; parentContext?: true; codeGuide?: true; pluginTools?: false }
   dispose(): void
 }> {
   if (!execute && !skills && !parent && !codeGuide) {
@@ -227,8 +226,8 @@ export async function startPluginToolsMcp(
 
   const result = await startLoopbackMcp(
     'best-plugins',
-    () => {
-      const server = new McpServer({ name: 'best-plugins', version: '1.0.0' })
+    (_, instructions) => {
+      const server = new McpServer({ name: 'best-plugins', version: '1.0.0' }, { instructions })
 
       if (execute) {
         server.registerTool(
@@ -318,7 +317,7 @@ export async function startPluginToolsMcp(
     signal,
   )
 
-  const mcp: McpConnect & { globalSkills?: true; parentContext?: true; codeGuide?: true; pluginTools?: false } = {
+  const mcp: AgentMcp & { globalSkills?: true; parentContext?: true; codeGuide?: true; pluginTools?: false } = {
     ...result.mcp,
   }
   if (skills) mcp.globalSkills = true

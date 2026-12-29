@@ -134,7 +134,48 @@ export const cloudComputerDeviceListSchema = z.strictObject({
 });
 export type CloudComputerDeviceList = z.infer<typeof cloudComputerDeviceListSchema>;
 
-export const cloudDeviceActionSchema = z.union([cloudComputerActionSchema, remoteBrowserActionSchema]);
+// Short-lived, unlisted channel for a single conversation. No project path
+// or project identifier is part of the model-facing request.
+export const cloudProjectDeviceSchema = cloudComputerDeviceSchema.extend({
+  kind: z.literal('project'),
+  conversationId: z.uuid(),
+});
+export type CloudProjectDevice = z.infer<typeof cloudProjectDeviceSchema>;
+
+export const cloudProjectRequestSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('open'),
+    userId: z.int().positive(),
+    projectId: z.uuidv4(),
+    conversationId: z.uuid(),
+    deviceId: z.uuidv4(),
+  }),
+  z.strictObject({ op: z.literal('close'), deviceId: z.uuidv4() }),
+]);
+export type CloudProjectRequest = z.infer<typeof cloudProjectRequestSchema>;
+
+export const cloudProjectFileActionSchema = z.strictObject({
+  fileOp: z.enum(['search', 'read']),
+  query: printableString(200).optional(),
+  path: nonEmptyPrintableString(1024).refine((path) =>
+    !path.includes('\\') && !path.includes(':') &&
+    path.split('/').every((part) => !!part && !part.startsWith('.') && part.length <= 255),
+  ).optional(),
+  startLine: z.int().positive().max(1_000_000).optional(),
+  endLine: z.int().positive().max(1_000_000).optional(),
+}).refine((input) =>
+  input.fileOp === 'search'
+    ? input.query !== undefined && !input.path && !input.startLine && !input.endLine
+    : !!input.path && input.query === undefined &&
+      (input.endLine ?? Infinity) >= (input.startLine ?? 1),
+);
+export type CloudProjectFileAction = z.infer<typeof cloudProjectFileActionSchema>;
+
+export const cloudDeviceActionSchema = z.union([
+  cloudComputerActionSchema,
+  remoteBrowserActionSchema,
+  cloudProjectFileActionSchema,
+]);
 export type CloudDeviceAction = z.infer<typeof cloudDeviceActionSchema>;
 export const cloudComputerJobSchema = z.strictObject({
   id: z.uuid(),

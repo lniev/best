@@ -1,10 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { AgentMcp } from '@best/agent-core'
 import { z } from 'zod'
 import { devServiceResultSchema, devServiceToolInputSchema, type DevServiceResult, type DevServiceToolInput } from '@best/contracts'
 import { AgentError } from '../../agent/errors'
 import { startLoopbackMcp } from '../../mcp/loopback'
-
-type McpConnect = { name: string; url: string; token: string }
 
 const TOOL_NAME = 'dev_service'
 
@@ -24,9 +23,9 @@ const INPUT_SCHEMA = z.strictObject({
 export async function startTerminalServicesMcp(
   execute: (input: DevServiceToolInput) => Promise<DevServiceResult>,
   signal: AbortSignal,
-): Promise<{ mcp: McpConnect; dispose(): void }> {
-  const createServerFor = (): McpServer => {
-    const server = new McpServer({ name: 'best-services', version: '1.0.0' })
+): Promise<{ mcp: AgentMcp; dispose(): void }> {
+  const createServerFor = (_: AbortSignal, instructions?: string): McpServer => {
+    const server = new McpServer({ name: 'best-services', version: '1.0.0' }, { instructions })
     server.registerTool(
       TOOL_NAME,
       { title: '开发服务', description: DESCRIPTION, inputSchema: INPUT_SCHEMA },

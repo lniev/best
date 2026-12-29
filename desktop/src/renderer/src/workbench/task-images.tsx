@@ -18,7 +18,8 @@ export function TaskImages({ task }: { task: LocalTask }) {
   )
     return null;
   const undone = task.changes.filter((change) => change.undone).length;
-  return <ImageList key={task.id + ":" + undone} host={host} task={task} />;
+  const generated = task.events.filter(event => event.text === "已生成图片").length;
+  return <ImageList key={task.id + ":" + undone + ":" + generated} host={host} task={task} />;
 }
 
 // Orca 1.4.214 NativeChatImageTile.tsx and native-chat-image-visibility.ts

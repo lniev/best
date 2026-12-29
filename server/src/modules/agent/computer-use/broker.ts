@@ -3,6 +3,8 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import {
   ErrorCode,
   cloudComputerActionSchema,
+  cloudProjectDeviceSchema,
+  cloudProjectFileActionSchema,
   remoteBrowserActionSchema,
   ISOLATED_BROWSER_ID,
   cloudComputerDeviceListSchema,
@@ -11,6 +13,7 @@ import {
   cloudComputerReplySchema,
   type CloudDeviceAction,
   type CloudComputerDevice,
+  type CloudProjectDevice,
   type CloudComputerDeviceList,
   type CloudComputerJob,
   type CloudComputerPoll,
@@ -26,11 +29,21 @@ export type CloudComputerLogin = AuthLogin;
 
 export type CloudComputerTurn = {
   browser?: boolean;
+  project?: boolean;
   invoke(
     action: CloudDeviceAction,
     signal: AbortSignal,
   ): Promise<CloudComputerResult>;
   signal: AbortSignal;
+  close(): void;
+};
+
+export type ProjectClaim = {
+  open(
+    conversationId: string,
+    assistantId: string,
+    signal: AbortSignal,
+  ): CloudComputerTurn;
   close(): void;
 };
 
@@ -66,7 +79,8 @@ type Waiter = {
 type Device = {
   readonly login: CloudComputerLogin;
   readonly key: Buffer;
-  readonly device: CloudComputerDevice;
+  readonly device: CloudComputerDevice | CloudProjectDevice;
+  claimed?: boolean;
   readonly onDisconnect: () => void;
   ttl?: Timer;
   round?: Round;
@@ -120,8 +134,9 @@ const decodeKey = (key: unknown): Buffer | undefined => {
   return bytes;
 };
 
-const parseDevice = (raw: unknown): CloudComputerDevice => {
-  const parsed = cloudComputerDeviceSchema.safeParse(raw);
+const deviceSchema = cloudComputerDeviceSchema.or(cloudProjectDeviceSchema);
+const parseDevice = (raw: unknown): Device['device'] => {
+  const parsed = deviceSchema.safeParse(raw);
   if (!parsed.success) throw invalid();
   return parsed.data;
 };
@@ -152,14 +167,15 @@ export class CloudComputerBroker implements OnModuleDestroy {
     const list: CloudComputerDeviceList['list'] = [];
     for (const id of this.byUser.get(userId) ?? []) {
       const device = this.devices.get(id);
-      if (device) list.push({ ...device.device });
+      if (device && device.device.kind !== 'project')
+        list.push({ ...device.device });
     }
     return cloudComputerDeviceListSchema.parse({ list });
   }
 
   register(
     login: CloudComputerLogin,
-    device: CloudComputerDevice,
+    device: Device['device'],
     key: string,
     onDisconnect: () => void,
   ): void {
@@ -178,6 +194,9 @@ export class CloudComputerBroker implements OnModuleDestroy {
       if (
         !timingSafeEqual(existing.key, decoded) ||
         existing.device.kind !== parsed.kind ||
+        (existing.device.kind === 'project' &&
+          parsed.kind === 'project' &&
+          existing.device.conversationId !== parsed.conversationId) ||
         existing.login.userId !== login.userId ||
         existing.login.sessionId !== login.sessionId
       )
@@ -203,6 +222,35 @@ export class CloudComputerBroker implements OnModuleDestroy {
     }
     set.add(parsed.id);
     this.resetTtl(created);
+  }
+
+  // Reserve before async admission. A duplicate send or a reconnect with
+  // the same id must never inherit a previous request's file access.
+  claimProject(
+    login: CloudComputerLogin,
+    id: string,
+    conversationId: string,
+  ): ProjectClaim | undefined {
+    const device = this.devices.get(id);
+    if (
+      this.closing ||
+      !isValidLogin(login) ||
+      device?.device.kind !== 'project' ||
+      device.claimed ||
+      device.login.userId !== login.userId ||
+      device.login.sessionId !== login.sessionId ||
+      device.device.conversationId !== conversationId
+    )
+      return;
+    device.claimed = true;
+    return {
+      open: (current, assistantId, signal) => {
+        if (this.devices.get(id) !== device || current !== conversationId)
+          throw forbidden();
+        return this.bind(device, current, assistantId, signal);
+      },
+      close: () => this.expire(device),
+    };
   }
 
   disconnect(login: CloudComputerLogin, id: string, key: string): void {
@@ -232,6 +280,8 @@ export class CloudComputerBroker implements OnModuleDestroy {
   ): void {
     const device = this.verify(login, id, key);
     const parsed = parseReply(reply);
+    if (device.device.kind === 'project' && parsed.result.image !== undefined)
+      throw invalid();
     const round = device.round;
     const job = round?.job;
     if (
@@ -297,14 +347,32 @@ export class CloudComputerBroker implements OnModuleDestroy {
   ): CloudComputerTurn {
     if (this.closing) throw failure();
     if (!isUserId(userId) || typeof deviceId !== 'string') throw invalid();
+    const device = this.devices.get(deviceId);
+    if (
+      !device ||
+      device.login.userId !== userId ||
+      device.device.kind === 'project'
+    )
+      throw forbidden();
+    return this.bind(device, conversationId, assistantId, signal);
+  }
+
+  private bind(
+    device: Device,
+    conversationId: string,
+    assistantId: string,
+    signal: AbortSignal,
+  ): CloudComputerTurn {
     const conversation = conversationSchema.safeParse(conversationId);
     const assistant = assistantSchema.safeParse(assistantId);
     if (!conversation.success || !assistant.success || !isInputSignal(signal))
       throw invalid();
-    const device = this.devices.get(deviceId);
-    if (!device || device.login.userId !== userId) throw forbidden();
     if (signal.aborted) throw failure();
-    const key = roundKey(userId, conversation.data, assistant.data);
+    const key = roundKey(
+      device.login.userId,
+      conversation.data,
+      assistant.data,
+    );
     if (this.rounds.has(key) || device.round) throw failure();
 
     const turnLifetime = new AbortController();
@@ -319,6 +387,7 @@ export class CloudComputerBroker implements OnModuleDestroy {
         signal.removeEventListener('abort', onAbort);
         round.job?.finish();
         device.waiter?.finish(idlePoll());
+        if (device.device.kind === 'project') this.expire(device);
         if (abort) turnLifetime.abort(reason);
       },
     };
@@ -329,6 +398,7 @@ export class CloudComputerBroker implements OnModuleDestroy {
 
     return {
       browser: device.device.kind === 'browser',
+      project: device.device.kind === 'project',
       signal: turnLifetime.signal,
       close: () => round.end(Boolean(round.job)),
       invoke: (action, runSignal) => {
@@ -340,9 +410,11 @@ export class CloudComputerBroker implements OnModuleDestroy {
           return Promise.reject(failure());
         }
         const parsed = (
-          device.device.kind === 'browser'
-            ? remoteBrowserActionSchema
-            : cloudComputerActionSchema
+          device.device.kind === 'project'
+            ? cloudProjectFileActionSchema
+            : device.device.kind === 'browser'
+              ? remoteBrowserActionSchema
+              : cloudComputerActionSchema
         ).safeParse(action);
         if (!parsed.success) return Promise.reject(invalid());
         return new Promise<CloudComputerResult>((resolve, reject) => {

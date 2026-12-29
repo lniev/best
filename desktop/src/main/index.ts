@@ -13,6 +13,7 @@ import { visualizationOrigin } from '../shared/visualizations'
 import { RendererRequests } from './requests'
 import { createDesktopHost, type DesktopHost } from './local-host'
 import { createAgents } from './agent'
+import { localToolsAvailable } from './projects/access'
 
 function start() {
   const config = desktopConfig(app.isPackaged || !import.meta.env.DEV, process.env)
@@ -121,6 +122,7 @@ function start() {
       ...captionOptions(process.platform, nativeTheme.shouldUseDarkColors),
       webPreferences: {
         session: renderer,
+        additionalArguments: localToolsAvailable ? ['--best-project-files'] : [],
         ...(host && { preload: host.preload }),
         contextIsolation: true,
         sandbox: true,

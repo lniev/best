@@ -4,6 +4,8 @@ import ts from "typescript";
 const root = new URL("../../../../src/chat/_components/", import.meta.url);
 const components = new Set(
   [
+    "conversation-history",
+    "conversation-forms",
     "message-activity",
     "cloud-inspector",
     "cloud-subagents",
@@ -16,6 +18,7 @@ const components = new Set(
 );
 const styles = new Set(
   [
+    "chat",
     "message-activity",
     "inspector",
     "cloud-subagents",

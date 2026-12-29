@@ -1,11 +1,10 @@
-import { type BigIntStats } from 'node:fs'
-import { lstat, link, mkdtemp, open, rmdir, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { cloudAttachmentSchema, successResponseSchema, cloudFileParamsSchema } from '@best/contracts'
 import type { BrowserWindow } from 'electron'
 import { dialog } from 'electron'
 import type { z } from 'zod'
 import { AgentError, ensure } from './errors'
+import { writeNewFile } from './write-new-file'
 
 // Only the verified file name reaches the native dialog. Paths, tokens and raw
 // error details never cross the IPC boundary or return to the renderer.
@@ -67,74 +66,6 @@ async function readLimited(response: Response) {
     return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total))
   } catch {
     throw new AgentError('云文件响应格式异常')
-  }
-}
-
-async function writeNewFile(path: string, bytes: Buffer, token: string, guards: Guards) {
-  const parentPath = dirname(path)
-  let parent: BigIntStats | undefined
-  try {
-    parent = await lstat(parentPath, { bigint: true })
-  } catch {
-    throw new AgentError('无法访问保存位置，请检查目录权限')
-  }
-  ensure(parent.isDirectory(), '保存位置不是文件夹')
-  ensure(!parent.isSymbolicLink(), '保存位置不能是链接')
-  ensure(
-    guards.valid() && guards.foreground() && guards.accessToken() === token,
-    '登录状态已变化，请重新登录',
-  )
-  const folder = await mkdtemp(join(parentPath, '.best-save-')).catch(() => {
-    throw new AgentError('无法访问保存位置，请检查目录权限')
-  })
-  const temp = join(folder, 'data')
-  let published = false
-  try {
-    let handle: FileHandle | undefined
-    try {
-      handle = await open(temp, 'wx', 0o600)
-      let offset = 0
-      while (offset < bytes.length) {
-        const { bytesWritten } = await handle.write(bytes, offset, bytes.length - offset)
-        ensure(bytesWritten > 0)
-        offset += bytesWritten
-      }
-      ensure(offset === bytes.length, '目标文件写入不完整')
-      await handle.sync()
-    } finally {
-      await handle?.close().catch(() => {})
-    }
-    const current = await lstat(parentPath, { bigint: true }).catch(() => undefined)
-    ensure(
-      current?.isDirectory() &&
-        current.dev === parent.dev &&
-        current.ino === parent.ino,
-      '无法访问保存位置，请检查目录权限',
-    )
-    ensure(
-      guards.valid() && guards.foreground() && guards.accessToken() === token,
-      '登录状态已变化，请重新登录',
-    )
-    try {
-      await link(temp, path)
-    } catch (error) {
-      const code = (error as { code?: string }).code
-      if (code === 'EEXIST')
-        throw new AgentError('目标文件已存在或不能是链接，请选择其他文件名')
-      throw new AgentError('无法创建目标文件，请检查保存位置权限')
-    }
-    try {
-      await unlink(temp)
-    } catch {
-      // The published file keeps the temp name; it is never unlinked.
-    }
-    published = true
-  } catch (error) {
-    if (error instanceof AgentError) throw error
-    throw new AgentError('无法完成文件保存，请检查保存位置权限或磁盘空间')
-  } finally {
-    if (!published) await unlink(temp).catch(() => {})
-    await rmdir(folder).catch(() => {})
   }
 }
 
@@ -213,7 +144,12 @@ export function createCloudFileSaver(api: string, guards: Guards) {
           join(dirname(destination), basename(destination)) === destination,
         '保存路径无效',
       )
-      await writeNewFile(destination, bytes, token, guards)
+      await writeNewFile(destination, bytes, () => {
+        ensure(
+          guards.valid() && guards.foreground() && guards.accessToken() === token,
+          '登录状态已变化，请重新登录',
+        )
+      })
       ensure(
         guards.valid() && guards.foreground() && guards.accessToken() === token,
         '登录状态已变化，请重新登录',

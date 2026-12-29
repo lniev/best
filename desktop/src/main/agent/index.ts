@@ -14,6 +14,7 @@ import {
   branchQuerySchema,
   chatLinkRequestSchema,
   chatLinkResultSchema,
+  cloudProjectRequestSchema,
   codeGuideRequestSchema,
   codeGuideSchema,
   computerUseCommandSchema,
@@ -27,6 +28,7 @@ import {
   discoveredMcpListSchema,
   executionImageSchema,
   executionImageVariantSchema,
+  generatedImageActionSchema,
   gitCommandSchema,
   guideLearningRequestSchema,
   guideOverviewSchema,
@@ -57,6 +59,7 @@ import { createDevServices } from '../browser/services'
 import { AgentError, ensure } from './errors'
 import { openAgentSession } from './session'
 import { createCloudFileSaver } from './save-cloud-file'
+import { createGeneratedImageActions } from './generated-image-actions'
 
 const executionImageRequestSchema = z.strictObject({
   taskId: z.uuid(),
@@ -307,6 +310,7 @@ export function createAgents(origin: string, api: string) {
     window = owner
     review = prompts(owner, join(__dirname, '../preload/index.js'), () => {})
     const wc = owner.webContents
+    const savedImages = new WeakMap<AgentManager, ReturnType<typeof createGeneratedImageActions>>()
     menus = installLiveMenus(
       owner,
       (id) =>
@@ -318,13 +322,16 @@ export function createAgents(origin: string, api: string) {
         !locked &&
         !sleeping,
     )
-    // File payloads and PTY traffic never enter task snapshots or cloud transports.
+    // Only the dedicated, turn-scoped project channel can forward file excerpts.
     for (const channel of [
       'workbench:browser',
       'workbench:read',
+      'workbench:project-files',
       'workbench:chat-link',
       'workbench:task-images',
       'workbench:execution-image',
+      'workbench:generated-image-action',
+      'workbench:recover-artifacts',
       'workbench:code-guide',
       'workbench:guide-learning',
       'workbench:pty',
@@ -342,6 +349,35 @@ export function createAgents(origin: string, api: string) {
           const frame = event.senderFrame
           const attached = () => manager === current && trusted(owner) && wc.mainFrame === frame
           ensure(current && attached() && event.sender === wc)
+          if (channel === 'workbench:project-files') {
+            const request = cloudProjectRequestSchema.parse(input)
+            if (request.op === 'open') ensure(login?.userId === request.userId)
+            await current.projectFiles(request, attached)
+            ensure(attached())
+            return { result: true }
+          }
+          if (channel === 'workbench:recover-artifacts') {
+            const { taskId } = taskImageRequestSchema.parse(input)
+            await current.recoverArtifacts(taskId)
+            ensure(attached())
+            return { result: true }
+          }
+          if (channel === 'workbench:generated-image-action') {
+            const request = generatedImageActionSchema.parse(input)
+            const guard = () => ensure(
+              attached() && login && login.expiresAt > Date.now() && !quitting && !locked && !sleeping &&
+              owner.isVisible() && !owner.isMinimized() && owner.isFocused(),
+              '请在本机窗口重新点击',
+            )
+            guard()
+            const imageActions = savedImages.get(current) ?? createGeneratedImageActions(owner)
+            savedImages.set(current, imageActions)
+            const result = await current.generatedImageAction(request, (image, root, check) =>
+              imageActions(request, image, root, () => { guard(); check() }),
+            )
+            ensure(attached())
+            return { result }
+          }
           if (channel === 'workbench:task-images') {
             const { taskId } = taskImageRequestSchema.parse(input)
             const images = await current.taskImages(taskId)

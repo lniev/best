@@ -11,6 +11,7 @@ import { probeAgent, type ProbeResult } from './inventory/probe'
 export type HostTurn = AgentTurn
 export type HostAdapter = AgentAdapter<HostTurn> & {
   executable?: string
+  codexHome?: string
   fingerprint?: string
   modelInputStamp?(): string
   requireModelConfirmation?: boolean
@@ -59,6 +60,7 @@ export function adapters(paths: Partial<Record<LocalAgentInfo['id'], string>> = 
     }
     return {
       info,
+      ...(id === 'codex' && program?.env?.CODEX_HOME && { codexHome: program.env.CODEX_HOME }),
       requireModelConfirmation,
       executable: program && [program.file, ...program.args].map((s) => JSON.stringify(s)).join(' '),
       fingerprint: program?.identity,

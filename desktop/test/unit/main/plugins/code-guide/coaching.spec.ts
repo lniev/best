@@ -76,13 +76,13 @@ describe('teachingHint', () => {
     expect(teachingHint(overview({ depth: 'deep' }), '解释缓存')).toContain('机制、边界条件和取舍')
   })
 
-  it('matches concept and relative file name in the prompt', () => {
+  it('uses concept and path matches to choose a strategy without copying either into system instructions', () => {
     const cached = teachingHint(
       overview({}, [topic({ concept: '缓存失效', status: 'new' })]),
       '请问 src/price.ts 里缓存失效怎么处理',
     )
-    expect(cached).toContain('缓存失效')
-    expect(cached).toContain('src/price.ts')
+    expect(cached).not.toContain('缓存失效')
+    expect(cached).not.toContain('src/price.ts')
     expect(cached).toContain('生活场景')
     expect(cached).toContain('口述预测')
     expect(cached).toContain('不要求手写代码')
@@ -123,7 +123,7 @@ describe('teachingHint', () => {
       }),
     ])
     const hint = teachingHint(overviewWithPrivate, '修改 src/price.ts 的缓存失效逻辑')
-    expect(hint).toContain('缓存失效')
+    expect(hint).not.toContain('缓存失效')
     expect(hint).not.toContain('隐私技能')
     expect(hint).not.toContain('src/secret.ts')
     expect(hint).not.toContain('PRIVATE_TITLE')
@@ -147,7 +147,7 @@ describe('teachingHint', () => {
       overview({}, [topic({ concept: '隐私技能', status: 'new', path: 'src/price.ts' })]),
       '修改 src/price.ts 的逻辑',
     )
-    expect(hint).toContain('src/price.ts')
+    expect(hint).not.toContain('src/price.ts')
     expect(hint).not.toContain('隐私技能')
   })
 

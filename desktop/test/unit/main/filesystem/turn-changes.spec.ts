@@ -60,7 +60,7 @@ function createTurn(project: Access, signal: AbortSignal, seed?: Promise<Map<str
   }
   const journal = new TaskJournal()
   const tracker = new TurnChanges(project, task, journal, signal, seed)
-  return { task, tracker }
+  return { task, tracker, journal }
 }
 
 function counts(diff: string) {
@@ -153,6 +153,79 @@ mac('does not mark happy-path start/done stale when before text is omitted', asy
 })
 
 const visualization = 'desktop/out/visualizations/best-menu-bar.html'
+
+const firstVersion = '<main>\n<p>draft</p>\n</main>\n'
+const update = '@@ -1,3 +1,4 @@\n <main>\n-<p>draft</p>\n+<p>first</p>\n+<p>last</p>\n </main>\n'
+const finalVersion = '<main>\n<p>first</p>\n<p>last</p>\n</main>\n'
+
+mac('rolls a late add and a subsequent live update into one read-only creation', async () => {
+  for (const path of [visualization, 'src/demo.html']) {
+    const { project, signal, write } = await setup()
+    const { task, tracker, journal } = createTurn(project, signal)
+    write(path, firstVersion)
+    tracker.edit({ id: 'add', path, phase: 'done', before: null, after: firstVersion })
+    tracker.edit({ id: 'update', path, phase: 'start', patch: update })
+    write(path, finalVersion)
+    tracker.edit({ id: 'update', path, phase: 'done' })
+    tracker.diff('--- a/' + path + '\n+++ b/' + path + '\n' + update)
+    await tracker.finish()
+    expect(task.changeNotice).toBeUndefined()
+    expect(task.changes).toHaveLength(1)
+    expect(task.changes[0]).toMatchObject({ path, canUndo: false })
+    expect(task.changes[0].diff).toContain('--- /dev/null')
+    expect(counts(task.changes[0].diff)).toEqual({ additions: 4, deletions: 0 })
+    task.status = 'completed'
+    expect(() => journal.take(task)).toThrow('只供查看')
+  }
+})
+
+mac('reconstructs late add and patch events already overtaken by the final write', async () => {
+  const { project, signal, write } = await setup()
+  const { task, tracker } = createTurn(project, signal)
+  write(visualization, finalVersion.replace('last', 'final'))
+  tracker.edit({ id: 'add', path: visualization, phase: 'done', before: null, after: firstVersion })
+  tracker.edit({ id: 'update', path: visualization, phase: 'done', patch: update })
+  tracker.edit({ id: 'last', path: visualization, phase: 'done', patch: '@@ -3 +3 @@\n-<p>last</p>\n+<p>final</p>\n' })
+  await tracker.finish()
+  expect(task.changeNotice).toBeUndefined()
+  expect(task.changes).toHaveLength(1)
+  expect(task.changes[0].diff).toContain('+<p>final</p>')
+  expect(counts(task.changes[0].diff)).toEqual({ additions: 4, deletions: 0 })
+})
+
+mac('preserves a trusted original snapshot across an exact late update and never widens output permissions', async () => {
+  for (const path of ['src/demo.html', visualization]) {
+    const { project, signal, write } = await setup()
+    const { task, tracker, journal } = createTurn(project, signal)
+    mkdirSync(dirname(join(project.root, path)), { recursive: true })
+    tracker.edit({ id: 'add', path, phase: 'start', before: null })
+    write(path, firstVersion)
+    tracker.edit({ id: 'add', path, phase: 'done', after: firstVersion })
+    write(path, finalVersion)
+    tracker.edit({ id: 'update', path, phase: 'done', patch: update })
+    await tracker.finish()
+    expect(task.changeNotice).toBeUndefined()
+    expect(task.changes).toHaveLength(1)
+    expect(counts(task.changes[0].diff)).toEqual({ additions: 4, deletions: 0 })
+    expect(task.changes[0].canUndo).toBe(path !== visualization)
+    if (path !== visualization) {
+      task.status = 'completed'
+      expect(journal.take(task).revisions[0]).toMatchObject({ before: null, after: { text: finalVersion } })
+    }
+  }
+})
+
+mac('keeps path evidence and other change notices when the reported creation chain is incomplete', async () => {
+  const { project, signal, write } = await setup()
+  const { task, tracker } = createTurn(project, signal)
+  task.changeNotice = '其他文件的快照不完整'
+  write(visualization, finalVersion)
+  tracker.edit({ id: 'add', path: visualization, phase: 'done', before: null, after: firstVersion })
+  tracker.edit({ id: 'bad', path: visualization, phase: 'done', patch: update.replace('draft', 'mismatch') })
+  await tracker.finish()
+  expect(task.changeNotice).toBe('其他文件的快照不完整')
+  expect(task.changes).toMatchObject([{ path: visualization, diff: '', canUndo: false }])
+})
 
 mac('captures before and after snapshots of reported visualizations without granting general access or undo', async () => {
   const { project, signal, write } = await setup()

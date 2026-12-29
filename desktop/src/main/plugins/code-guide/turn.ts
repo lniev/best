@@ -424,12 +424,13 @@ export function createGuideTurn(
     if (view === 'learn') extra += '\n[带我学] 至少给一个步骤提供 lesson，缺失会被 publish 拒绝，请补交。带我学模式：重点是学员先思考。每步尽量给一个具体 lesson，最少一个。预测问题本身和导读标题不要泄露答案，禁止在正文、开场说明、过程说明、结束语中复述答案、计算结果、参考解法或内部 ID。只有 code_guide 的 lesson.answer / solution 中放答案和参考解法。工具提交成功后在聊天只回复「练习已放在右侧，先试着预测结果。」'
     return base + extra
   }
-  function prompt(text: string, serverName: string): string {
-    const body = /^\s*\/guide(?:\s|$)/i.test(text) ? '请为下列内容生成导读。\n' + text.replace(/^\s*\/guide\s*/i, '') : text
-    return body + instruction(serverName)
+  // Expand the user's slash command so a native CLI does not intercept it.
+  // Tool instructions are delivered separately, including on a resumed turn.
+  function prompt(text: string): string {
+    return text.replace(/^\s*\/guide(?:\s+|$)/i, '请为下列内容生成导读。\n')
   }
-  function optionalPrompt(text: string, serverName: string): string {
-    return overview ? text + developerHint(overview, serverName) : text
+  function optionalInstruction(serverName: string): string {
+    return overview ? developerHint(overview, serverName) : ''
   }
-  return { publish, confirm, finish, finishAutomatic, instruction, prompt, optionalPrompt }
+  return { publish, confirm, finish, finishAutomatic, instruction, prompt, optionalInstruction }
 }
