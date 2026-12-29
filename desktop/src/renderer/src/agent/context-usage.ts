@@ -87,10 +87,27 @@ export function contextControls(
   },
 ) {
   const own = agentTurns.filter((task) => task.agentId === agent?.id);
+  const measuring = !!running && running.agentId === agent?.id && running.modelId === model?.id && !running.compact;
   const popover: ContextUsagePopoverProps = {
     ...contextReading(own, model?.id),
+    measuring,
+    liveOutputRate: measuring
+      ? running.status === "waiting" ? { phase: "approval" } : running.liveOutputRate ?? { phase: "waiting" }
+      : undefined,
     side,
   };
+  // Older Kimi records used end-to-end duration, including approval waits.
+  // Never present that number as a measured generation rate.
+  if (agent?.id === "kimi" && popover.usage?.tokensPerSecond && !popover.usage.speedSource) {
+    popover.usage = { ...popover.usage, tokensPerSecond: undefined };
+  }
+  const last = own.at(-1);
+  if (agent?.id === "kimi" && authorized && !pending && !disabled &&
+    last?.status === "completed" && last.modelId === model?.id &&
+    !last.compact && !last.resumeIssue && last.usage?.scope === "session" &&
+    (last.usage.cached === undefined || last.usage.speedSource !== "decode")) {
+    popover.onReadUsage = () => send({ op: "refreshKimiUsage", taskId: last.id });
+  }
   const commands: Command[] = [
     {
       name: "usage",

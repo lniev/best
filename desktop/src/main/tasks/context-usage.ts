@@ -53,6 +53,7 @@ export function invalidateWindow(task: LocalTask) {
   delete usage.used
   delete usage.estimated
   delete usage.tokensPerSecond
+  delete usage.speedSource
 }
 
 /** Merge independent window and consumption reports only within this turn. */
@@ -94,10 +95,17 @@ export function outputBaseline(task: LocalTask, rows: LocalTask[], nativeId?: st
 export function recordOutputRate(task: LocalTask, baseline: number | undefined, elapsedMs: number) {
   const usage = task.usage
   if (baseline === undefined || usage?.output === undefined || usage.scope === 'turn') return
-  if (task.agentId === 'kimi' && (usage.scope !== 'session' || usage.estimated)) return
+  // The adapter can measure this exact prompt on either side of session/resume.
+  // Prefer that to a delta against an older, potentially discontinuous snapshot.
+  if (task.agentId === 'kimi' && (usage.scope !== 'session' || usage.estimated ||
+    usage.tokensPerSecond !== undefined)) return
   const output = usage.output - baseline
-  // Include model startup and tool waits in the turn average, never queue time.
-  if (output > 0 && elapsedMs >= 1 && !compacted(task))
+  // elapsedMs is the active request time, excluding tools and approvals.
+  if (output > 0 && elapsedMs >= 1 && !compacted(task)) {
     usage.tokensPerSecond = (output * 1000) / elapsedMs
-  else delete usage.tokensPerSecond
+    usage.speedSource = 'api'
+  } else {
+    delete usage.tokensPerSecond
+    delete usage.speedSource
+  }
 }

@@ -83,6 +83,10 @@ export function applyStreamBatch(
     const task = working.get(i) ?? snapshot.tasks[i];
     if (!task) return undefined;
     if (task.status !== "running") return undefined;
+    if ("liveOutputRate" in change) {
+      working.set(i, { ...task, liveOutputRate: change.liveOutputRate });
+      continue;
+    }
     if ("usage" in change) {
       // The parsed usage is already a copy, so store it without cloning again.
       working.set(i, { ...task, usage: change.usage });

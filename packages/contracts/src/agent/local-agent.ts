@@ -150,8 +150,10 @@ export type AgentUsage = z.infer<typeof agentUsageSchema>;
 // ACP can report a window without consumption. Keep the existing contract
 // for cloud usage and the all-or-nothing group of consumption counters.
 export const localAgentUsageSchema = agentUsageSchema
+  .extend({ speedSource: z.enum(['decode', 'stream', 'api']).optional() })
   .partial({ input: true, output: true, total: true })
   .refine((value) => {
+    if (value.speedSource && value.tokensPerSecond === undefined) return false;
     if (value.input !== undefined && value.output !== undefined && value.total !== undefined)
       return true;
     return (
@@ -166,6 +168,12 @@ export const localAgentUsageSchema = agentUsageSchema
     );
   });
 export type LocalAgentUsage = z.infer<typeof localAgentUsageSchema>;
+// Live samples are transient and independent of the provider's token ledger.
+export const liveOutputRateSchema = z.discriminatedUnion('phase', [
+  z.strictObject({ phase: z.enum(['sampling', 'tool', 'approval', 'waiting']) }),
+  z.strictObject({ phase: z.literal('generating'), tokensPerSecond: z.number().positive() }),
+]);
+export type LiveOutputRate = z.infer<typeof liveOutputRateSchema>;
 const privateFile =
   /^(?:node_modules|dist|build|coverage|out|id_(?:rsa|ed25519|ecdsa|dsa)|credentials?(?:\..*)?|secrets?(?:\..*)?|.*\.(?:pem|key|pfx|p12|kdbx|jks|asar|env|mobileprovision))$/i;
 export function allowedProjectComponent(value: string) {
@@ -313,6 +321,7 @@ export type LocalAction = z.infer<typeof localActionSchema>;
 
 export const localCommandSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('snapshot') }),
+  z.strictObject({ op: z.literal('refreshKimiUsage'), taskId: id }),
   z.strictObject({ op: z.literal('rescan') }),
   z.strictObject({ op: z.literal('probe'), agentId }),
   z.strictObject({ op: z.literal('setAutoCompact'), agentId, enabled: z.boolean() }),
@@ -442,6 +451,7 @@ export const localTaskSchema = z.strictObject({
   context: z.array(badge).max(10).optional(),
   skillUses: z.array(localSkillUseSchema).max(4).optional(),
   usage: localAgentUsageSchema.optional(),
+  liveOutputRate: liveOutputRateSchema.optional(),
   steerable: z.boolean().optional(),
   createdAt: z.int().nonnegative(),
   status: z.enum([
@@ -553,6 +563,7 @@ export const localStreamChangeSchema = z.union([
     event: taskEventSchema,
   }),
   z.strictObject({ taskId: id, usage: localAgentUsageSchema }),
+  z.strictObject({ taskId: id, liveOutputRate: liveOutputRateSchema }),
 ]);
 export type LocalStreamChange = z.infer<typeof localStreamChangeSchema>;
 export const localStreamBatchSchema = z.strictObject({

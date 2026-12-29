@@ -166,7 +166,7 @@ function partOffset(task: LocalTask, event: Event, from: number, first?: number)
 // Call after validating and applying the event to task.events. Any hidden
 // preview marker or other structural boundary requires a fresh projection.
 export function appendTaskPart(task: LocalTask, change: LocalStreamChange): PartMessage[] {
-  if ('usage' in change) return taskMessages(task)
+  if (!('event' in change)) return taskMessages(task)
   const messages = task.partMessages
   const last = messages?.at(-1)
   const tail = last?.parts.at(-1)

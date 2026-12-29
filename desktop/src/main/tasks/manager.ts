@@ -86,6 +86,8 @@ import type { ServicePresentation } from '../local-host/prompt'
 import { forServiceTool } from '../terminal/services/tool-result'
 import type { SidebarBrowserState } from '@best/desktop-sdk'
 import { ApprovalQueue, type Confirm } from '../permissions/approval'
+import { OutputSpeed } from './output-speed'
+import { KimiMeter } from '../agent/adapters/kimi-meter'
 import { FullAccessMemory } from '../permissions/full-access'
 import {
   SessionPermissions,
@@ -133,6 +135,7 @@ const computerUseHint =
 type Operation = { controller: AbortController; settled: Promise<void> }
 type ActiveTurn = Operation & {
   task: LocalTask
+  speed?: OutputSpeed
   steer?: (text: string) => Promise<void>
   steering?: boolean
   skipAutoCompact?: boolean
@@ -185,6 +188,7 @@ export class AgentManager {
   private automationHost?: DesktopAutomations
   private readonly predictions = new PromptPredictions()
   private readonly active = new Map<string, ActiveTurn>()
+  private readonly readingUsage = new WeakSet<LocalTask>()
   private readonly pendingCompactions = new Set<LocalTask>()
   private readonly inputs = new TurnInputs()
   private readonly writes = new Map<string, Operation & { recycling: boolean }>()
@@ -328,7 +332,12 @@ export class AgentManager {
         this.notify()
       },
     })
-    this.approvals = new ApprovalQueue(() => this.changed())
+    this.approvals = new ApprovalQueue(() => this.changed(), {
+      waiting: (task, pending) => {
+        const turn = this.active.get(task.id)
+        turn?.speed?.approval(pending)
+      },
+    })
     const trusted: SavedAgentPermission[] = []
     for (const raw of saved?.agentToolPermissions ?? []) {
       if (
@@ -1490,7 +1499,7 @@ export class AgentManager {
           !!turn.steer &&
           !turn.steering &&
           !turn.controller.signal.aborted
-        const { codeGuides, guideSummaries: _oldSummaries, ...rest } = task
+        const { codeGuides, guideSummaries: _oldSummaries, liveOutputRate: _oldRate, ...rest } = task
         const showGuide =
           task.status === 'completed' &&
           !!codeGuides?.length &&
@@ -1501,6 +1510,8 @@ export class AgentManager {
           partsVersion: 1 as const,
           partMessages: taskMessages(task),
           ...(steerable && { steerable: true }),
+          ...(turn?.speed && (task.status === 'running' || task.status === 'waiting') &&
+            { liveOutputRate: turn.speed.current }),
           resumeIssue: issues.get(key),
           ...(showGuide && { guideSummaries: codeGuides.map((guide) => guideSummary(guide)) }),
         }
@@ -1904,10 +1915,44 @@ export class AgentManager {
     this.forgetProject(projectId)
   }
 
+  // Opening a historical popup may repair missing numbers, without starting
+  // a provider or scanning other projects. Never accept a path from the UI.
+  private async refreshKimiUsage(id: string) {
+    const task = this.journal.tasks.get(id)
+    const usage = task?.usage
+    if (!task || task.agentId !== 'kimi' || task.status !== 'completed' || task.compact ||
+      usage?.scope !== 'session' || usage.estimated || this.readingUsage.has(task) ||
+      (usage.cached !== undefined && usage.speedSource === 'decode')) return
+    const { projectId, conversationId } = task
+    const nativeId = this.journal.handle(conversationId, 'kimi')
+    const eligible = () => !this.life.signal.aborted && this.options.valid() &&
+      this.journal.tasks.get(id) === task && task.usage === usage &&
+      !this.archivedIds().has(conversationId) && this.projects.authorized(projectId) &&
+      !this.journal.resumeIssue(task, this.agents.available('kimi')) &&
+      this.journal.handle(conversationId, 'kimi') === nativeId &&
+      [...this.journal.tasks.values()].findLast(t => t.conversationId === conversationId && t.agentId === 'kimi') === task
+    if (!nativeId || !eligible()) return
+    const project = this.project(projectId)
+    this.readingUsage.add(task)
+    try {
+      const previous = outputBaseline(task, [...this.journal.tasks.values()], nativeId)
+      const next = await new KimiMeter().restore(project.root, nativeId, this.life.signal, usage, task.createdAt, previous)
+      if (!next || !eligible() || this.project(projectId) !== project) return
+      if ((next.cached !== usage.cached || next.tokensPerSecond !== usage.tokensPerSecond ||
+        next.speedSource !== usage.speedSource) && updateUsage(task, next))
+        this.changed()
+    } finally {
+      this.readingUsage.delete(task)
+    }
+  }
+
   async request(command: LocalCommand) {
     this.check()
     switch (command.op) {
       case 'snapshot':
+        break
+      case 'refreshKimiUsage':
+        await this.refreshKimiUsage(command.taskId)
         break
       case 'select':
         ensure(
@@ -2255,6 +2300,7 @@ export class AgentManager {
         throw new AgentError('未能确认补充指令的送达状态，请核对会话。不会自动重试。')
       }
       ensure(current(), '原回合已结束，请核对补充指令的执行结果')
+      owner.speed?.boundary()
       this.journal.append(task, 'steer', prompt)
       this.changed()
     } finally {
@@ -2467,6 +2513,15 @@ export class AgentManager {
       : null
   }
 
+  private speedMeter(task: LocalTask) {
+    return new OutputSpeed(liveOutputRate => {
+      // Transient samples do not invalidate the message journal or trigger
+      // storage writes. Waiting/terminal transitions publish a full snapshot.
+      if (task.status === 'running' && this.active.get(task.id)?.task === task)
+        this.notify({ taskId: task.id, liveOutputRate })
+    })
+  }
+
   private dispatch(task: LocalTask) {
     this.predictions.cancelWhere((t) => t.conversationId === task.conversationId)
     this.schedule.clear()
@@ -2503,6 +2558,7 @@ export class AgentManager {
       const adapter = this.agents.require(task.agentId)
       const owner = this.active.get(task.id)
       ensure(owner && owner.task === task)
+      const speed = owner.speed = task.compact ? undefined : this.speedMeter(task)
       const input = this.inputs.forTurn(task, project)
       const conversation = [...this.journal.tasks.values()].filter(
         (t) => t.projectId === task.projectId && t.conversationId === task.conversationId,
@@ -2558,6 +2614,7 @@ export class AgentManager {
         // Kimi's command acknowledgements arrive as ordinary chat text in
         // ACP. Only lifecycle events are meaningful on a maintenance turn.
         if (kimiCompact && kind !== 'compact' && activity?.action !== 'dispatch') return
+        speed?.event(kind, text, activity)
         const change = this.journal.append(task, kind, text, activity)
         if (kind === 'compact' && completedCompaction(text, activity)) {
           confirmedCompact = true
@@ -2642,6 +2699,7 @@ export class AgentManager {
         this.journal.tasks.values(), task, skillTurn.text, nativeId !== undefined, this.journal.memories,
       )
       const turn: HostTurn = {
+        generatedUnits: units => speed?.sample(units),
         filesReady: files.ready,
         fileEdit: (edit) => {
           files.edit(edit)
@@ -2667,7 +2725,6 @@ export class AgentManager {
           if (signal.aborted || (kimiCompact && !confirmedCompact)) return
           const current = updateUsage(task, usage)
           if (!current) return
-          recordOutputRate(task, baseline, performance.now() - startedAt)
           this.changed(true, { taskId: task.id, usage: current })
         },
         onSteer: (handler) => {
@@ -2888,7 +2945,8 @@ export class AgentManager {
         // In Kimi 2.11 end_turn acknowledges dispatch; background compaction
         // has its own completion notification. Never mistake the former for it.
         if (kimiCompact) ensure(confirmedCompact, 'Kimi Code 未确认压缩完成，请核对会话。不会自动重试。')
-        recordOutputRate(task, baseline, performance.now() - startedAt)
+        if (speed && task.agentId === 'codex') recordOutputRate(task, baseline, speed.requestMs(startedAt))
+        speed?.finish(task)
         if (review) {
           try {
             await review()
@@ -2983,7 +3041,11 @@ export class AgentManager {
       )
     } finally {
       const status = task.status
-      if (status !== 'completed' && task.usage) delete task.usage.tokensPerSecond
+      this.active.get(task.id)?.speed?.dispose()
+      if (status !== 'completed' && task.usage) {
+        delete task.usage.tokensPerSecond
+        delete task.usage.speedSource
+      }
       if (status !== 'completed' || this.life.signal.aborted) this.predictions.cancelWhere((t) => t === task)
       this.approvals.clear(task)
       task.status = status

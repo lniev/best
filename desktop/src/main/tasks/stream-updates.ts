@@ -38,7 +38,9 @@ export class StreamUpdates {
               ...(change.event.activity && { activity: { ...change.event.activity } }),
             },
           }
-        : { taskId: change.taskId, usage: { ...change.usage } }
+        : 'liveOutputRate' in change
+          ? { taskId: change.taskId, liveOutputRate: { ...change.liveOutputRate } }
+          : { taskId: change.taskId, usage: { ...change.usage } }
     this.frames.push({ revision, change: copy, text })
     this.retained += text
     while (

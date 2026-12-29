@@ -1,4 +1,5 @@
-import type { AgentAdapter, AgentTurn } from '@best/agent-core'
+import type { AgentAdapter } from '@best/agent-core'
+import type { AcpTurn } from './adapters/acp-sessions'
 import type { LocalAgentInfo } from '@best/contracts'
 import { acpLaunch, assertProgramCurrent, discoveryPath, findProgram, type Program } from './adapters/process'
 import { acpModels, runAcp } from './adapters/acp'
@@ -8,7 +9,7 @@ import { ensure } from './errors'
 import { catalogInputStamp } from './inventory/catalog-inputs'
 import { probeAgent, type ProbeResult } from './inventory/probe'
 
-export type HostTurn = AgentTurn
+export type HostTurn = AcpTurn
 export type HostAdapter = AgentAdapter<HostTurn> & {
   executable?: string
   codexHome?: string

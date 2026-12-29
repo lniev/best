@@ -73,7 +73,7 @@ export function claudeUsage() {
     )
     const counts = consumption(message.usage)
     if (!context && !counts) return
-    const duration = tokenCount(message.duration_ms)
+    const duration = tokenCount(message.duration_api_ms)
     const reasoning = tokenCount(message.usage?.output_tokens_details?.thinking_tokens)
     return {
       ...(context && { ...context, estimated: true }),
@@ -81,7 +81,7 @@ export function claudeUsage() {
         ...counts,
         scope: 'turn',
         ...(reasoning !== undefined && { reasoning }),
-        ...(counts.output && duration && { tokensPerSecond: (counts.output * 1000) / duration }),
+        ...(counts.output && duration && { tokensPerSecond: (counts.output * 1000) / duration, speedSource: 'api' as const }),
       }),
     }
   }

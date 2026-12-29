@@ -120,6 +120,18 @@ describe("context meter", () => {
     expect(inspector).not.toContain("tok/s");
   });
 
+  it("shows a cache hit count relative to input, distinguishes zero and explains a missing rate", () => {
+    const render = (cached?: number) => renderToStaticMarkup(
+      <ContextUsageStats usage={{ input: 2000, output: 500, total: 2500, cached }} popup />,
+    );
+    expect(render(1500)).toMatch(/缓存命中.*1,500.*75%/);
+    expect(render(0)).toMatch(/缓存命中.*>0<.*0%/);
+    expect(render()).toMatch(/缓存命中.*未上报.*输出速度.*暂无有效读数/);
+    const pending = renderToStaticMarkup(<ContextUsageStats usage={{ used: 400, window: 1000 }} popup measuring />);
+    expect(pending).toContain("等待模型输出");
+    expect(pending).not.toContain("0 tok/s");
+  });
+
   it("marks a previous reading while a new turn is running and hides old speed", () => {
     const result = contextReading(
       [turn({ usage }), turn({ status: "running" })],
@@ -286,6 +298,32 @@ describe("Kimi context controls", () => {
     autoCompact: false,
   };
   const kimi = turn({ agentId: "kimi", usage: { ...usage, scope: "session" } });
+  it.each([false, true])("only asks for the selected Kimi reading on open (side=%s)", (side) => {
+    const result = controls({ agent, agentTurns: [kimi] }, side);
+    expect(result.send).not.toHaveBeenCalled();
+    result.popover.onReadUsage?.();
+    expect(result.send).toHaveBeenCalledExactlyOnceWith({ op: "refreshKimiUsage", taskId: kimi.id });
+    const complete = { ...kimi, usage: { ...kimi.usage!, cached: 0, speedSource: "decode" as const } };
+    expect(controls({ agent, agentTurns: [complete] }, side).popover.onReadUsage).toBeUndefined();
+    expect(controls({ agent, agentTurns: [kimi], pending: true }, side).popover.onReadUsage).toBeUndefined();
+  });
+  it.each([false, true])("renders only the active Kimi rate without reusing a prior reading (side=%s)", (side) => {
+    const live = turn({ agentId: "kimi", status: "running", id: "live" });
+    function show(running: LocalTask) {
+      const { popover } = controls({ agent, pending: true, running, agentTurns: [kimi, running] }, side);
+      return renderToStaticMarkup(<ContextUsageStats {...popover} popup />);
+    }
+    const generating = { ...live, liveOutputRate: { phase: "generating" as const, tokensPerSecond: 61.24 } };
+    expect(show(generating)).toContain("约 61.2 tok/s");
+    expect(show(generating)).not.toContain("42.6");
+    expect(show({ ...generating, status: "waiting" })).toContain("等待审批 · 已暂停");
+    expect(show({ ...live, liveOutputRate: { phase: "tool" } })).toContain("工具执行中 · 已暂停");
+    expect(show({ ...generating, modelId: "other" })).not.toContain("61.2");
+    const { popover } = controls({ agent, agentTurns: [{ ...kimi, usage: { ...usage, speedSource: "decode" } }] }, side);
+    const settled = renderToStaticMarkup(<ContextUsageStats {...popover} popup />);
+    expect(settled).toContain("42.6 tok/s");
+    expect(settled).not.toContain("约 42.6");
+  });
   const start = {
     seq: 1,
     kind: "compact",

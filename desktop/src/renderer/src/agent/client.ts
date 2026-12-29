@@ -228,6 +228,14 @@ export function createAgentClient(
   }
 
   async function send(command: Action) {
+    if (command.op === "refreshKimiUsage") {
+      // An optional meter read must not block the composer or dismiss the popup.
+      const epoch = generation;
+      if (!live(epoch) || state.pending) return;
+      const next = await bridge.request(command).catch(() => undefined);
+      if (next && live(epoch)) return accept(next);
+      return;
+    }
     if (
       command.op === "decide" &&
       (command.approvalId !== state.snapshot?.approval?.id ||

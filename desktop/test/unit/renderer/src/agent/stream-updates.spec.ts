@@ -48,6 +48,22 @@ function batch(
 }
 
 describe("applyStreamBatch", () => {
+  it("keeps live speed independent of token usage, text ordering and other tabs", () => {
+    const first = task(A, { usage: { used: 10, window: 100 } });
+    const side = task(B);
+    const rate = { phase: "generating", tokensPerSecond: 55.5 } as const;
+    const state = applyStreamBatch(snapshot(0, [first, side]), batch(0, 3, [
+      event(A, 1, "text"),
+      { taskId: A, liveOutputRate: rate },
+      event(A, 1, "-end", 4),
+    ]))!;
+    expect(state.tasks[0]).toMatchObject({ liveOutputRate: rate, usage: first.usage, events: [{ text: "text-end" }] });
+    expect(state.tasks[1]).toBe(side);
+    expect(first.liveOutputRate).toBeUndefined();
+    expect(applyStreamBatch(state, batch(3, 4, [
+      { taskId: B, liveOutputRate: { ...rate, tokensPerSecond: Infinity } },
+    ]))).toBeUndefined();
+  });
   it("extends a long Markdown part after the journal splits an answer at 64 Ki units", () => {
     const row = task(A, {
       partsVersion: 1,

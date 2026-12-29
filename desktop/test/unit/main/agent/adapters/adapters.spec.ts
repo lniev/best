@@ -931,7 +931,7 @@ it('separates Claude main-turn consumption from the latest context without inter
   expect(getContextUsage).not.toHaveBeenCalled()
   expect(usage).toHaveBeenCalledExactlyOnceWith({
     input: 280, output: 35, total: 315, cached: 50, reasoning: 10, scope: 'turn',
-    used: 92, window: 1000, estimated: true, tokensPerSecond: 17.5,
+    used: 92, window: 1000, estimated: true, tokensPerSecond: 70, speedSource: 'api',
   })
 })
 

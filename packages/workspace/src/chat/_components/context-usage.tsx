@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { AUTO_COMPACT_PERCENT, type LocalAgentUsage } from "@best/contracts";
+import { AUTO_COMPACT_PERCENT, type LiveOutputRate, type LocalAgentUsage } from "@best/contracts";
 import { useRef, useState, type Ref } from "react";
 import styles from "./context-usage.module.css";
 
@@ -8,9 +8,12 @@ type Reading = {
   stale?: boolean;
   compressed?: boolean;
   managed?: boolean;
+  measuring?: boolean;
+  liveOutputRate?: LiveOutputRate;
 };
 
 export type ContextUsagePopoverProps = Reading & {
+  onReadUsage?: () => void;
   triggerRef?: Ref<HTMLButtonElement>;
   side?: boolean;
   compacting?: boolean;
@@ -21,6 +24,7 @@ export type ContextUsagePopoverProps = Reading & {
 };
 
 const counts = new Intl.NumberFormat("zh-CN");
+const ratios = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const count = (value?: number) =>
   value === undefined ? "—" : counts.format(value);
 
@@ -35,14 +39,46 @@ function level(percent?: number) {
   return percent < AUTO_COMPACT_PERCENT ? "warn" : "danger";
 }
 
+function speedLabel(rate: number, estimated = false) {
+  return (estimated ? "约 " : "") + (rate < 0.05 ? "<0.1" : rate.toFixed(1)) + " tok/s";
+}
+
+function outputReading({ liveOutputRate: live, usage, measuring, stale, compressed }: Reading) {
+  if (live) {
+    const title = "按最近六秒的模型输出分片估算，工具执行和等待审批时暂停";
+    switch (live.phase) {
+      case "approval": return { title, value: "等待审批 · 已暂停" };
+      case "tool": return { title, value: "工具执行中 · 已暂停" };
+      case "waiting": return { title, value: "等待模型输出" };
+      case "sampling": return { title, value: "采样中…" };
+      case "generating": return { title, value: speedLabel(live.tokensPerSecond, true) };
+    }
+  }
+  if (!stale && usage?.tokensPerSecond !== undefined) {
+    const title = usage.speedSource === "decode"
+      ? "本轮输出 Token 数 ÷ 各步骤模型生成耗时，不含首字等待、工具执行及审批"
+      : usage.speedSource === "stream" ? "按本轮各段实际输出估算，不含工具执行及审批"
+        : "按本轮模型请求耗时计算";
+    return { title, value: speedLabel(usage.tokensPerSecond, usage.speedSource === "stream") };
+  }
+  const value = measuring ? "等待模型输出" : compressed ? "待下一轮生成" : "暂无有效读数";
+  return { title: value, value };
+}
+
 export function ContextUsageStats({
   usage,
   stale,
   compressed,
   managed,
+  measuring,
+  liveOutputRate,
   popup,
 }: Reading & { popup?: boolean }) {
-  const { used, window, estimated, tokensPerSecond } = usage ?? {};
+  const speed = outputReading({ liveOutputRate, usage, measuring, stale, compressed });
+  const { used, window, estimated, input, cached } = usage ?? {};
+  const cacheRatio = cached !== undefined && input && cached <= input
+    ? ratios.format(cached / input)
+    : undefined;
   const percent = percentage(usage);
   const perTurn = (usage?.scope ?? (managed ? "turn" : "session")) === "turn";
   const remaining =
@@ -57,7 +93,7 @@ export function ContextUsageStats({
             : (estimated ? "约 " : "") + percent + "%"}
         </span>
       </div>
-      {stale && !compressed && <p>上次记录，当前轮次尚未更新</p>}
+      {stale && !compressed && <p>{liveOutputRate ? "用量为上次记录，速度为本轮采样" : "上次记录，当前轮次尚未更新"}</p>}
       {percent !== undefined && (
         <progress aria-label="上下文用量" value={percent} max={100} />
       )}
@@ -81,28 +117,33 @@ export function ContextUsageStats({
           <dd>{count(window)}</dd>
         </dl>
       )}
-      {usage?.total !== undefined && (
+      {(usage?.total !== undefined || (popup && (usage || measuring || liveOutputRate))) && (
         <dl className={styles.consumption} aria-label="消耗（Token）">
-          <dt>{perTurn ? (stale ? "上次消耗" : "本轮消耗") : "累计消耗"}</dt>
-          <dd>{count(usage?.total)}</dd>
-          <dt>输入</dt>
-          <dd>{count(usage?.input)}</dd>
-          <dt>输出</dt>
-          <dd>{count(usage?.output)}</dd>
-          {popup && (
+          {usage?.total !== undefined && (
             <>
-              <dt>输出速度</dt>
-              <dd title="本轮平均输出速度">
-                {!stale && tokensPerSecond !== undefined
-                  ? tokensPerSecond.toFixed(1) + " tok/s"
-                  : "—"}
+              <dt>{perTurn ? (stale ? "上次消耗" : "本轮消耗") : "累计消耗"}</dt>
+              <dd>{count(usage.total)}</dd>
+              <dt>输入</dt>
+              <dd>{count(input)}</dd>
+              <dt>输出</dt>
+              <dd>{count(usage.output)}</dd>
+            </>
+          )}
+          {(popup || cached !== undefined) && (
+            <>
+              <dt>缓存命中</dt>
+              <dd title="已包含在输入 Token 中，百分比按输入量计算">
+                {cached === undefined
+                  ? (measuring ? "统计中" : "未上报")
+                  : count(cached)}
+                {popup && cacheRatio && <span className={styles.ratio}> · {cacheRatio}</span>}
               </dd>
             </>
           )}
-          {!popup && usage?.cached !== undefined && (
+          {popup && (
             <>
-              <dt>缓存命中</dt>
-              <dd>{count(usage.cached)}</dd>
+              <dt>输出速度</dt>
+              <dd title={speed.title} data-rate-phase={liveOutputRate?.phase}>{speed.value}</dd>
             </>
           )}
           {!popup && usage?.reasoning !== undefined && (
@@ -141,8 +182,10 @@ export function ContextUsagePopover(props: ContextUsagePopoverProps) {
       <Popover.Root
         open={open}
         onOpenChange={(next) => {
-          if (next)
+          if (next) {
             setPane(host.current?.closest("[data-model-pane]") ?? undefined);
+            props.onReadUsage?.();
+          }
           setOpen(next);
         }}
       >
@@ -195,6 +238,8 @@ export function ContextUsagePopover(props: ContextUsagePopoverProps) {
                 compressed={props.compressed}
                 stale={props.stale}
                 managed={props.managed}
+                measuring={props.measuring}
+                liveOutputRate={props.liveOutputRate}
                 popup
               />
               <div className={styles.actions}>

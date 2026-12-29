@@ -5,6 +5,9 @@ import { ensure } from '../agent/errors'
 export type Confirm = (title: string, detail: string, signal: AbortSignal) => Promise<boolean>
 type Decision = Extract<LocalCommand, { op: 'decide' }>['choice']
 type View = NonNullable<LocalSnapshot['approval']>
+type ApprovalLifecycle = {
+  waiting(task: LocalTask, waiting: boolean): void
+}
 type Entry = {
   task: LocalTask
   view: View
@@ -24,7 +27,10 @@ function visible(text: string) {
 export class ApprovalQueue {
   private readonly pending: Entry[] = []
 
-  constructor(private readonly changed: () => void) {}
+  constructor(
+    private readonly changed: () => void,
+    private readonly lifecycle?: ApprovalLifecycle,
+  ) {}
 
   get view() {
     return this.pending[0]?.view
@@ -74,15 +80,19 @@ export class ApprovalQueue {
           } catch {
             // Project removal or a stale session cannot complete an approval.
           }
-          if (task.status === 'waiting' && !this.pending.some((row) => row.task === task))
-            task.status = 'running'
+          if (!this.pending.some((row) => row.task === task)) {
+            if (task.status === 'waiting') task.status = 'running'
+            this.lifecycle?.waiting(task, false)
+          }
           resolve(ok)
           if (!index) this.pending[0]?.begin()
           this.changed()
         },
       }
+      const firstForTask = !this.pending.some((row) => row.task === task)
       this.pending.push(entry)
       signal.addEventListener('abort', cancel, { once: true })
+      if (firstForTask) this.lifecycle?.waiting(task, true)
       if (this.pending.length === 1) entry.begin()
       this.changed()
     })

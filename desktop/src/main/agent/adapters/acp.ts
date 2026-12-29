@@ -27,6 +27,9 @@ import { computerUseServer } from './computer-use'
 import { parseImagePart, recordStructuredImages, type StructuredImage } from './image-recording'
 import { contextWindow } from './usage'
 import { KimiContext } from './kimi-context'
+import { KimiMeter } from './kimi-meter'
+import type { AcpTurn } from './acp-sessions'
+import { estimateUnits } from '../../tasks/output-speed'
 import { delegate, delegateInfo, delegateResult } from './delegate'
 
 // Prompt image blocks adapted from Orca acp-prompt-content.ts (MIT, desktop/third-party/orca-LICENSE.txt).
@@ -41,7 +44,7 @@ function acpImageBlocks(images: readonly string[]): AcpImageBlock[] {
   })
 }
 
-export async function runAcp(program: Program, turn: AgentTurn, negotiated?: (resume: boolean) => void) {
+export async function runAcp(program: Program, turn: AcpTurn, negotiated?: (resume: boolean) => void) {
   if (turn.task.compact) {
     ensure(turn.task.agentId === 'kimi' && turn.nativeId?.trim() && !turn.input?.images.length,
       '仅可压缩已建立的 Kimi 会话')
@@ -549,7 +552,7 @@ async function connectAcp(
   root: string,
   signal: AbortSignal,
   action:
-    | { turn: AgentTurn; selected: string; negotiated?: (resume: boolean) => void; defaultEffort?: string }
+    | { turn: AcpTurn; selected: string; negotiated?: (resume: boolean) => void; defaultEffort?: string }
     | { turn?: undefined; protectedId?: string; readOnly: boolean; forModel?: string },
 ) {
   const { turn } = action
@@ -633,6 +636,10 @@ async function connectAcp(
       if (!turn || !update || signal.aborted) return
       if (kimi?.update(params.sessionId, update)) return
       if (!id || !sending || params.sessionId !== id) return
+      if (kimi && update.sessionUpdate === 'agent_thought_chunk' && update.content.type === 'text') {
+        turn.generatedUnits?.(estimateUnits(update.content.text))
+        return
+      }
       if (update.sessionUpdate === 'usage_update') {
         const context = contextWindow(update.used, update.size)
         if (context) turn.usage?.(context)
@@ -664,7 +671,7 @@ async function connectAcp(
     )
   const agent = connection.agent
   if (turn?.task.agentId === 'kimi' && compact)
-    kimi = new KimiContext(turn, AbortSignal.any([signal, connection.signal]), compact)
+    kimi = new KimiContext(turn, AbortSignal.any([signal, connection.signal]), compact, new KimiMeter())
   async function writeConfig(sessionId: string, configId: string, value: string | boolean) {
     const reply = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
       'session/set_config_option',
@@ -871,7 +878,10 @@ async function connectAcp(
     turn.bind(id)
     for (const server of mcpServers) injectedNames.add(server.name)
     const text = turn.input?.text ?? turn.task.prompt
-    kimi?.ready(sessionId)
+    if (kimi) {
+      await kimi.beginPrompt(sessionId)
+      turn.active()
+    }
     sending = true
     if (visualInstructions) turn.emit('progress', '启用技能 · 视觉验收')
     const prompt = agent.request<PromptResponse>(

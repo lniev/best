@@ -52,7 +52,13 @@ Best Cloud → Codex App Server → ACP → Claude Agent SDK → 多 Agent 交�
 
 [Codex 适配器](../../desktop/src/main/agent/adapters/codex/index.ts)按请求将文本和图片传入 `turn/start`。主聊和侧聊复用发送入口，当前配置下的纯文字补充只对运行中的同一线程、同一回合调用 `turn/steer`。只读配置需要核对程序应答，拒绝提升权限。[通知处理](../../desktop/src/main/agent/adapters/codex/events.ts)只使用公开摘要，区分累计用量和最近一次上下文占用。压缩调用 `thread/compact/start`，以匹配的实际完成通知为准。排队消息在上一轮成功后直接派发，失败、取消、中断时不重放。Claude SDK 支持图文，其他文本引擎拒绝不支持的图片输入。
 
-[Kimi Code 的 ACP 上下文处理](../../desktop/src/main/agent/adapters/kimi-context.ts)沿用 Orca 的会话命令识别和压缩回合处理。普通回答结束后仍短暂接收同会话的 `usage_update`。Kimi 已明确声明内置 `/usage` 时，在关闭连接前读取当前窗口和会话累计量。此过程不再接受工具权限请求，命令原文不进入消息，采集失败不影响已完成的回答。
+[Kimi Code 的 ACP 上下文处理](../../desktop/src/main/agent/adapters/kimi-context.ts)沿用 Orca 的会话命令识别和压缩回合处理。普通回答结束后仍短暂接收同会话的 `usage_update`。Kimi 已明确声明内置 `/usage` 时，在本轮结束后读取当前窗口和会话累计量。此过程不再接受工具权限请求，命令原文不进入消息，采集失败不影响已完成的回答。
+
+[Kimi 计量](../../desktop/src/main/agent/adapters/kimi-meter.ts)仅由主进程按项目工作目录和原生会话 ID 定位 Kimi Code 2.11 的主 Agent 记录。按字节跳过正文和工具内容，仅解析 `usage.record`、`step.end` 与 `turn.ended` 的计量信息。普通轮次核对累计输入和输出后才补充缓存，缓存写入不算命中。打开旧记录时仅按需核对当前会话最后一条已完成的用量。数据缺失、总量不一致、文件不安全或采集超出预算时保留原读数。
+
+[本机实时速度](../../desktop/src/main/tasks/output-speed.ts)按任务单独采样，主进程只保留数字和时间戳。瞬时估值和工具、审批状态通过 `liveOutputRate` 增量传递，独立于消耗计数，不随每次采样写入任务历史。工具和审批区间取并集。进入压缩或补充指令时重置采样窗口。
+
+Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `llmStreamDurationMs`。核对原生会话和本轮累计输出后按生成时长加权，短于 50ms 或不完整的计量不用于精确速度。计量文件延迟写入时只短暂补读文件尾，不重复调用 Agent。历史中的 `speedSource` 区分模型生成、请求净时长和流式估值，旧版 Kimi 的整轮耗时不会作为新口径展示。
 
 压缩要求原生会话可以续接，且 Kimi 声明了内置 `/compact`。主进程仅发送这条命令，不切换模型、不附加图片、指令或工具。Kimi 2.11 的 `end_turn` 可能仅代表后台压缩已启动。只有当前会话明确报告完成才更新边界，并重新读取用量。等待超时、断连、失败或取消时不将排队的消息自动发出。Codex 和 Kimi 各自按本机账号保存开关，主聊和侧聊共享同一 Agent 的开关，按项目、会话和 Agent 独立判断用量。自动阈值为 90%，只接受有效且非估算的最新窗口读数，连续高位不重复派发。
 
