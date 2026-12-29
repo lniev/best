@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { BookOpen, ImagePlus, MessageCircle, Quote } from "lucide-react";
+import { BookOpen, ImagePlus, MessageCircle } from "lucide-react";
 import {
   canStart,
   defaultChat,
@@ -40,7 +40,6 @@ import {
   steerTarget,
   type Selection,
 } from "../agent/selection";
-import { localAnswerText } from "../agent/part-text";
 import { TaskTurn } from "../agent/transcript";
 import { MessageFind } from "@best/workspace/message-parts";
 import { taskMessages } from "../../../shared/task-parts";
@@ -61,68 +60,6 @@ import { useFollowTurn, useStableAction } from "../agent/use-turn-actions";
 import panel from "../agent/panel.module.css";
 import { ComputerButton } from "../computer-use/surfaces";
 import styles from "./side-chat.module.css";
-
-type SideTurnProps = {
-  task: LocalTask;
-  agentName: string;
-  modelName: string;
-  disabled: boolean;
-  authorized: boolean;
-  busy: boolean;
-  active: boolean;
-  onPreview: Props["onPreview"];
-  send(action: Action): void;
-  onQuote(answer: string): void;
-  onReveal(): void;
-  canQuote: boolean;
-  onFork?(task: LocalTask): void;
-};
-
-const SideTurn = memo(function SideTurn({
-  task,
-  agentName,
-  modelName,
-  disabled,
-  authorized,
-  busy,
-  active,
-  onPreview,
-  send,
-  onQuote,
-  onReveal,
-  canQuote,
-  onFork,
-}: SideTurnProps) {
-  const answer = localAnswerText(task);
-  return (
-    <div className={styles.turn}>
-      <TaskTurn
-        task={task}
-        agentName={agentName}
-        modelName={modelName}
-        disabled={disabled}
-        authorized={authorized}
-        busy={busy}
-        active={active}
-        onReveal={onReveal}
-        onPreview={onPreview}
-        send={send}
-        onFork={onFork}
-      />
-      {canQuote && answer && answer.trim() && (
-        <button
-          type="button"
-          className={styles.quote}
-          disabled={disabled}
-          onClick={() => onQuote(answer)}
-        >
-          <Quote aria-hidden size={13} />
-          引用到主对话
-        </button>
-      )}
-    </div>
-  );
-});
 
 type Props = {
   project: LocalProject;
@@ -653,7 +590,7 @@ function Chat({
             : !!currentConversationId &&
               lineage.parentConversationId === currentConversationId;
           return (
-            <SideTurn
+            <TaskTurn
               key={task.id}
               task={task}
               agentName={agentLabel(task.agentId, rowAgent?.name)}
@@ -668,9 +605,8 @@ function Chat({
               active={active}
               onPreview={stablePreview}
               send={stableSend}
-              onQuote={stableQuote}
+              onQuote={canQuote ? stableQuote : undefined}
               onReveal={reveal}
-              canQuote={canQuote}
               onFork={onFork}
             />
           );

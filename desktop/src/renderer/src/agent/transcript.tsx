@@ -15,6 +15,7 @@ import {
   Copy,
   FileText,
   GitBranch,
+  Quote,
 } from "lucide-react";
 import { display as visible } from "../review/review";
 import { ActivityGroup } from "./activity";
@@ -242,6 +243,7 @@ export const TaskTurn = memo(function TaskTurn({
   send,
   handoff,
   onFork,
+  onQuote,
   onPreview,
   active = true,
   onReveal,
@@ -253,6 +255,7 @@ export const TaskTurn = memo(function TaskTurn({
   authorized: boolean;
   handoff?(answer: string): void;
   onFork?(task: LocalTask): void;
+  onQuote?(answer: string): void;
   onPreview(target: ReviewTarget): void;
   active?: boolean;
   onReveal?(): void;
@@ -438,14 +441,20 @@ export const TaskTurn = memo(function TaskTurn({
       {hasAnswer && (
         <CopyReply
           content={answer}
-          action={
+          actions={[
             fork && {
               label: "从这里创建分支",
               icon: <GitBranch aria-hidden />,
               disabled,
               onClick: fork,
-            }
-          }
+            },
+            onQuote && {
+              label: "引用到主对话",
+              icon: <Quote aria-hidden />,
+              disabled,
+              onClick: () => onQuote(answer),
+            },
+          ]}
         />
       )}
     </article>

@@ -94,17 +94,21 @@ export function MessageColumn({ children }: { children: React.ReactNode }) {
   return <div className={styles.log}>{children}</div>;
 }
 
+type ReplyAction = {
+  label: string;
+  icon: React.ReactNode;
+  onClick(): void;
+  disabled?: boolean;
+};
+
 export function CopyReply({
   content,
   action,
+  actions = action ? [action] : [],
 }: {
   content: string;
-  action?: {
-    label: string;
-    icon: React.ReactNode;
-    onClick(): void;
-    disabled?: boolean;
-  };
+  action?: ReplyAction;
+  actions?: readonly (ReplyAction | undefined)[];
 }) {
   const [feedback, setFeedback] = useState("");
   const timer = useRef<number | undefined>(undefined);
@@ -137,18 +141,19 @@ export function CopyReply({
           <Copy aria-hidden />
         )}
       </button>
-      {action && (
+      {actions.map((item) => item && (
         <button
+          key={item.label}
           type="button"
           className={styles.icon}
-          aria-label={action.label}
-          title={action.label}
-          disabled={action.disabled}
-          onClick={action.onClick}
+          aria-label={item.label}
+          title={item.label}
+          disabled={item.disabled}
+          onClick={item.onClick}
         >
-          {action.icon}
+          {item.icon}
         </button>
-      )}
+      ))}
       <span role="status">{feedback}</span>
     </div>
   );
