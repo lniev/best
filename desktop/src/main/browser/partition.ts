@@ -14,9 +14,13 @@ export function preparePartition(name: string): Session {
 }
 
 // Ordinary sessions persist per account (sha256 of [api, userId]); private ones are ephemeral.
-export function ordinaryPartition(account: { api: string; userId: number }) {
-  const scope = createHash('sha256').update(JSON.stringify([account.api, account.userId])).digest('hex')
-  return 'persist:sidebar-' + scope
+export function accountScope(account: { api: string; userId: number }) {
+  return createHash('sha256').update(JSON.stringify([account.api, account.userId])).digest('hex')
+}
+
+export function ordinaryPartition(account: { api: string; userId: number }, profileId = 'default') {
+  const base = 'persist:sidebar-' + accountScope(account)
+  return profileId === 'default' ? base : base + '-p-' + profileId
 }
 
 export function privatePartition(id: string) {

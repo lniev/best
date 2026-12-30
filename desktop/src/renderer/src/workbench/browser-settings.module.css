@@ -195,6 +195,46 @@
 .ruleAdd:not(:has(> input[aria-label="新规则代理地址"])) {
   grid-template-columns: minmax(0, 1.3fr) 96px auto;
 }
+.profileList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.profileRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.profileName {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 560;
+}
+.profileBadge {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--quiet);
+  font-size: 11px;
+  font-weight: 450;
+}
+.profileForm {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.profileForm input {
+  flex: 1;
+  min-width: 0;
+}
 .page .remove {
   color: var(--quiet);
 }

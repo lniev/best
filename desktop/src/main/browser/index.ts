@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { BrowserWindow, WebContentsView, type Rectangle } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, WebContentsView, type Rectangle } from 'electron'
 import type { SidebarBrowserCommand, SidebarBrowserState } from '@best/contracts'
 import { browserBounds, browserUrl } from './policy'
 import { pickVisibleText } from './pick'
 import { createBrowserProfile } from './profile'
+import { createBrowserProfileStore } from './workspace-profiles'
+import { removeSessionCookieFiles } from './session-cookies'
 import { isAbortedNavigationError, networkError } from './network-errors'
-import { ordinaryPartition, preparePartition, privatePartition } from './partition'
+import { accountScope, ordinaryPartition, preparePartition, privatePartition } from './partition'
 import { createExtensions } from './extensions'
 import { BrowserLink } from './harness/cloud-link'
 import type { CloudConnection } from '../computer-use/cloud-client'
@@ -80,6 +83,23 @@ export function createSidebarBrowser(
   // Mount the ordinary persistent partition now so site data can be cleared
   // even before any page is opened.
   const ordinary = acquire(ordinaryPartition(account), false)
+  const scope = accountScope(account)
+  const userData = app.getPath('userData')
+  const browserProfiles = createBrowserProfileStore(join(userData, `browser-profiles-${scope}.json`))
+  const pageProfiles = new Map<string | undefined, string>()
+  let maintenance = false
+  function filesFor(id: string) {
+    const suffix = id === 'default' ? '' : `-${id}`
+    return {
+      recordFile: join(userData, `browser-cookie-imports-${scope}${suffix}.json`),
+      snapshot: join(userData, `browser-session-cookies-${scope}${suffix}.json`),
+    }
+  }
+  function clearProfileFiles(id: string) {
+    const files = filesFor(id)
+    removeSessionCookieFiles(files.recordFile)
+    removeSessionCookieFiles(files.snapshot)
+  }
   const diagnostics = createDiagnostics(ordinary.session)
   const feedback = createFeedback(getVisibleGuest)
   const extensions = createExtensions(
@@ -159,12 +179,23 @@ export function createSidebarBrowser(
     return visible.length === 1 ? visible[0].id : undefined
   }
 
-  function pageFor(pageId: string | undefined, command: SidebarBrowserCommand): ReturnType<typeof browserPage> | undefined {
+  function pageFor(
+    pageId: string | undefined,
+    command: SidebarBrowserCommand,
+    inheritedProfileId?: string,
+  ): ReturnType<typeof browserPage> | undefined {
     const existing = pages.get(pageId)
     if (existing) return existing
     if (command.op !== 'navigate' && command.op !== 'state' && command.op !== 'bounds') return
     const privateMode = 'privateMode' in command && command.privateMode === true
-    const part = acquire(privateMode ? privatePartition(randomUUID()) : ordinaryPartition(account), privateMode)
+    const savedId = !privateMode && pageId ? profile.restoredProfileId(pageId) : undefined
+    const restoredId = savedId && browserProfiles.list().some(item => item.id === savedId) ? savedId : undefined
+    const profileId = privateMode ? undefined : (inheritedProfileId ?? restoredId ?? browserProfiles.activeId())
+    if (maintenance && profileId) return
+    const part = acquire(
+      privateMode ? privatePartition(randomUUID()) : ordinaryPartition(account, profileId),
+      privateMode,
+    )
     const current = browserPage(owner, appOrigin, profile, pageId, part, (state) => {
       if (pages.get(pageId) === current) {
         report(pageId ? { ...state, pageId } : state)
@@ -174,8 +205,10 @@ export function createSidebarBrowser(
       partitions.delete(part.name)
       part.detach()
       void part.session.closeAllConnections().catch(() => {}).then(() => part.session.clearData()).catch(() => {})
-    }, () => privateMode ? Promise.resolve() : extensions.start(), {
-      diagnostics, feedback,
+    }, () => privateMode
+      ? Promise.resolve()
+      : extensions.start(), {
+      diagnostics, feedback, profileId,
       focus: () => markFocus(pageId),
       clearControl: (id?: string) => control.clear(id),
       agentInput: () => control.dispatching(pageId),
@@ -185,17 +218,31 @@ export function createSidebarBrowser(
         if (!pageId || disposed || pages.get(pageId) !== current) return
         const newId = randomUUID()
         const cmd = { op: 'navigate' as const, url, pageId: newId, privateMode }
-        const child = pageFor(newId, cmd)
+        const child = pageFor(newId, cmd, profileId)
         if (!child) return
         child.request(cmd)
         report({ ...current.snapshot(), pageId, popupPageId: newId })
       },
     })
     pages.set(pageId, current)
+    if (profileId) pageProfiles.set(pageId, profileId)
     return current
   }
 
   async function request(command: SidebarBrowserCommand): Promise<SidebarBrowserState> {
+    const exclusive = ['clearCookies', 'clearSiteData', 'removeBrowserProfile',
+      'switchBrowserProfile', 'createBrowserProfile'].includes(command.op)
+    if (!exclusive) return dispatch(command)
+    if (maintenance) return { ...empty, error: '正在处理浏览器数据，请稍后重试。' }
+    maintenance = true
+    try {
+      return await dispatch(command)
+    } finally {
+      maintenance = false
+    }
+  }
+
+  async function dispatch(command: SidebarBrowserCommand): Promise<SidebarBrowserState> {
     const { pageId } = command
     const tagged = (current: SidebarBrowserState) =>
       pageId ? { ...current, pageId } : current
@@ -253,6 +300,64 @@ export function createSidebarBrowser(
       await links.handle(command)
       return empty
     }
+    if (
+      command.op === 'browserProfiles' || command.op === 'createBrowserProfile' ||
+      command.op === 'switchBrowserProfile' || command.op === 'removeBrowserProfile'
+    ) {
+      try {
+        if (command.op === 'createBrowserProfile') browserProfiles.create(command.name)
+        if (command.op === 'switchBrowserProfile') browserProfiles.switch(command.profileId)
+        if (command.op === 'removeBrowserProfile') {
+          if ([...pageProfiles.values()].includes(command.profileId)) {
+            return tagged({
+              ...empty,
+              error: '请先关闭正在使用该配置的页面，再删除配置。',
+              errorCode: 'PROFILE_IN_USE',
+            })
+          }
+          const id = browserProfiles.assertRemovable(command.profileId).id
+          const name = ordinaryPartition(account, id)
+          const entry = partitions.get(name)
+          const isolated = entry?.session ?? preparePartition(name)
+          await isolated.closeAllConnections()
+          await isolated.clearData()
+          clearProfileFiles(id)
+          profile.forgetProfile(id)
+          browserProfiles.remove(id)
+          partitions.delete(name)
+          entry?.detach()
+        }
+        return tagged({
+          ...empty,
+          browserProfiles: browserProfiles.list(),
+          browserProfileId: browserProfiles.activeId(),
+        })
+      } catch (error) {
+        return tagged({
+          ...empty,
+          error: (error instanceof Error ? error.message : '浏览器配置操作失败。').slice(0, 512),
+          errorCode: 'PROFILE_ERROR',
+          browserProfiles: browserProfiles.list(),
+          browserProfileId: browserProfiles.activeId(),
+        })
+      }
+    }
+    if (command.op === 'clearCookies' || command.op === 'clearSiteData') {
+      const profiles = browserProfiles.list()
+      try {
+        for (const item of profiles) acquire(ordinaryPartition(account, item.id), false)
+        const cleared = command.op === 'clearCookies'
+          ? await Promise.allSettled([...partitions.values()].map(entry =>
+              entry.session.clearStorageData({ storages: ['cookies'] })))
+          : await Promise.allSettled([profile.command(command)])
+        const removed = await Promise.allSettled(profiles.map(async item => clearProfileFiles(item.id)))
+        if ([...cleared, ...removed].some(result => result.status === 'rejected'))
+          throw new Error('站点数据或本地副本未完整清除，请重试。')
+        return tagged({ ...empty, library: await profile.command({ op: 'library' }) })
+      } catch {
+        return tagged({ ...empty, error: '站点数据或本地副本未完整清除，请重试。', errorCode: 'COOKIE_CLEAR_ERROR' })
+      }
+    }
     const page = pageFor(pageId, command)
     if ((command.op === 'close' || command.op === 'dispose') && pageId) feedback.clear(pageId)
     if (command.op === 'diagnostics') {
@@ -289,6 +394,7 @@ export function createSidebarBrowser(
     }
     if (command.op === 'dispose') {
       pages.delete(pageId)
+      pageProfiles.delete(pageId)
       page?.dispose()
       if(page && ![...pages.values()].some(other=>!other.partition().privateMode && other.scope()===page.scope())) {
         if(sharing.status(page.scope())?.phase!=='off')sharing.close()
@@ -351,6 +457,7 @@ export function createSidebarBrowser(
       page.close()
     }
     pages.clear()
+    pageProfiles.clear()
     for (const entry of partitions.values()) {
       entry.detach()
       if (entry.privateMode) {
@@ -387,6 +494,7 @@ function browserPage(
   onPrivateEmpty: () => void,
   beforeNavigate: () => Promise<void>,
   hooks: {
+    profileId?: string
     diagnostics: ReturnType<typeof createDiagnostics>
     feedback: ReturnType<typeof createFeedback>
     focus?: () => void
@@ -759,7 +867,7 @@ function browserPage(
       if (destination) {
         committed = { url: destination, title: '' }
         update({ url: destination, error: undefined, errorCode: undefined })
-        if (!privateMode) profile.record(pageId, destination, '')
+        if (!privateMode) profile.record(pageId, destination, '', hooks.profileId)
       } else {
         close()
         state = privateMode ? { ...empty, privateMode: true, error: blocked } : { ...empty, error: blocked }
@@ -776,7 +884,7 @@ function browserPage(
       update({ title: safe })
       if (!privateMode && committed) {
         committed.title = safe
-        profile.record(pageId, committed.url, safe)
+        profile.record(pageId, committed.url, safe, hooks.profileId)
       }
     })
     wc.on('did-stop-loading', () => update({ loading: false }))
@@ -886,7 +994,7 @@ function browserPage(
     if (privateMode || !pageId || restored) return
     restored = true
     // Only the address the main process saved for this tab can be restored.
-    const saved = profile.restored(pageId)
+    const saved = profile.restored(pageId, hooks.profileId)
     const url = saved && browserUrl(saved, appOrigin)
     if (!url) return
     if (!page) {

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { LocalTask } from '@best/contracts'
 import type { HostAdapter } from '../../../../src/main/agent/registry'
 import { ApprovalQueue } from '../../../../src/main/permissions/approval'
-import { SessionPermissions, savedAgentPermissionSchema, type SavedAgentPermission } from '../../../../src/main/permissions/session'
+import { SessionPermissions, browserImportApproval, savedAgentPermissionSchema, type SavedAgentPermission } from '../../../../src/main/permissions/session'
 import { access, createProjectGrant, releaseProject, type Project } from '../../../../src/main/projects/access'
 
 const base = realpathSync(tmpdir())
@@ -58,6 +58,50 @@ async function answered(queue: ApprovalQueue, choice: 'deny' | 'project' | 'sess
 }
 
 describe('SessionPermissions project persistence', () => {
+  it('requires a fresh one-time decision for every browser import, even with full access or a repeated ID', async () => {
+    const p = makeProject('single-use')
+    const queue = new ApprovalQueue(() => {})
+    const save = () => { throw new Error('must never persist import permissions') }
+    const session = new SessionPermissions(queue, { initial: [], save })
+    const request = { ...NET, tool: 'browser.import', id: 'same-request' }
+    for (const permission of ['workspace-write', 'full-access'] as const) {
+      const ask = turn(session, makeTask(p.id, { permission }), p)
+      const first = ask('import', 'example.test', request)
+      const id = queue.view!.id
+      expect(queue.view!.remember).toBeUndefined()
+      expect(queue.view!.persist).toBeUndefined()
+      expect(() => queue.decide(id, 'session')).toThrow()
+      expect(() => queue.decide(id, 'project')).toThrow()
+      queue.decide(id, 'once')
+      await expect(first).resolves.toBe(true)
+      await expect(answered(queue, 'deny', () => ask('import', 'example.test', request))).resolves.toBe(false)
+    }
+    expect(session.saved()).toEqual([])
+    for (const task of [makeTask(p.id, { permission: 'read-only' }), makeTask(p.id, { compact: true })]) {
+      await expect(turn(session, task, p)('import', 'example.test', request)).resolves.toBe(false)
+      expect(queue.view).toBeUndefined()
+    }
+  })
+
+  it('withdraws a browser import prompt on page cancellation without cancelling the turn', async () => {
+    const p = makeProject('stale-import')
+    const queue = new ApprovalQueue(() => {})
+    const session = new SessionPermissions(queue)
+    const task = makeTask(p.id)
+    const ask = turn(session, task, p)
+    const page = new AbortController()
+    const scope = browserImportApproval('https://example.test', page.signal)
+    const pending = ask('import', 'example.test', scope)
+    const id = queue.view!.id
+    page.abort()
+    expect(queue.view).toBeUndefined()
+    expect(task.status).toBe('running')
+    await expect(pending).resolves.toBe(false)
+    expect(() => queue.decide(id, 'once')).toThrow()
+    await expect(ask('import', 'example.test', scope)).resolves.toBe(false)
+    await expect(answered(queue, 'session', () => ask('fetch', 'example.test', NET))).resolves.toBe(true)
+  })
+
   it('stores only digests and labels, and reuses them after restart', async () => {
     const p = makeProject('alpha')
     const state = { saved: [] as SavedAgentPermission[] }

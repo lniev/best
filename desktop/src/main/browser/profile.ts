@@ -14,8 +14,13 @@ import {
 import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, shell, type Session } from 'electron'
 import { z } from 'zod'
-import type { SidebarBrowserCommand, SidebarBrowserState } from '@best/contracts'
+import {
+  sidebarBrowserStateSchema,
+  type SidebarBrowserCommand,
+  type SidebarBrowserState,
+} from '@best/contracts'
 import { browserUrl } from './policy'
+import { DEFAULT_BROWSER_PROFILE_ID } from './workspace-profiles'
 import {
   copyRules,
   electronProxyConfig,
@@ -77,6 +82,7 @@ const downloadPathsSchema = z
 const restoreSchema = z.strictObject({
   pageId: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/),
   url: z.string().min(1).max(8192),
+  profileId: sidebarBrowserStateSchema.shape.browserProfileId,
 })
 const fileSchema = z.strictObject({
   version: z.literal(1),
@@ -293,7 +299,7 @@ export function createBrowserProfile(
   let history: LibraryEntry[] = []
   let bookmarks: LibraryEntry[] = []
   let downloads: DownloadEntry[] = []
-  const restores = new Map<string, string>()
+  const restores = new Map<string, { url: string; profileId: string }>()
   const attached = new Map<Session, SessionAttachment>()
   const appliedKeys = new WeakMap<Session, string>()
   const liveDownloads = new Map<string, LiveDownload>()
@@ -375,7 +381,8 @@ export function createBrowserProfile(
         const url = safeEntryUrl(entry.url, origin)
         if (!url) continue
         restores.delete(entry.pageId)
-        restores.set(entry.pageId, url)
+        // Entries written before profile selection belong to the original partition.
+        restores.set(entry.pageId, { url, profileId: entry.profileId ?? DEFAULT_BROWSER_PROFILE_ID })
       }
       while (restores.size > MAX_RESTORES) {
         const oldest = restores.keys().next().value
@@ -443,7 +450,11 @@ export function createBrowserProfile(
       bookmarks,
       downloads,
       ...(hasPaths ? { downloadPaths: storedPaths } : {}),
-      restores: [...restores].map(([pageId, url]) => ({ pageId, url })),
+      restores: [...restores].map(([pageId, { url, profileId }]) => ({
+        pageId,
+        url,
+        ...(profileId !== DEFAULT_BROWSER_PROFILE_ID && { profileId }),
+      })),
     })
     const text = JSON.stringify(document)
     if (Buffer.byteLength(text, 'utf8') > MAX_FILE) throw new Error('浏览器数据过大')
@@ -585,7 +596,7 @@ export function createBrowserProfile(
     })
   }
 
-  function record(pageId: string | undefined, url: string, title: string) {
+  function record(pageId: string | undefined, url: string, title: string, profileId = DEFAULT_BROWSER_PROFILE_ID) {
     if (disposed) return
     const safeUrl = safeEntryUrl(url, origin)
     if (!safeUrl) return
@@ -593,7 +604,7 @@ export function createBrowserProfile(
     const now = Date.now()
     if (validPageId(pageId)) {
       restores.delete(pageId)
-      restores.set(pageId, safeUrl)
+      restores.set(pageId, { url: safeUrl, profileId })
       trimRestores()
     }
     const index = history.findIndex((entry) => entry.url === safeUrl)
@@ -613,9 +624,29 @@ export function createBrowserProfile(
     if (restores.delete(pageId)) scheduleSave()
   }
 
-  function restored(pageId: string): string | undefined {
+  function forgetProfile(profileId: string) {
+    if (disposed) return
+    const removed = [...restores].filter(([, entry]) => entry.profileId === profileId)
+    if (!removed.length) return
+    for (const [pageId] of removed) restores.delete(pageId)
+    try {
+      flushSave()
+    } catch (error) {
+      for (const [pageId, entry] of removed) restores.set(pageId, entry)
+      scheduleSave()
+      throw error
+    }
+  }
+
+  function restoredProfileId(pageId: string): string | undefined {
     if (disposed || !validPageId(pageId)) return
-    return restores.get(pageId)
+    return restores.get(pageId)?.profileId
+  }
+
+  function restored(pageId: string, profileId = DEFAULT_BROWSER_PROFILE_ID): string | undefined {
+    if (disposed || !validPageId(pageId)) return
+    const entry = restores.get(pageId)
+    return entry?.profileId === profileId ? entry.url : undefined
   }
 
   function toggleBookmark(active?: { url: string; title: string }): BrowserLibrary {
@@ -1028,8 +1059,10 @@ export function createBrowserProfile(
     attach,
     ready,
     restored,
+    restoredProfileId,
     record,
     forget,
+    forgetProfile,
     command,
     dispose,
   }

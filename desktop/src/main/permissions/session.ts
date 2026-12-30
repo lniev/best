@@ -29,6 +29,13 @@ type Grant = {
 
 const MAX_SAVED = 256
 
+// The page/request lifetime is host-only. It must never enter a grant or a journal.
+type HostApproval = AgentApproval & { signal?: AbortSignal }
+
+export function browserImportApproval(target: string, signal: AbortSignal): HostApproval {
+  return { kind: 'network', tool: 'browser.import', target, signal }
+}
+
 function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
@@ -212,7 +219,7 @@ export class SessionPermissions {
       ensure(!live.aborted && this.grants.get(key) === grant)
     }
     const requests = new Map<string, { signature: string; result: Promise<boolean> }>()
-    const ask: AgentTurn['approve'] = async (title, detail, request) => {
+    const ask: AgentTurn['approve'] = async (title, detail, request?: HostApproval) => {
       current(signal)
       ensure(detail.length <= 560000 && title.length < 512, '确认内容过长')
       // A generated image is delivered in the chat. This only handles direct
@@ -224,14 +231,19 @@ export class SessionPermissions {
         /(?:^|[;&|\n])\s*(?:\/usr\/bin\/)?(?:open(?:\s|$)|osascript[^\n]*\bFinder\b)/i.test(detail)
       )
         return false
+      const singleUse = request?.tool === 'browser.import'
+      if (singleUse && (request.kind !== 'network' || !request.target || request.signal?.aborted)) return false
       const model = request?.kind === 'model'
       if (request?.kind === 'read' && ordinaryRead(project, request.target)) return true
       // Read-only, compact and full-access sessions keep their existing rules
       // even when a persisted project permission would otherwise match.
       if (!model && (mode === 'read-only' || task.compact)) return false
-      if (!model && grant.fullAccess) return true
-      const scoped = scopeOf(request)
-      const id = request?.id
+      // Importing another application's login state always needs a new decision,
+      // even in full access mode or if the provider repeats a request ID.
+      if (!model && !singleUse && grant.fullAccess) return true
+      const scoped = singleUse ? undefined : scopeOf(request)
+      const id = singleUse ? undefined : request?.id
+      const live = singleUse && request.signal ? AbortSignal.any([signal, request.signal]) : signal
       const signature =
         id &&
         createHash('sha256')
@@ -272,10 +284,10 @@ export class SessionPermissions {
       const result = this.queue.ask(
         task,
         prompt,
-        signal,
+        live,
         allowed,
         (choice, network) => {
-          current(signal)
+          current(live)
           if (network) return false
           if (choice === 'session' && scoped) {
             grant.tools.set(scoped.key, scoped.label)

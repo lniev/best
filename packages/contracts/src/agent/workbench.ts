@@ -347,6 +347,13 @@ const browserFeedbackSchema = z.strictObject({
   image: feedbackImage.optional(),
 });
 export const browserScopeSchema = z.union([projectId, z.literal('cloud')]);
+const browserProfileIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+const browserProfileSchema = z.strictObject({
+  id: browserProfileIdSchema,
+  name: z.string().trim().min(1).max(40),
+  createdAt: z.int().nonnegative(),
+});
+export type BrowserProfile = z.infer<typeof browserProfileSchema>;
 export const sidebarBrowserCommandSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('navigate'), pageId: pageId.optional(), url: z.string().min(1).max(8192),
@@ -380,6 +387,20 @@ export const sidebarBrowserCommandSchema = z.discriminatedUnion('op', [
     op: z.literal('configure'), pageId: pageId.optional(), proxy: browserProxySchema,
   }),
   z.strictObject({ op: z.literal('clearHistory'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('browserProfiles'), pageId: pageId.optional() }),
+  z.strictObject({
+    op: z.literal('createBrowserProfile'), name: z.string().trim().min(1).max(40),
+    pageId: pageId.optional(),
+  }),
+  z.strictObject({
+    op: z.literal('switchBrowserProfile'), profileId: browserProfileIdSchema,
+    pageId: pageId.optional(),
+  }),
+  z.strictObject({
+    op: z.literal('removeBrowserProfile'), profileId: browserProfileIdSchema,
+    pageId: pageId.optional(),
+  }),
+  z.strictObject({ op: z.literal('clearCookies'), pageId: pageId.optional() }),
   z.strictObject({ op: z.literal('clearSiteData'), pageId: pageId.optional() }),
   z.strictObject({
     op: z.literal('download'), pageId: pageId.optional(),
@@ -441,6 +462,8 @@ export const sidebarBrowserStateSchema = z.strictObject({
   // One-shot JPEG data URL returned only by the coverFrame reply. Not cached or pushed.
   coverFrame: z.string().max(4 * 1024 * 1024).startsWith('data:image/jpeg;base64,').optional(),
   diagnostics: browserDiagnosticsSchema.optional(),
+  browserProfiles: z.array(browserProfileSchema).max(12).optional(),
+  browserProfileId: browserProfileIdSchema.optional(),
   services: z.array(browserServiceSchema).max(16).optional(),
   findResult: z.strictObject({
     index: z.int().nonnegative(),

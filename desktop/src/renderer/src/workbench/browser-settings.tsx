@@ -9,6 +9,7 @@ import styles from "./browser-settings.module.css";
 import { BrowserExtensions } from "./browser-extensions";
 
 type BrowserLibrary = NonNullable<SidebarBrowserState["library"]>;
+type BrowserProfiles = NonNullable<SidebarBrowserState["browserProfiles"]>;
 type ProxyMode = BrowserLibrary["proxy"]["mode"];
 type ProxyRule = NonNullable<BrowserLibrary["proxy"]["rules"]>[number];
 type ProxyRuleMode = ProxyRule["mode"];
@@ -18,7 +19,7 @@ const ruleModes: { id: ProxyRuleMode; label: string }[] = [
   { id: "direct", label: "直连" },
   { id: "manual", label: "指定代理" },
 ];
-type Pending = "save" | "history" | "site";
+type Pending = "save" | "history" | "site" | "cookies";
 type Feedback = {
   area: "proxy" | "data";
   ok: boolean;
@@ -151,7 +152,14 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   const [pending, setPending] = useState<Pending>();
   const [feedback, setFeedback] = useState<Feedback>();
   const [confirmSite, setConfirmSite] = useState(false);
+  const [confirmCookies, setConfirmCookies] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [browserProfiles, setBrowserProfiles] = useState<BrowserProfiles>([]);
+  const [browserProfileId, setBrowserProfileId] = useState("default");
+  const [newProfileName, setNewProfileName] = useState("");
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmProfile, setConfirmProfile] = useState<string | null>(null);
   const mounted = useRef(true);
   const initialized = useRef(false);
 
@@ -196,6 +204,21 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
       .finally(() => {
         if (active) setLoading(false);
       });
+    return () => {
+      active = false;
+    };
+  }, [bridge, reload]);
+
+  useEffect(() => {
+    let active = true;
+    void bridge.browser({ op: "browserProfiles" }).then(
+      (next) => {
+        if (!active) return;
+        if (next.browserProfiles) setBrowserProfiles(next.browserProfiles);
+        if (next.browserProfileId) setBrowserProfileId(next.browserProfileId);
+      },
+      () => undefined,
+    );
     return () => {
       active = false;
     };
@@ -321,6 +344,10 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
     try {
       const next = await bridge.browser({ op: "clearSiteData" });
       if (!mounted.current) return;
+      if (next.error) {
+        setFeedback({ area: "data", ok: false, text: next.error });
+        return;
+      }
       if (next.library) setLibrary(next.library);
       else await refreshLibrary();
       if (!mounted.current) return;
@@ -333,6 +360,30 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
     } catch {
       if (mounted.current)
         setFeedback({ area: "data", ok: false, text: "清除失败，请重试。" });
+    } finally {
+      if (mounted.current) setPending(undefined);
+    }
+  }
+
+  async function clearCookies() {
+    if (pending) return;
+    setPending("cookies");
+    setFeedback(undefined);
+    try {
+      const next = await bridge.browser({ op: "clearCookies" });
+      if (!mounted.current) return;
+      if (next.error) {
+        setFeedback({ area: "data", ok: false, text: next.error });
+        return;
+      }
+      if (next.library) setLibrary(next.library);
+      else await refreshLibrary();
+      if (!mounted.current) return;
+      setConfirmCookies(false);
+      setFeedback({ area: "data", ok: true, text: "已清除内置浏览器的 Cookie。" });
+    } catch {
+      if (mounted.current)
+        setFeedback({ area: "data", ok: false, text: "清除 Cookie 失败，请重试。" });
     } finally {
       if (mounted.current) setPending(undefined);
     }
@@ -431,10 +482,181 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
     setFeedback((old) => (old?.area === "proxy" ? undefined : old));
   }
 
+  async function createProfile() {
+    const name = newProfileName.trim();
+    if (profileBusy || !name) return;
+    setProfileBusy(true);
+    setProfileFeedback(null);
+    try {
+      const next = await bridge.browser({ op: "createBrowserProfile", name });
+      if (!mounted.current) return;
+      if (next.browserProfiles) setBrowserProfiles(next.browserProfiles);
+      if (next.browserProfileId) setBrowserProfileId(next.browserProfileId);
+      if (next.error) setProfileFeedback({ ok: false, text: next.error });
+      else {
+        setNewProfileName("");
+        setProfileFeedback({ ok: true, text: `已创建浏览器配置「${name}」。` });
+      }
+    } catch {
+      if (mounted.current) setProfileFeedback({ ok: false, text: "创建浏览器配置失败，请重试。" });
+    } finally {
+      if (mounted.current) setProfileBusy(false);
+    }
+  }
+
+  async function switchProfile(id: string) {
+    if (profileBusy) return;
+    setProfileBusy(true);
+    setProfileFeedback(null);
+    setConfirmProfile(null);
+    try {
+      const next = await bridge.browser({ op: "switchBrowserProfile", profileId: id });
+      if (!mounted.current) return;
+      if (next.browserProfiles) setBrowserProfiles(next.browserProfiles);
+      if (next.browserProfileId) setBrowserProfileId(next.browserProfileId);
+      if (next.error) setProfileFeedback({ ok: false, text: next.error });
+      else {
+        const name = next.browserProfiles?.find((item) => item.id === id)?.name ?? "所选配置";
+        setProfileFeedback({
+          ok: true,
+          text: `已切换到「${name}」。新打开的页面使用该配置，已打开的页面保持原配置。`,
+        });
+      }
+    } catch {
+      if (mounted.current) setProfileFeedback({ ok: false, text: "切换浏览器配置失败，请重试。" });
+    } finally {
+      if (mounted.current) setProfileBusy(false);
+    }
+  }
+
+  async function removeProfile(id: string) {
+    if (profileBusy) return;
+    setProfileBusy(true);
+    setProfileFeedback(null);
+    try {
+      const next = await bridge.browser({ op: "removeBrowserProfile", profileId: id });
+      if (!mounted.current) return;
+      if (next.browserProfiles) setBrowserProfiles(next.browserProfiles);
+      if (next.browserProfileId) setBrowserProfileId(next.browserProfileId);
+      if (next.error) setProfileFeedback({ ok: false, text: next.error });
+      else {
+        setConfirmProfile(null);
+        setProfileFeedback({ ok: true, text: "已删除浏览器配置及其站点数据。" });
+      }
+    } catch {
+      if (mounted.current) setProfileFeedback({ ok: false, text: "删除浏览器配置失败，请重试。" });
+    } finally {
+      if (mounted.current) setProfileBusy(false);
+    }
+  }
+
   return (
     <section className={styles.page} aria-label="浏览器设置">
       <div className={styles.content}>
         {heading}
+        <section
+          className={styles.section}
+          aria-labelledby="browser-profiles-heading"
+        >
+          <div className={styles.intro}>
+            <h2 id="browser-profiles-heading">浏览器配置</h2>
+            <p>
+              为不同账号或用途隔离 Cookie、站点数据和缓存。切换配置后，新打开的页面使用新配置，已打开的页面保持原配置。
+            </p>
+          </div>
+          <div className={styles.panel}>
+            <ul className={styles.profileList} aria-label="浏览器配置列表">
+              {browserProfiles.map((item) => {
+                const active = item.id === browserProfileId;
+                return (
+                  <li key={item.id} className={styles.profileRow}>
+                    <span className={styles.profileName}>
+                      {item.name}
+                      {active && <span className={styles.profileBadge}>使用中</span>}
+                    </span>
+                    {!active && (
+                      <button
+                        type="button"
+                        disabled={profileBusy}
+                        onClick={() => void switchProfile(item.id)}
+                      >
+                        切换
+                      </button>
+                    )}
+                    {item.id !== "default" && !active && (
+                      <button
+                        type="button"
+                        className={styles.remove}
+                        disabled={profileBusy}
+                        onClick={() => setConfirmProfile(item.id)}
+                      >
+                        删除
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {confirmProfile && (
+              <div className={styles.confirm} role="group" aria-label="确认删除浏览器配置">
+                <p>
+                  确定删除配置「{browserProfiles.find((item) => item.id === confirmProfile)?.name ?? ""}」吗？其中的 Cookie 和站点数据都会被清除，且无法恢复。
+                </p>
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    disabled={profileBusy}
+                    onClick={() => setConfirmProfile(null)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.danger}
+                    disabled={profileBusy}
+                    onClick={() => void removeProfile(confirmProfile)}
+                  >
+                    {profileBusy ? "正在删除…" : "确认删除"}
+                  </button>
+                </div>
+              </div>
+            )}
+            <form
+              className={styles.profileForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createProfile();
+              }}
+            >
+              <input
+                type="text"
+                value={newProfileName}
+                maxLength={40}
+                placeholder="新配置名称，例如：工作账号"
+                aria-label="新浏览器配置名称"
+                disabled={profileBusy}
+                onChange={(event) => {
+                  setNewProfileName(event.target.value);
+                  setProfileFeedback(null);
+                }}
+              />
+              <button
+                type="submit"
+                disabled={profileBusy || !newProfileName.trim()}
+              >
+                {profileBusy ? "处理中…" : "新建配置"}
+              </button>
+            </form>
+            {profileFeedback && (
+              <p
+                className={profileFeedback.ok ? styles.summary : styles.error}
+                role={profileFeedback.ok ? "status" : "alert"}
+              >
+                {profileFeedback.text}
+              </p>
+            )}
+          </div>
+        </section>
         <section
           className={styles.section}
           aria-labelledby="browser-proxy-heading"
@@ -700,6 +922,53 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
                 {pending === "history" ? "正在清除…" : "清除浏览历史"}
               </button>
             </div>
+            <div className={styles.row}>
+              <div>
+                <h3>Cookie</h3>
+                <p>清除所有内置网页的 Cookie。书签和浏览历史保留。</p>
+              </div>
+              <button
+                type="button"
+                className={styles.danger}
+                disabled={!!pending}
+                onClick={() => {
+                  setConfirmCookies(true);
+                  setFeedback((old) =>
+                    old?.area === "data" ? undefined : old,
+                  );
+                }}
+              >
+                清除 Cookie
+              </button>
+            </div>
+            {confirmCookies && (
+              <div
+                className={styles.confirm}
+                role="group"
+                aria-label="确认清除 Cookie"
+              >
+                <p>
+                  确定清除所有内置网页的 Cookie 吗？已登录的网站会退出登录，此操作无法撤销。
+                </p>
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    disabled={pending === "cookies"}
+                    onClick={() => setConfirmCookies(false)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.danger}
+                    disabled={pending === "cookies"}
+                    onClick={() => void clearCookies()}
+                  >
+                    {pending === "cookies" ? "正在清除…" : "确认清除"}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className={styles.row}>
               <div>
                 <h3>站点数据</h3>

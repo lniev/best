@@ -4,6 +4,7 @@ import { createSidebarBrowser } from '../../../../src/main/browser'
 import { browserBounds, browserUrl } from '../../../../src/main/browser/policy'
 
 const electron = vi.hoisted(() => ({
+  app: { getPath: () => process.env.TMPDIR ?? '/tmp' },
   BrowserWindow: { fromWebContents: vi.fn(() => null) },
   session: { fromPartition: vi.fn() },
   WebContentsView: vi.fn(),
@@ -16,6 +17,8 @@ vi.mock('../../../../src/main/browser/profile', () => ({
     ready: vi.fn(async () => {}),
     record: vi.fn(),
     restored: vi.fn(() => undefined),
+    restoredProfileId: vi.fn(() => undefined),
+    forgetProfile: vi.fn(),
     forget: vi.fn(),
     dispose: vi.fn(),
   }),
