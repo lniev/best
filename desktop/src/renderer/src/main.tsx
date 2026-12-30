@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { getLocalAgent } from "@best/desktop-sdk";
 import { createWorkspaceClients } from "@best/workspace/clients";
-import type { LocalMcpBridge } from "@best/workspace";
+import { CopyTextContext, type LocalMcpBridge } from "@best/workspace";
 import { DesktopScreen } from "./screen";
 import "./styles.css";
 
@@ -21,13 +21,14 @@ const localMcp: LocalMcpBridge | undefined =
         ...(discovery ? { discovered: (input) => discovery.request(input) } : {}),
       }
     : undefined;
-async function start() {
-  const startup = await getLocalAgent()?.startup?.().catch(() => "local");
+export async function start() {
+  const agent = getLocalAgent();
+  const startup = await agent?.startup?.().catch(() => "local");
   const clients = createWorkspaceClients({
     startAnonymous: startup === "local" || startup === "offline",
   });
+  const screen = <DesktopScreen clients={clients} localMcp={localMcp} cloudConfigured={startup !== "offline"} />;
   createRoot(document.getElementById("root")!).render(
-    <DesktopScreen clients={clients} localMcp={localMcp} cloudConfigured={startup !== "offline"} />,
+    agent?.copyText ? <CopyTextContext.Provider value={agent.copyText}>{screen}</CopyTextContext.Provider> : screen,
   );
 }
-void start();

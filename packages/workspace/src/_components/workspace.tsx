@@ -1,10 +1,9 @@
-import { Menu } from "@base-ui/react/menu";
+import { AccountMenu } from "./account-menu";
 import {
   Settings as SettingsIcon,
   CalendarDays,
   Puzzle,
   FolderOpen,
-  LogOut,
   MessageCircleText,
   Moon,
   Sun,
@@ -20,7 +19,6 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
-  type RefObject,
 } from "react";
 import type { PluginHost } from "../_lib/plugin-host";
 import { availablePlugin } from "../_hooks/use-workspace-plugin-view";
@@ -104,56 +102,6 @@ const views = [
   { id: "resources", label: "资料空间", icon: FolderOpen },
   { id: "skills", label: "插件", icon: Puzzle },
 ] as const;
-
-function AccountMenu({
-  username,
-  logoutStatus,
-  onLogout,
-  onOverlay,
-  container,
-}: Pick<
-  ReturnType<typeof useWorkspace>,
-  "username" | "logoutStatus" | "onLogout"
-> & {
-  onOverlay(open: boolean): void;
-  container: RefObject<HTMLElement | null>;
-}) {
-  const pending = logoutStatus === "pending";
-  return (
-    <Menu.Root onOpenChange={onOverlay}>
-      <Menu.Trigger
-        className={`${styles.action} ${styles.accountTrigger}`}
-        aria-label={`当前账号：${username}`}
-      >
-        <bdi className={styles.avatar}>{Array.from(username)[0]}</bdi>
-      </Menu.Trigger>
-      <Menu.Portal container={container} className="contents">
-        <Menu.Positioner
-          className={styles.accountPosition}
-          side="right"
-          align="end"
-          sideOffset={10}
-          collisionPadding={8}
-        >
-          <Menu.Popup className={styles.account} aria-label="账号">
-            <bdi>{username}</bdi>
-            {logoutStatus === "failed" && (
-              <p role="alert">退出失败，请重试。</p>
-            )}
-            <Menu.Item
-              onClick={onLogout}
-              disabled={pending}
-              closeOnClick={false}
-            >
-              <LogOut size={16} aria-hidden />
-              {pending ? "正在退出…" : "退出登录"}
-            </Menu.Item>
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
-  );
-}
 
 function DesktopBrand() {
   return (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   Check,
   CircleAlert,
@@ -19,6 +19,7 @@ import {
   MessageScrollerViewport,
 } from "@best/ui/message-scroller";
 import type { ChatMessage } from "@best/contracts";
+import { CopyTextContext } from "../_lib/copy-text";
 import { MessageFind } from "./message-find";
 import { MessageParts } from "./message-parts";
 import { displayParts } from "../_lib/chat-activity";
@@ -110,6 +111,7 @@ export function CopyReply({
   action?: ReplyAction;
   actions?: readonly (ReplyAction | undefined)[];
 }) {
+  const copyText = useContext(CopyTextContext);
   const [feedback, setFeedback] = useState("");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -117,7 +119,7 @@ export function CopyReply({
   async function copy() {
     let result = "已复制回复";
     try {
-      await navigator.clipboard.writeText(content);
+      await copyText(content);
     } catch {
       result = "复制失败，请手动选择并复制";
     }
@@ -133,6 +135,7 @@ export function CopyReply({
         className={styles.icon}
         aria-label="复制回复"
         title="复制回复"
+        data-best-copy-text=""
         onClick={copy}
       >
         {feedback === "已复制回复" ? (

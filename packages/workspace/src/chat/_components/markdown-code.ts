@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Check, CircleAlert, Copy, Plus } from "lucide-react";
 import { code } from "@streamdown/code";
+import { copyBrowserText, CopyTextContext } from "../_lib/copy-text";
 import {
   StreamdownContext,
   useIsCodeFenceIncomplete,
@@ -55,9 +56,9 @@ const languageNames = new Map([
   ["sql", "SQL"],
 ]);
 
-export async function copyCode(source: string) {
+export async function copyCode(source: string, writeText = copyBrowserText) {
   try {
-    await navigator.clipboard.writeText(source);
+    await writeText(source);
     return "已复制";
   } catch {
     return "复制失败";
@@ -87,6 +88,7 @@ function useFeedback(revision: Revision, delay: number) {
 
 function CopyCode({ revision }: CodeProps) {
   const { source } = revision;
+  const copyText = useContext(CopyTextContext);
   const [feedback, report] = useFeedback(revision, 2200);
   const label = feedback || "复制代码";
   const pending = label === "复制中";
@@ -95,7 +97,7 @@ function CopyCode({ revision }: CodeProps) {
     if (pending || !source) return;
     const request = { revision, label: "复制中" };
     report(request);
-    const label = await copyCode(source);
+    const label = await copyCode(source, copyText);
     report((current) => (current === request ? { revision, label } : current));
   }
 
@@ -107,6 +109,7 @@ function CopyCode({ revision }: CodeProps) {
       type: "button",
       "aria-label": "复制代码",
       "data-best-code-copy": "",
+      "data-best-copy-text": "",
       disabled: !source,
       "aria-disabled": pending || !source,
       onClick: copy,

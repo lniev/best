@@ -35,7 +35,7 @@ import {
 import chat from "../chat/_components/chat.module.css";
 import settings from "./settings/settings.module.css";
 import styles from "./workspace.module.css";
-import local from "./local-workspace.module.css";
+import { AccountMenu } from "./account-menu";
 
 type Props = { userId: number; onLogin(): void };
 const cloudViews = [
@@ -205,6 +205,7 @@ function LocalConversation({
 // A device profile has its own local slots and appearance. Mount no cloud
 // chat, user profile, plugin host or background subscription in this shell.
 export function LocalWorkspace({ userId, onLogin }: Props) {
+  const rail = useRef<HTMLElement>(null);
   const agent = useExtensionSlots()?.localAgent;
   const appearance = useAppearance(userId);
   const [pending, setPending] = useState(false);
@@ -285,7 +286,7 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
 
   return (
     <div className={styles.workspace} data-light={appearance.light} data-caption={platform}>
-      <nav className={styles.rail} aria-label="工作区">
+      <nav className={styles.rail} ref={rail} aria-label="工作区">
         <button type="button" className={styles.action} title="会话"
           aria-label={pending ? "会话，工具等待确认" : "会话"}
           aria-current={inSettings ? undefined : "page"} onClick={() => showSettings(false)}>
@@ -307,9 +308,7 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
           aria-label={appearance.light ? "切换深色主题" : "切换浅色主题"}>
           {appearance.light ? <Moon size={17} aria-hidden /> : <Sun size={17} aria-hidden />}
         </button>
-        <button type="button" className={local.login} onClick={onLogin} title="登录 Best">
-          登录
-        </button>
+        <AccountMenu container={rail} onLogin={onLogin} />
       </nav>
       {agent?.({
         userId,

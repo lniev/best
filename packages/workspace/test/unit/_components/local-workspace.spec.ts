@@ -53,8 +53,13 @@ for (const platform of ["darwin", "win32"]) {
     assert.match(html, new RegExp('data-caption="' + platform + '"'));
     assert.match(html, platform === "darwin" ? /Meta\+K/ : /Control\+K/);
     for (const label of ["选择 Agent", "新对话", "搜索项目和会话", "本机项目", "本机标题",
-      "本机对话内容", "本机工具面板", "调整项目栏宽度", "切换浅色主题", "登录"])
+      "本机对话内容", "本机工具面板", "调整项目栏宽度", "切换浅色主题", "账号菜单"])
       assert(html.includes(label), label);
+    const trigger = html.match(/<button[^>]*aria-label="账号菜单"[^>]*>.*?<\/button>/s)?.[0] ?? "";
+    assert.match(trigger, /aria-haspopup="menu"/);
+    assert.match(trigger, /<svg/);
+    assert.doesNotMatch(trigger, /登录/);
+    assert.doesNotMatch(html, />登录<|>\s*登录\s*<\/button>/);
     assert.doesNotMatch(html, /退出登录|当前登录账号|当前账号|管理面板|正在加载对话/);
     assert.equal(login.mock.callCount(), 0);
     panel.requestLogin?.();

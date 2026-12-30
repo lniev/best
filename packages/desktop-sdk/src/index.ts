@@ -97,6 +97,8 @@ export interface ComputerUseBridge {
 }
 
 export interface LocalAgentBridge {
+  /** Write the text chosen by a foreground copy action. No read access. */
+  copyText?(text: string): Promise<void>
   /** A startup hint only. Never exposes a credential or grants account access. */
   startup?(): Promise<'offline' | 'local' | 'restore'>
   /** Open the isolated device profile when there is no Best session. */

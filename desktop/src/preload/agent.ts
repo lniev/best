@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from 'electron'
 import type { LocalAgentBridge } from '@best/desktop-sdk'
+import { isCopyText } from '../shared/clipboard'
 import type { AutomationBridge, ResourceBridge } from '@best/contracts'
 
 if (
@@ -71,7 +72,32 @@ if (
   function userAction() {
     if (!navigator.userActivation.isActive || !document.hasFocus()) throw new Error('请在本机窗口重新点击')
   }
+  // Chromium activation can last for several seconds. Limit the native write
+  // to the dispatch of a copy control, including keyboard-activated menu items.
+  let copyGesture: object | undefined
+  function captureCopy(event: MouseEvent | KeyboardEvent) {
+    if (!event.isTrusted) return
+    copyGesture = undefined
+    if ('key' in event && (event.repeat || (event.key !== 'Enter' && event.key !== ' '))) return
+    if (!(event.target instanceof Element)) return
+    const control = event.target.closest('button[data-best-copy-text], [role="menuitem"][data-best-copy-text]')
+    if (!control || !control.getClientRects().length || control.matches(':disabled,[aria-disabled="true"]')) return
+    const gesture = {}
+    copyGesture = gesture
+    setTimeout(() => {
+      if (copyGesture === gesture) copyGesture = undefined
+    }, 0)
+  }
+  window.addEventListener('click', captureCopy, true)
+  window.addEventListener('keydown', captureCopy, true)
   const bridge: LocalAgentBridge = {
+    async copyText(text) {
+      const gesture = copyGesture
+      copyGesture = undefined
+      userAction()
+      if (!gesture || !isCopyText(text)) throw new Error('请重新点击复制')
+      if (await ipcRenderer.invoke('workbench:copy-text', text) !== true) throw new Error('复制失败')
+    },
     startup: () => ipcRenderer.invoke('agent:startup'),
     openLocal: async () => (await ipcRenderer.invoke('agent:open-local')) === true,
     promptSuggestion: input => ipcRenderer.invoke('agent:prompt-suggestion', input),

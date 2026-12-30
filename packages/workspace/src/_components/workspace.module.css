@@ -153,6 +153,15 @@
   font-size: 12px;
   font-weight: 550;
 }
+.placeholder {
+  background: var(--sel);
+  color: var(--mut);
+  border: 1px solid var(--line);
+}
+.accountTrigger:is(:hover, :focus-visible, [aria-expanded="true"]) .placeholder {
+  color: var(--fg);
+  border-color: var(--mut);
+}
 .account {
   width: min(192px, var(--available-width));
   max-height: var(--available-height);
@@ -186,6 +195,9 @@
   border-radius: 8px;
   cursor: pointer;
   outline: none;
+}
+.account [role="menuitem"]:first-child {
+  margin-top: 0;
 }
 .account [data-highlighted] {
   background: var(--sel);

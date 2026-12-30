@@ -32,6 +32,7 @@ import {
   ChatAnswer,
   ChatQuestion,
   CopyReply,
+  CopyTextContext,
 } from "@best/workspace";
 import { ExecutionImageGallery } from "@best/workspace/execution-images";
 import { effortLabel } from "./model-picker/effort-levels";
@@ -102,6 +103,7 @@ function ReplyMenu({
   const [open, setOpen] = useState<"keyboard" | "pointer" | null>(null);
   const [selection, setSelection] = useState("");
   const [copyFailed, setCopyFailed] = useState(false);
+  const copyText = useContext(CopyTextContext);
 
   function show(source: "keyboard" | "pointer") {
     // Opening the menu moves focus, so capture only this answer's selection first.
@@ -119,7 +121,8 @@ function ReplyMenu({
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(selection || answer);
+      await copyText(selection || answer);
+      setCopyFailed(false);
     } catch {
       setCopyFailed(true);
     }
@@ -164,7 +167,7 @@ function ReplyMenu({
             className={step.menuPosition}
           >
             <ContextMenu.Popup className={step.replyMenu} aria-label="回复操作">
-              <ContextMenu.Item onClick={copy}>
+              <ContextMenu.Item data-best-copy-text="" onClick={copy}>
                 <Copy aria-hidden />
                 {selection ? "复制选中文本" : "复制回复"}
               </ContextMenu.Item>

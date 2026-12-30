@@ -1,3 +1,5 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 import { desktopConfig, localOrigin } from '../../src/main/config'
 import { allowRequest, assetPath, contentPolicy, serveRenderer } from '../../src/main/renderer'
@@ -44,6 +46,72 @@ describe('desktop origins', () => {
     expect(production).toContain("default-src 'none'")
     expect(production).not.toContain('ws:')
     expect(contentPolicy(desktopConfig(false, dev))).toContain('ws://127.0.0.1:5173')
+  })
+
+  it('bounds Vite connections and retries only interrupted module reads once', async () => {
+    const attempts = new Map<string, number>()
+    let active = 0
+    let peak = 0
+    const server = createServer((req, res) => {
+      const path = req.url!
+      const count = (attempts.get(path) ?? 0) + 1
+      attempts.set(path, count)
+      if (path === '/broken.js' || (path === '/reset.js' && count === 1)) {
+        req.socket.destroy()
+        return
+      }
+      if (path === '/redirect.js') {
+        res.writeHead(302, { location: '/other.js' }).end()
+        return
+      }
+      if (path === '/missing.js') {
+        res.writeHead(404).end()
+        return
+      }
+      peak = Math.max(++active, peak)
+      res.writeHead(200, { 'Content-Type': 'text/javascript' })
+      res.write('export ')
+      setTimeout(() => {
+        active--
+        res.end('default 1')
+      }, 5)
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('Missing port')
+      const origin = 'http://127.0.0.1:' + address.port
+      const config = desktopConfig(false, { ...dev, ELECTRON_RENDERER_URL: origin })
+      const load = (path: string, init?: RequestInit) =>
+        serveRenderer(new Request(origin + path, init), config, vi.fn())
+      const requests = Array.from({ length: 50 }, (_, n) => load('/' + n + '.js'))
+      const responses = await Promise.all([...requests, load('/reset.js')])
+      expect(peak).toBeGreaterThan(1)
+      expect(peak).toBeLessThanOrEqual(12)
+      expect(attempts.get('/reset.js')).toBe(2)
+      for (const response of responses) {
+        expect(response.headers.get('content-type')).toBe('text/javascript')
+        expect(response.headers.get('content-security-policy')).toBe(contentPolicy(config))
+        expect(await response.text()).toBe('export default 1')
+      }
+      await expect(load('/broken.js')).rejects.toThrow()
+      expect(attempts.get('/broken.js')).toBe(2)
+      await expect(load('/redirect.js')).rejects.toThrow()
+      expect(attempts.get('/redirect.js')).toBe(1)
+      expect(attempts.has('/other.js')).toBe(false)
+      expect((await load('/missing.js')).status).toBe(404)
+      expect(attempts.get('/missing.js')).toBe(1)
+      await expect(load('/cancelled.js', { signal: AbortSignal.abort() })).rejects.toThrow()
+      expect((await load('/api/auth/refresh')).status).toBe(403)
+      expect((await load('/start', { method: 'POST' })).status).toBe(403)
+      expect(attempts.has('/cancelled.js')).toBe(false)
+      expect(attempts.has('/api/auth/refresh')).toBe(false)
+      expect(attempts.has('/start')).toBe(false)
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
   })
 
   it('only admits app pages, packaged assets, same-origin fetch and development HMR', () => {

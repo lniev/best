@@ -1,4 +1,4 @@
-import { app, dialog, powerMonitor, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, clipboard, dialog, powerMonitor, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -49,6 +49,7 @@ import {
 } from '@best/contracts'
 import { readLogin, type Login } from '../local-host/exchange'
 import { LOCAL_PROFILE_ID } from '../../shared/local-profile'
+import { isCopyText } from '../../shared/clipboard'
 import { LOCAL_PROFILE_SCOPE } from '../storage/private-profile'
 import { prompts } from '../local-host/prompt'
 import type { Send } from '../local-host/messages'
@@ -340,6 +341,18 @@ export function createAgents(origin: string, api?: string) {
       ensure(identity && trustedFrame(), '请先打开本机工作区或登录 Best')
       return { identity, trustedFrame }
     }
+    wc.ipc.handle('workbench:copy-text', async (event, text: unknown, ...extra) => {
+      try {
+        profileRequest(event)
+        if (!owner.isVisible() || owner.isMinimized() || !owner.isFocused() || extra.length || !isCopyText(text))
+          return false
+        await clipboard.writeText(text)
+        return true
+      } catch {
+        // Do not expose clipboard contents or native exceptions to the renderer.
+        return false
+      }
+    })
     wc.ipc.handle('agent:open-local', async (event, ...args) => {
       const frame = event.senderFrame
       const allowed = () => !quitting && !locked && !sleeping && trusted(owner) &&
@@ -465,6 +478,11 @@ export function createAgents(origin: string, api?: string) {
           if (channel === 'workbench:browser') {
             const command = sidebarBrowserCommandSchema.parse(input)
             if (command.op === 'shareBrowser') ensure(login, '请先登录 Best')
+            // Scope changes only disconnect an existing share. Opening the
+            // workbench must not initialize browser storage or the keychain.
+            if (command.op === 'browserScope' && !browser) {
+              return { result: { url: '', title: '', loading: false, canGoBack: false, canGoForward: false } }
+            }
             if (command.op === 'services') {
               services ??= createDevServices()
               const dev = services

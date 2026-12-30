@@ -52,6 +52,8 @@ export default defineConfig({
   renderer: {
     server: {
       host: "127.0.0.1",
+      port: 14313,
+      strictPort: false,
       cors: false,
       fs: {
         // Keep Vite's file server out of the main process and other applications.

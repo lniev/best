@@ -15,6 +15,7 @@ import { LOCAL_PROFILE_SCOPE } from '../../../../src/main/storage/private-profil
 import { fixture } from '../local-host/host.fixture'
 
 const fake = vi.hoisted(() => ({
+  copy: vi.fn<(text: string) => Promise<void>>(),
   getPath: vi.fn(),
   choose: vi.fn(),
   plugins: vi.fn(),
@@ -22,6 +23,7 @@ const fake = vi.hoisted(() => ({
   browser: vi.fn(),
 }))
 vi.mock('electron', async () => ({
+  clipboard: { writeText: fake.copy },
   powerMonitor: new (await import('node:events')).EventEmitter(),
   app: { getPath: fake.getPath },
   dialog: { showOpenDialog: fake.choose },
@@ -71,7 +73,7 @@ function harness(withApi = false) {
   fake.browser.mockImplementation(() => ({
     bindBrowser: () => undefined,
     bindReview: () => undefined,
-    request: async () => ({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false }),
+    request: vi.fn(async () => ({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false })),
     dispose: vi.fn(),
   }))
   const host = createAgents(localOrigin, withApi ? api : undefined)
@@ -103,6 +105,42 @@ function harness(withApi = false) {
   return { open, snapshot, command, sign, call, handlers, event, owner, frame, host, api, auth }
 }
 
+it('copies exact text for guest and signed-in users only after native success', async () => {
+  const { open, sign, call } = harness(true)
+  const text = '  代码\n\n**示例** 👋\n'
+  const copy = () => call('workbench:copy-text', text)
+  expect(await copy()).toBe(false)
+  expect(await open()).toBe(true)
+  fake.copy.mockResolvedValueOnce(undefined)
+  expect(await copy()).toBe(true)
+  expect(fake.copy).toHaveBeenCalledExactlyOnceWith(text)
+  expect((await sign('login')).ok).toBe(true)
+  fake.copy.mockRejectedValueOnce(new Error('clipboard unavailable'))
+  expect(await copy()).toBe(false)
+  fake.copy.mockResolvedValueOnce(undefined)
+  expect(await copy()).toBe(true)
+  expect(fake.copy).toHaveBeenCalledTimes(3)
+})
+
+it('rejects background, untrusted frame and malformed clipboard writes', async () => {
+  const { open, handlers, event, frame, owner, call } = harness()
+  expect(await open()).toBe(true)
+  const copy = (value: unknown, ...extra: unknown[]) => call('workbench:copy-text', value, ...extra)
+  for (const value of ['', 'text\0hidden', 'x'.repeat(2 * 1024 * 1024 + 1), {}, 42, null]) {
+    expect(await copy(value)).toBe(false)
+  }
+  expect(await copy('text', 'extra')).toBe(false)
+  const handle = handlers.get('workbench:copy-text')!
+  expect(await handle({ ...event, senderFrame: { ...frame } }, 'text')).toBe(false)
+  expect(await handle({ ...event, sender: {} }, 'text')).toBe(false)
+  owner.isFocused.mockReturnValue(false)
+  expect(await copy('text')).toBe(false)
+  owner.isFocused.mockReturnValue(true)
+  frame.url = 'https://example.invalid/'
+  expect(await copy('text')).toBe(false)
+  expect(fake.copy).not.toHaveBeenCalled()
+})
+
 it('opens the device profile only from a trusted main frame and keeps cloud-only operations closed', async () => {
   const { open, snapshot, call, event, handlers, frame, owner, command } = harness()
   await expect(snapshot()).rejects.toThrow()
@@ -117,8 +155,18 @@ it('opens the device profile only from a trusted main frame and keeps cloud-only
   expect(userId).toBe(LOCAL_PROFILE_ID)
   expect(await call('agent:updates', { userId, revision })).toMatchObject({ snapshot: { userId, revision } })
   expect(await call('agent:updates', { userId: 7, revision })).toHaveProperty('error')
+  // The first workbench render only announces its scope. No browser or
+  // credential store should be initialized until a real browser operation.
+  const scope = { op: 'browserScope', scope: randomUUID() }
+  expect(await call('workbench:browser', { ...scope, pageId: randomUUID() })).toHaveProperty('error')
+  expect(await call('workbench:browser', scope)).toMatchObject({ result: { loading: false } })
+  expect(fake.browser).not.toHaveBeenCalled()
   expect(await call('workbench:browser', { op: 'state' })).toMatchObject({ result: { loading: false } })
   expect(fake.browser.mock.calls[0].slice(3)).toEqual([{ api: LOCAL_PROFILE_SCOPE, userId }, undefined])
+  const changed = { op: 'browserScope', scope: 'cloud' }
+  await call('workbench:browser', changed)
+  expect(fake.browser).toHaveBeenCalledOnce()
+  expect(fake.browser.mock.results[0]!.value.request).toHaveBeenCalledWith(changed)
   for (const channel of ['agent:backend-plugins', 'computer-use:request', 'best-automation:request',
     'best-resources:request', 'best-cloud-files:save', 'workbench:project-files']) {
     expect(await call(channel, userId, {})).toMatchObject({ error: '请先登录 Best' })

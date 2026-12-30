@@ -112,6 +112,7 @@ function start() {
       minWidth: 640,
       minHeight: 480,
       title: 'Best',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1a1b1d' : '#ffffff',
       ...captionOptions(process.platform, nativeTheme.shouldUseDarkColors),
       webPreferences: {
         session: renderer,
