@@ -5,6 +5,8 @@ import { ErrorCode } from "@best/contracts";
 
 const pnpm = process.env.npm_execpath;
 const windows = process.platform === "win32";
+const args = process.argv.slice(2);
+const withApi = args.includes("--with-api");
 const api = new URL("http://127.0.0.1:4310/api/agent/conversations");
 
 // A read-only request verifies the Best API without sending a cookie or
@@ -47,7 +49,7 @@ function stopServer() {
 }
 
 try {
-  if (process.env.BEST_DESKTOP_API_ORIGIN === undefined && !(await apiReady())) {
+  if (withApi && process.env.BEST_DESKTOP_API_ORIGIN === undefined && !(await apiReady())) {
     console.log("正在启动本机 Best API，等待服务就绪…");
     server = dev("server", { detached: !windows, env: { ...process.env, PORT: api.port } });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
@@ -64,7 +66,7 @@ try {
       await wait(300);
     }
   }
-  const [code] = await once(dev("desktop", {}, process.argv.slice(2)), "exit");
+  const [code] = await once(dev("desktop", {}, args.filter(arg => arg !== "--with-api")), "exit");
   process.exitCode = code ?? 1;
 } finally {
   stopServer();

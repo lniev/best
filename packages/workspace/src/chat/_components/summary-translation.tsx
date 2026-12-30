@@ -1,4 +1,5 @@
 import { Languages } from "lucide-react";
+import { useExtensionSlots } from "../../session";
 import { useSummaryTranslation } from "../_hooks/use-summary-translation";
 import styles from "./summary-translation.module.css";
 
@@ -10,6 +11,17 @@ export function SummaryTranslation({
   onChange: (translation: string | undefined) => void;
 }) {
   const translation = useSummaryTranslation(text, onChange);
+  const requestLogin = useExtensionSlots()?.requestLogin;
+  if (requestLogin && text.trim()) {
+    return (
+      <div className={styles.translation} data-summary-translation="">
+        <button type="button" onClick={requestLogin}>
+          <Languages size={14} aria-hidden />
+          翻译成中文
+        </button>
+      </div>
+    );
+  }
   if (!translation) return null;
   const { step, prepare, confirm, cancel, toggle } = translation;
   return (

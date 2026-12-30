@@ -1,5 +1,6 @@
 import { Check, Cloud, RefreshCw } from "lucide-react";
 import type { ComputerUseState } from "@best/desktop-sdk";
+import { useExtensionSlots } from "@best/workspace/session";
 import { useComputerUse } from "./context";
 import css from "./settings.module.css";
 
@@ -25,6 +26,20 @@ type Perm = "accessibility" | "screenRecording";
 
 export function ComputerSettings() {
   const { state, supported, pending, issue, run } = useComputerUse();
+  const requestLogin = useExtensionSlots()?.requestLogin;
+  if (requestLogin) {
+    return (
+      <section className={css.page} aria-label="电脑操作">
+        <div className={css.content}>
+          <header className={css.heading}><h1>电脑操作</h1></header>
+          <div className={css.group}>
+            <p className={css.note}>登录 Best 后可配置电脑操作和应用授权。</p>
+            <button type="button" onClick={requestLogin}>登录 Best</button>
+          </div>
+        </div>
+      </section>
+    );
+  }
   const refresh = () => run({ op: "refresh" });
 
   const retry = (

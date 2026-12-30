@@ -41,7 +41,12 @@ export function LoginScreen({ home, ...props }: LoginProps) {
 const inputClass =
   "h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-4 text-base outline-offset-2 placeholder:text-zinc-500 focus:outline-2 aria-invalid:border-red-500 dark:border-zinc-700";
 
-function LoginForm({ router, getSearch, fallback = "/" }: LoginProps) {
+export function LoginForm({
+  router,
+  getSearch,
+  fallback = "/",
+  local,
+}: LoginProps & { local?: boolean }) {
   const { auth, session } = useSession();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -76,6 +81,8 @@ function LoginForm({ router, getSearch, fallback = "/" }: LoginProps) {
       await auth.login(data.data);
       form.reset();
       setVisible(false);
+      // The desktop dialog unmounts as soon as authentication succeeds.
+      if (local && getSearch()) router.replace(returnPath(getSearch(), fallback));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "登录失败，请重试");
     } finally {
@@ -104,7 +111,7 @@ function LoginForm({ router, getSearch, fallback = "/" }: LoginProps) {
       aria-busy={busy}
       className="space-y-5 text-sm font-medium"
     >
-      {session.status === "error" && (
+      {!local && session.status === "error" && (
         <p role="alert">
           暂时无法恢复登录状态，
           <button

@@ -97,6 +97,10 @@ export interface ComputerUseBridge {
 }
 
 export interface LocalAgentBridge {
+  /** A startup hint only. Never exposes a credential or grants account access. */
+  startup?(): Promise<'offline' | 'local' | 'restore'>
+  /** Open the isolated device profile when there is no Best session. */
+  openLocal?(): Promise<boolean>
   promptSuggestion?(input: NativeSuggestion): Promise<string | null>
   backends?: import('@best/contracts').BackendPluginBridge
   request(command: LocalCommand): Promise<LocalSnapshot>

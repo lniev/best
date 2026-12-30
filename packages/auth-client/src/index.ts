@@ -15,6 +15,8 @@ export type AuthSnapshot =
 export type AuthClientOptions = {
   app: 'web' | 'admin';
   onSessionChange: () => void;
+  /** A host without a saved session can start locally. Login still requires the normal exchange. */
+  startAnonymous?: boolean;
 };
 
 export type AuthClient = {
@@ -31,9 +33,9 @@ export type AuthClient = {
   dispose: () => void;
 };
 
-export function createAuthClient({ app, onSessionChange }: AuthClientOptions): AuthClient {
+export function createAuthClient({ app, onSessionChange, startAnonymous }: AuthClientOptions): AuthClient {
   const listeners = new Set<() => void>();
-  let snapshot: AuthSnapshot = { status: 'loading', user: null };
+  let snapshot: AuthSnapshot = { status: startAnonymous ? 'anonymous' : 'loading', user: null };
   let session: Session | null = null;
   let scope = new AbortController();
   let refreshing: Promise<void> | undefined;

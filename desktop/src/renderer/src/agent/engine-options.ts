@@ -4,6 +4,7 @@ import type {
   LocalTask,
   DesktopAgentId,
 } from "@best/desktop-sdk";
+import { LOCAL_PROFILE_ID } from "../../../shared/local-profile";
 
 export function canStart(agent: LocalAgentInfo): boolean {
   return (
@@ -12,8 +13,15 @@ export function canStart(agent: LocalAgentInfo): boolean {
 }
 
 export function defaultChat(
-  snapshot: Pick<LocalSnapshot, "defaultAgentId" | "agents">,
+  snapshot: Pick<LocalSnapshot, "defaultAgentId" | "agents"> &
+    Partial<Pick<LocalSnapshot, "userId">>,
 ): DesktopAgentId | undefined {
+  if (snapshot.userId === LOCAL_PROFILE_ID) {
+    const preferred = snapshot.agents.find((agent) => agent.id === snapshot.defaultAgentId);
+    return preferred && canStart(preferred)
+      ? preferred.id
+      : snapshot.agents.find(canStart)?.id;
+  }
   if (snapshot.defaultAgentId === "best-local") {
     return snapshot.agents.find(canStart)?.id;
   }

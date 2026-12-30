@@ -69,7 +69,7 @@ import type {
   LocalSnapshot,
   LocalTask,
 } from "@best/desktop-sdk";
-import { createAgentClient, type Action } from "./client";
+import { createAgentClient, currentAgentSession, type Action } from "./client";
 import type { ReviewTarget } from "../review";
 import {
   selectedAgentId,
@@ -121,6 +121,10 @@ function ConversationFrame({
 export function LocalAgentPanel(
   props: LocalAgentPanelProps & { bridge: LocalAgentBridge },
 ) {
+  // Device control is account-bound. In the local profile do not subscribe
+  // or trigger even a status read while showing the sign-in entry.
+  if (props.requestLogin)
+    return <LocalAgentContent key={props.userId} {...props} />;
   return (
     <ComputerUseProvider
       key={props.userId}
@@ -139,14 +143,15 @@ function LocalAgentContent({
 }: LocalAgentPanelProps & { bridge: LocalAgentBridge }) {
   const { userId, active, onApprovalChange } = props;
   const { auth, session } = useSession();
+  const localProfile = props.local && !!props.requestLogin;
   const client = useMemo(
     () =>
       createAgentClient(
         bridge,
         userId,
-        () => session.user?.id === userId && auth?.getSnapshot() === session,
+        () => currentAgentSession(userId, localProfile, session, auth?.getSnapshot()),
       ),
-    [bridge, userId, auth, session],
+    [bridge, userId, localProfile, auth, session],
   );
   const state = useSyncExternalStore(client.subscribe, client.snapshot);
   const { snapshot, error } = state;
@@ -158,17 +163,17 @@ function LocalAgentContent({
       ["scheduled", "queued", "running", "waiting"].includes(task.status),
     );
   const checkSession = useEffectEvent(() => {
-    if (auth?.getSnapshot() === session && !props.checkingModels)
+    if (!localProfile && auth?.getSnapshot() === session && !props.checkingModels)
       props.reloadModels();
   });
   // A task can outlive the visible panel. Let the authenticated model query
   // join any pending refresh and leave token rotation to auth-client.
   useEffect(() => {
-    if (!live || !auth || session.user?.id !== userId) return;
+    if (localProfile || !live || !auth || session.user?.id !== userId) return;
     checkSession();
     const timer = window.setInterval(checkSession, 30_000);
     return () => window.clearInterval(timer);
-  }, [live, auth, session, userId]);
+  }, [live, auth, session, userId, localProfile]);
   useEffect(() => {
     onApprovalChange(approval);
   }, [approval, onApprovalChange]);
@@ -195,15 +200,15 @@ function LocalAgentContent({
     );
     return props.render({
       title: "本机 Agent",
-      picker: <button onClick={() => props.openChat(false)}>Best Cloud</button>,
+      picker: <button onClick={props.requestLogin ?? (() => props.openChat(false))}>Best Cloud</button>,
       manager: status,
       thread: status,
       projects: error ? undefined : () => null,
       browserSettings: <BrowserSettings bridge={bridge} />,
-      computerSettings: bridge.computerUse ? (
+      computerSettings: props.requestLogin || bridge.computerUse ? (
         <ComputerSettings />
       ) : undefined,
-      onNew: () => props.newCloudChat?.(),
+      onNew: props.requestLogin ?? (() => props.newCloudChat?.()),
       newLabel: "新建云端会话",
     });
   }
@@ -256,6 +261,7 @@ export function AgentWorkspace({
   send,
   git,
   newCloudChat,
+  requestLogin,
   openChat,
   openManager,
   openBrowserSettings,
@@ -272,7 +278,9 @@ export function AgentWorkspace({
   const newPicker = useRef<{ open(): void }>(null);
   const sessions = useRef<SessionActions>(null);
   const [sessionList, showSessions] = useState<SessionList>({ sessions: [] });
-  const [grouping, setGrouping] = useState(() => restoreCloudProjects(snapshot.layout));
+  const [grouping, setGrouping] = useState(() =>
+    restoreCloudProjects(requestLogin ? undefined : snapshot.layout),
+  );
   const { created, removed } = cloud;
   const synced = useMemo(
     () => reconcileCloudProjects(grouping, projects, { created, removed }),
@@ -296,7 +304,7 @@ export function AgentWorkspace({
     ? projects.find((item) => item.id === cloudProject && item.authorized)
     : undefined;
   const fileScope = cloud.current ?? cloud.draftSlot;
-  const setProjectFiles = cloud.setProjectFiles;
+  const setProjectFiles = requestLogin ? undefined : cloud.setProjectFiles;
   const fileName = fileProject?.alias || fileProject?.name;
   const fileProjectId = fileProject?.id;
   useLayoutEffect(() => {
@@ -983,6 +991,10 @@ export function AgentWorkspace({
   ) {
     if (disabled) return false;
     if (id === "cloud") {
+      if (requestLogin) {
+        requestLogin();
+        return false;
+      }
       if (!newCloudChat) return false;
       const slot = crypto.randomUUID();
       if (target)
@@ -1038,6 +1050,10 @@ export function AgentWorkspace({
   async function activateTab(tab: ChatTab) {
     if (disabled) return false;
     if (tab.kind === "cloud") {
+      if (requestLogin) {
+        requestLogin();
+        return false;
+      }
       if (tab.conversationId) {
         cloud.select(tab.conversationId);
       } else if (newCloudChat) newCloudChat(tab.draftId);
@@ -1318,9 +1334,9 @@ export function AgentWorkspace({
         source={sidebarSource}
         dispatch={dispatchProject}
         active={active && !managing}
-        cloud={rows}
+        cloud={requestLogin ? [] : rows}
         owners={owners}
-        currentCloud={currentCloud}
+        currentCloud={requestLogin ? undefined : currentCloud}
         cloudBusy={cloudBusy}
         query={query}
         projectId={showingLocal ? project?.id : undefined}
@@ -1808,7 +1824,7 @@ export function AgentWorkspace({
       conversationProjects={{ choices: projects, owners, move: moveCloud }}
       revealChat={revealChat}
       resourceReveal={reveal}
-      resourceProjects={createProjectSource(projects, bridge)}
+      resourceProjects={requestLogin ? undefined : createProjectSource(projects, bridge)}
       workbench={(content, heading, covered) => (
         <Workbench
           heading={heading}
@@ -1970,6 +1986,7 @@ export function AgentWorkspace({
             <AgentManagement
               snapshot={snapshot}
               send={send}
+              requestLogin={requestLogin}
               disabled={disabled}
               busy={executing.length > 0 || cloudBusy}
               models={platformModels}
@@ -1982,7 +1999,7 @@ export function AgentWorkspace({
       }
       browserSettings={<BrowserSettings bridge={bridge} />}
       computerSettings={
-        bridge.computerUse ? <ComputerSettings /> : undefined
+        requestLogin || bridge.computerUse ? <ComputerSettings /> : undefined
       }
       onNew={() => newPicker.current?.open()}
       newLabel="选择 Agent 新建对话"

@@ -76,6 +76,17 @@ afterEach(() => {
   delete globalThis.window;
 });
 
+test('a host without a saved session starts locally and can sign in explicitly', async () => {
+  const auth = createAuthClient({ app: 'web', startAnonymous: true, onSessionChange() {} });
+  clients.push(auth);
+  assert.deepEqual(auth.getSnapshot(), { status: 'anonymous', user: null });
+  assert.deepEqual(paths, []);
+  assert.equal(client().getSnapshot().status, 'loading');
+  await auth.login(input);
+  assert.deepEqual(paths, ['/api/auth/login']);
+  assert.equal(auth.getSnapshot().status, 'authenticated');
+});
+
 test('SSR construction and restore have no browser side effects', async () => {
   delete globalThis.window;
   const auth = client();

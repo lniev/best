@@ -7,10 +7,30 @@ import type {
   LocalStreamUpdate,
   LocalStreamBatch,
 } from "@best/desktop-sdk";
+import type { useSession } from "@best/workspace/session";
+import { LOCAL_PROFILE_ID } from "../../../shared/local-profile";
 import { createSidebarSource } from "./sidebar-source";
 import { applyStreamBatch } from "./stream-updates";
 
 export type Action = Exclude<LocalCommand, { op: "snapshot" }> | BranchCommand;
+type Session = ReturnType<typeof useSession>["session"];
+
+// The device profile belongs only to the signed-out local panel. An auth
+// transition must also invalidate an IPC response already in flight.
+export function currentAgentSession(
+  userId: number,
+  localProfile: boolean,
+  expected: Session,
+  current: Session | undefined,
+) {
+  if (expected !== current) return false;
+  if (localProfile) {
+    return userId === LOCAL_PROFILE_ID &&
+      (expected.status === "anonymous" || expected.status === "error");
+  }
+  return userId !== LOCAL_PROFILE_ID && expected.user?.id === userId;
+}
+
 type ModelCommand = Extract<Action, { op: "models" }>;
 type ModelRead = {
   automatic: boolean;

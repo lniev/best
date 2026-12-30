@@ -7,6 +7,8 @@ import { build } from 'vite'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openHistoryClient } from '../../../../src/main/storage/history-client'
+import { LOCAL_PROFILE_SCOPE } from '../../../../src/main/storage/private-profile'
+import { LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
 import { projectTaskMessages } from '../../../../src/shared/task-parts'
 import { openPersistence, type Persistence, type StoredState } from '../../../../src/main/storage/persistence'
 
@@ -92,6 +94,21 @@ function seed(store: Persistence) {
 }
 
 describe.skipIf(typeof process.getuid !== 'function')('history client worker', () => {
+  it('reopens local work in its own worker namespace beside an existing cloud profile', () => {
+    const { root, store } = profile()
+    const local = () => {
+      const current = openHistoryClient(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID, workerPath)
+      stores.add(current)
+      return current
+    }
+    const guest = local()
+    const { state } = seed(guest)
+    expect(guest.directory).not.toBe(store.directory)
+    guest.close()
+    expect(local().load()).toEqual(state)
+    expect(store.load().tasks).toEqual([])
+  })
+
   it('commits immutable preview bytes in the worker and prunes them when their turn is removed', () => {
     const { open, store } = profile()
     const { state, first, second } = seed(store)

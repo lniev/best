@@ -1,4 +1,5 @@
 import { it, expect } from "vitest";
+import { LOCAL_PROFILE_ID } from "../../../../../src/shared/local-profile";
 import {
   canStart,
   defaultChat,
@@ -92,6 +93,16 @@ it("defaultChat retains legitimate cloud", () => {
   expect(
     defaultChat({ defaultAgentId: "cloud", agents: snapshot.agents }),
   ).toBe("cloud");
+});
+
+it("prefers enabled local agents in the device profile without mutating saved defaults", () => {
+  const local = { ...snapshot, userId: LOCAL_PROFILE_ID, defaultAgentId: "cloud" as const };
+  expect(defaultChat(local)).toBe("codex");
+  expect(local.defaultAgentId).toBe("cloud");
+  expect(defaultChat({ ...local, agents: [] })).toBeUndefined();
+  const agents = [...local.agents, makeAgent({ id: "kimi" })];
+  expect(defaultChat({ ...local, agents, defaultAgentId: "kimi" })).toBe("kimi");
+  expect(defaultChat({ ...local, agents, defaultAgentId: "claude" })).toBe("codex");
 });
 
 it("restoreSelection preserves old history", () => {

@@ -6,23 +6,22 @@
 
 ## 安装和运行
 
-使用本机 API 时，先按 [服务端说明](../server/README.md) 配置 `server/.env`、PostgreSQL 和数据库迁移。桌面启动命令不会自动迁移数据库。
+只运行本机 Agent 时，无需登录 Best、启动后端或配置 PostgreSQL。请先安装所需的第三方 Agent，并按该程序的要求完成登录或模型配置。
 
 ```sh
-pnpm --filter desktop... --filter server... install --frozen-lockfile --ignore-scripts
+pnpm --filter desktop... install --frozen-lockfile --ignore-scripts
 pnpm --filter @best/contracts --filter @best/auth-client --filter @best/api-client --filter @best/mcp-client --filter @best/message-core --filter @best/browser-harness run build
-pnpm --filter server run prisma:generate
 pnpm --filter desktop exec install-electron
 pnpm dev:desktop
 ```
 
-根目录的 `pnpm dev:desktop` 先检查 `http://127.0.0.1:4310`。已有 Best API 时直接复用。端口空闲时启动 `pnpm --filter server run dev`，等服务就绪再打开桌面端。端口被其他应用占用时会在终端提示。退出桌面开发命令时只停止本次启动的服务。
+根目录的 `pnpm dev:desktop` 直接启动桌面端。开发时要同时启动本机 Best API，先按[服务端说明](../server/README.md)安装服务端依赖、生成 Prisma Client 并配置数据库，再执行 `pnpm dev:desktop --with-api`。此模式复用已有的本机 Best API，退出时只关闭本次启动的服务。
 
-使用已有的自定义 API 时，设置 `BEST_DESKTOP_API_ORIGIN` 即可跳过本机服务检查和启动。安装时可省略 `--filter server...` 和 Prisma 生成步骤。只启动 Electron 可直接用 `pnpm --filter desktop run dev`。
+首次打开直接进入本机工作台。左下角「登录」和 Best Cloud、个人技能、摘要翻译等云端入口会打开登录弹窗。取消或登录失败时保留本机工作区，成功登录后停止当前本机任务并切换到账号工作区。退出账号会返回本机工作台。本机与账号的项目、授权和历史相互独立，不自动上传或合并。已保存登录时会尝试恢复，服务不可用时可继续使用本机工作台。
 
 上面的安装命令禁用了生命周期脚本，所以要显式编译从 `dist/` 导出的共享包。Electron 45 的 `install-electron` 根据锁定包内的校验和验证本机发行文件，首次运行需要访问官方发行源或已有缓存。开发、预览、目录打包也会调用该命令，已有相同版本时直接复用。根目录的 `pnpm dev` 保持原有服务集合，桌面单独启动。
 
-开发时 electron-vite 在 `127.0.0.1` 提供页面，主进程使用它设置的 `ELECTRON_RENDERER_URL`。生产页面由应用的独立会话在 `https://best.invalid` 提供，静态资源从本机 `out/renderer` 读取。脚本与样式使用同源 `/assets/` 地址，保证刷新会话深链也能加载。页面由主进程设置 CSP。配置 API 后给工作台会话注册插件控制和本机 Agent 两个独立 preload。本机 MCP 仍需原有的签名和部署检查，未启用时工作台没有 MCP 原生接口。
+开发时 electron-vite 在 `127.0.0.1` 提供页面，主进程使用它设置的 `ELECTRON_RENDERER_URL`。生产页面由应用的独立会话在 `https://best.invalid` 提供，静态资源从本机 `out/renderer` 读取。脚本与样式使用同源 `/assets/` 地址，保证刷新会话深链也能加载。页面由主进程设置 CSP。本机 Agent 的 preload 始终注册，插件控制的 preload 仅在配置 API 后注册。本机 MCP 仍需原有的签名和部署检查，未启用时工作台没有 MCP 原生接口。
 
 `BEST_DESKTOP_API_ORIGIN` 只传给主进程，值为可信的 HTTPS 源，不带路径、查询、凭据或片段。仅本机开发或隔离验收可显式使用 `http://127.0.0.1:<端口>`。开发默认 `http://127.0.0.1:4310`，生产未配置时 API 不可用。渲染页面通过相对 `/api/` 路径访问允许的 Best 接口，无需运行 Next。
 
@@ -46,7 +45,7 @@ pnpm dev:desktop
 
 只有原默认项为 Best Local 的账号会自动改选。按注册顺序从 Codex、Claude Code、预置 ACP 程序和自定义 ACP 中选择第一个已启用且检测到的程序。若都不可用，请在「设置 → Agent 管理」中启用或安装一个程序后重新检测。此时不会自动改用 Best Cloud。
 
-1. 使用已配置的 Best 服务登录。打开左下角「设置 → Agent 管理」，可搜索程序、检查状态、设置新会话默认 Agent，或直接点某一行的「新建会话」。
+1. 打开左下角「设置 → Agent 管理」，可搜索程序、检查状态、设置新会话默认 Agent，或直接点某一行的「新建会话」。
 2. 「会话」页左上角显示当前引擎。点名称或「新对话」，选择项目和 Agent。使用本机程序时先点「选择文件夹」，避开主目录、系统目录和符号链接。侧栏按项目列出会话，点会话可以继续聊天。
 3. 输入任务。可填写 1 至 1440 分钟的延迟时间，留空立即开始。从项目旁的「＋」可反复选择相同或不同的 Agent 新建会话。独立会话可并行执行，应用不设固定的并行任务数上限。预约到点后，若会话或目录被占用，会等待可用后再启动。切换工作台页面或最小化窗口不会主动停止任务。
 4. 选定第三方 Agent 后，发送即直接启动。续聊、排队、预约和压缩也不再逐轮确认启动。请在发送前核对当前程序、项目和附件。需要审批时直接在发起任务的聊天输入框上方选择，不再打开额外确认窗口。待确认超时自动拒绝。右键点击本机 Agent 的已完成回复，或聚焦回复后按 `Shift+F10`，选择「交给其他 Agent」。目标会话只填入草稿，检查内容后再发送。
@@ -121,7 +120,7 @@ Best Cloud 的普通会话也支持子智能体。例如「请并行安排两个
 
 - **重新检测**只检查本机可执行文件。可通过「选择程序」指定可信的命令行程序，也可以恢复自动检测。此操作不会下载、安装或更新软件。
 - **检查版本与登录**经本人确认后调用 Codex 或 Claude Code 的状态命令。界面仅展示版本、检查时间和登录状态。若显示未登录，请先用相应 CLI 登录，再回来检查。其他 ACP 程序不会猜测登录状态。
-- **模型列表**。启动并登录后，Best 为所有已启用的可用预置 Agent 准备全局目录。主聊天、侧边聊天和管理中心共用同一份列表。打开菜单或切换项目不会触发启动程序，每条会话独立选择模型。首次无缓存时可先用本机默认模型。
+- **模型列表**。打开工作区后，Best 为所有已启用的可用预置 Agent 准备全局目录。主聊天、侧边聊天和管理中心共用同一份列表。打开菜单或切换项目不会触发启动程序，每条会话独立选择模型。首次无缓存时可先用本机默认模型。
 - **后台更新**。重启时核对缓存的账号和配置摘要，保存已满 6 小时的目录会重新核验。运行中 Codex 与 Claude Code 每 15 分钟更新，Kimi Code 等主要根据配置文件变化更新。Best 每 5 秒及窗口重新获得焦点时检查本机配置。命中变动只更新对应 Agent，丢弃该 Agent 旧账号的迟到结果。
 - **刷新失败**。普通网络错误保留同一账号上次成功的列表。第一次在 30 秒后重试，之后每次加倍，最长 15 分钟。成功后重置等待时间。账号和供应商配置发生变化或程序明确报告未登录时，旧列表先失效。
 - **刷新模型**。手动点击「刷新模型」可以跳过等待，若正在读取则共用该次读取。自选路径、环境变量指定程序和通用 ACP 仍需手动确认。Kiro 没有可靠的本机账号文件信号，仅更新 macOS 钥匙串时也无法从文件变化立即得知，遇到此类情况可手动刷新。

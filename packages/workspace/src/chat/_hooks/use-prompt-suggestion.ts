@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -14,7 +15,7 @@ import type {
 } from "@best/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { chatModelsKey } from "./use-chat-models";
-import { useWorkspaceApi } from "../../api";
+import { WorkspaceApiContext } from "../../api";
 import {
   cloudPrompt,
   localExchange,
@@ -58,7 +59,7 @@ type Options = {
 
 export function usePromptSuggestion(options: Options) {
   const { userId, active, draft, blocked, edit } = options;
-  const { api, auth } = useWorkspaceApi();
+  const services = useContext(WorkspaceApiContext);
   const catalog = useQueryClient();
   const settings = usePredictionSettings(userId);
   const { enabled, model } = settings;
@@ -81,6 +82,7 @@ export function usePromptSuggestion(options: Options) {
   const native = model === "native" || nativeAgent;
   const eligible =
     active &&
+    (!!services || nativeAgent) &&
     enabled &&
     !!turn &&
     !!conversation &&
@@ -107,7 +109,7 @@ export function usePromptSuggestion(options: Options) {
         !empty ||
         !complete ||
         !ready ||
-        String(auth.getSnapshot().user?.id) !== userId ||
+        (services && String(services.auth.getSnapshot().user?.id) !== userId) ||
         signal.aborted
       )
         return null;
@@ -121,6 +123,8 @@ export function usePromptSuggestion(options: Options) {
             )
           : null;
       }
+      if (!services) return null;
+      const { api } = services;
       // Use the existing account catalog once at completion, not on each token.
       // Never send a local exchange when the selected model is unavailable.
       const state = catalog.getQueryState<AvailableModelList>(

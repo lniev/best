@@ -9,6 +9,7 @@ import type {
   LocalCommand,
 } from "@best/contracts";
 import { AgentCatalogRow } from "./agent-catalog-row";
+import { useExtensionSlots } from "../../../session";
 import styles from "./management.module.css";
 
 export type AgentCommand = Extract<
@@ -82,6 +83,7 @@ function catalog({ desktop, models }: AgentManagementProps): Entry[] {
 
 export function AgentManagement(props: AgentManagementProps) {
   const { desktop, onChat, busy } = props;
+  const requestLogin = useExtensionSlots()?.requestLogin;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("全部");
   const [expanded, setExpanded] = useState<DesktopAgentId | undefined>(
@@ -285,9 +287,10 @@ export function AgentManagement(props: AgentManagementProps) {
               Icon={desktop?.Icon}
               models={props.models}
               expanded={expanded === agent.id}
-              toggle={() =>
-                setExpanded(expanded === agent.id ? undefined : agent.id)
-              }
+              toggle={() => {
+                if (agent.id === "cloud" && requestLogin) return requestLogin();
+                setExpanded(expanded === agent.id ? undefined : agent.id);
+              }}
               disabled={disabled}
               isDefault={!!desktop && defaultId === agent.id}
               pending={

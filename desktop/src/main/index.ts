@@ -23,8 +23,8 @@ function start() {
   const requests = new RendererRequests()
   const send: DesktopHost['send'] = (url, init) => backend.fetch(url, init)
   const host = createDesktopHost(config, send)
-  const agents = config.api ? createAgents(origin, config.api) : undefined
-  const tasks = createDesktopTasks(config, send, { hostCall: agents?.pluginHost })
+  const agents = createAgents(origin, config.api)
+  const tasks = createDesktopTasks(config, send, { hostCall: agents.pluginHost })
   const local = createLocalDesktop(config)
   let observe: ReturnType<typeof attachPlugins> | undefined
   if (process.platform === 'darwin' || process.platform === 'win32') {
@@ -32,10 +32,10 @@ function start() {
       type: 'frame', filePath: join(__dirname, '../preload/caption.js'), includeGlobs: [origin + '/*'],
     })
   }
+  renderer.registerPreloadScript({
+    type: 'frame', filePath: join(__dirname, '../preload/agent.js'), includeGlobs: [origin + '/*'],
+  })
   if (config.api) {
-    renderer.registerPreloadScript({
-      type: 'frame', filePath: join(__dirname, '../preload/agent.js'), includeGlobs: [origin + '/*'],
-    })
     renderer.registerPreloadScript({
       type: 'frame', filePath: join(__dirname, '../preload/plugins.js'), includeGlobs: [origin + '/*'],
     })
@@ -43,23 +43,18 @@ function start() {
   let quitting = false
   let window: BrowserWindow | null = null
 
-  if (host || tasks || agents) {
-    app.on('before-quit', event => {
-      if (quitting) {
-        event.preventDefault()
-        return
-      }
-      event.preventDefault()
-      quitting = true
-      requests.cancelAll()
-      void Promise.allSettled([agents?.stop(), local.stop(), host?.stop(), tasks?.stop()]).then(results => {
-        if (results.some(result => result.status === 'rejected')) throw new Error()
-      }).then(() => app.exit(0), () => {
-        console.error('本机服务清理失败')
-        app.exit(1)
-      })
+  app.on('before-quit', event => {
+    event.preventDefault()
+    if (quitting) return
+    quitting = true
+    requests.cancelAll()
+    void Promise.allSettled([agents.stop(), local.stop(), host?.stop(), tasks?.stop()]).then(results => {
+      if (results.some(result => result.status === 'rejected')) throw new Error()
+    }).then(() => app.exit(0), () => {
+      console.error('本机服务清理失败')
+      app.exit(1)
     })
-  }
+  })
 
   renderer.setPermissionCheckHandler(() => false)
   renderer.setPermissionRequestHandler((_contents, _permission, reply) => reply(false))
@@ -81,9 +76,7 @@ function start() {
   renderer.webRequest.onCompleted(({ id }) => requests.finish(id, false))
   renderer.webRequest.onErrorOccurred(({ id }) => requests.finish(id, true))
 
-  const preview = (request: Request) => agents
-    ? servePreview(request, origin, agents.visualization)
-    : Response.error()
+  const preview = (request: Request) => servePreview(request, origin, agents.visualization)
   if (development) renderer.protocol.handle('https', preview)
   renderer.protocol.handle(development ? 'http' : 'https', async (request) => {
     try {
@@ -136,13 +129,24 @@ function start() {
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     syncCaptionTheme(window, origin)
     host?.attach(window)
-    agents?.attach(window)
+    agents.attach(window)
+    contents.ipc.handle('agent:startup', async (event, ...args) => {
+      if (!config.api || args.length || event.sender !== contents ||
+          event.senderFrame !== contents.mainFrame ||
+          !contents.mainFrame.url.startsWith(origin + '/')) return 'offline'
+      // A fresh install needs no network round trip. Only the normal refresh
+      // endpoint can turn an existing HttpOnly cookie into an account session.
+      const cookies = await backend.cookies.get({
+        url: config.api + '/api/auth/refresh', name: 'best_refresh',
+      })
+      return cookies.length ? 'restore' : 'local'
+    })
     if (config.api) {
       const binding = local.attach(window, tasks)
       const forward = attachPlugins(window, config, process.env, binding.bridge)
       observe = send => {
         const dispatch = binding.observe(forward(send))
-        return agents?.observe(dispatch) ?? dispatch
+        return agents.observe(dispatch)
       }
     }
     contents.on('will-frame-navigate', (event) => {

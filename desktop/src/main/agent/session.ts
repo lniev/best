@@ -1,9 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { openHistoryClient } from '../storage/history-client'
+import { LOCAL_PROFILE_SCOPE } from '../storage/private-profile'
+import { LOCAL_PROFILE_ID } from '../../shared/local-profile'
 import { AgentManager, type ManagerOptions } from '../tasks/manager'
 import { createTerminalServices } from '../terminal/services'
 import { createPluginTools } from '../plugins/agent-tools'
-import { AgentError } from './errors'
+import { AgentError, ensure } from './errors'
 import { adapters } from './registry'
 import type { CloudConnection } from '../computer-use/cloud-client'
 
@@ -18,24 +20,25 @@ function openTerminalServices(directory: string | undefined) {
 
 export function openAgentSession(
   profile: string,
-  api: string,
-  token: () => string,
+  cloud: CloudConnection | undefined,
   options: Omit<ManagerOptions, 'engines' | 'refreshEngines' | 'persistence' | 'terminalServices' | 'pluginTools' | 'cloud'>,
 ) {
+  ensure((options.userId === LOCAL_PROFILE_ID) === !cloud)
   // Keep the previous in-memory lifecycle where POSIX permissions are unavailable.
-  const store = process.platform === 'win32' ? undefined : openHistoryClient(profile, api, options.userId)
+  const store = process.platform === 'win32'
+    ? undefined
+    : openHistoryClient(profile, cloud?.api ?? LOCAL_PROFILE_SCOPE, options.userId)
   try {
     const persistence = store && { store, state: store.load() }
-    const device = persistence?.state.device ?? {
+    const pluginTools = cloud && createPluginTools(cloud.api, cloud.token, persistence?.state.device ?? {
       deviceId: randomUUID(),
       deviceSecret: randomBytes(32).toString('hex'),
-    }
+    })
     const terminalServices = openTerminalServices(store?.directory)
-    const pluginTools = createPluginTools(api, token, device)
     const refreshEngines: NonNullable<ManagerOptions['refreshEngines']> = adapters
-    const cloud: CloudConnection = { api, token }
     return new AgentManager({
       ...options,
+      ...(!cloud && { chooseBackendDirectory: undefined, publishComputerUse: undefined }),
       cloud,
       engines: refreshEngines(persistence?.state.agentPreferences?.paths ?? {}),
       refreshEngines,

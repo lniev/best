@@ -17,6 +17,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { TaskJournal } from '../../../../src/main/storage/task-journal'
+import { LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
+import { LOCAL_PROFILE_SCOPE } from '../../../../src/main/storage/private-profile'
 import type { HostAdapter } from '../../../../src/main/agent/registry'
 import {
   openPersistence,
@@ -155,6 +157,21 @@ local('keeps concurrent tool outputs separate after saving and reopening older h
     { seq: 2, kind: 'output', text: 'left', activity: first },
     { seq: 3, kind: 'output', text: 'right', activity: second },
   ])
+})
+
+local('keeps local history and grants separate from every authenticated account', () => {
+  const { store, open } = profile()
+  const guest = open(LOCAL_PROFILE_ID, LOCAL_PROFILE_SCOPE)
+  const saved = sample(guest.load())
+  guest.save(saved)
+  guest.close()
+  expect(open(LOCAL_PROFILE_ID, LOCAL_PROFILE_SCOPE).load()).toEqual(saved)
+  expect(store.load().tasks).toEqual([])
+  expect(store.load().projects).toEqual([])
+  expect(store.load().device).not.toEqual(saved.device)
+  expect(() => store.save(saved)).toThrow()
+  expect(() => open(LOCAL_PROFILE_ID)).toThrow()
+  expect(() => open(1, LOCAL_PROFILE_SCOPE)).toThrow()
 })
 
 local('isolates account, server and profile and rejects stale or cross-bound writes', () => {

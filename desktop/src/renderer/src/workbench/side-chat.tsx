@@ -15,6 +15,7 @@ import { manualGuideCommand, useAutoGuide } from "../agent/auto-guide";
 import { chatTurns, QueuedMessages } from "../agent/queued-messages";
 import { effectiveOptions, type ModelOptions } from "../agent/model-options";
 import { getLocalAgent } from "@best/desktop-sdk";
+import { useExtensionSlots } from "@best/workspace/session";
 import type { LocalProject, LocalSnapshot, LocalTask } from "@best/desktop-sdk";
 import {
   usePromptSuggestion,
@@ -117,6 +118,7 @@ function Chat({
   onComputer,
   currentConversationId,
 }: Props) {
+  const requestLogin = useExtensionSlots()?.requestLogin;
   const [cloud, setCloud] = useState<boolean | string>(false);
   const available = snapshot.agents.filter(canStart);
   const initialAgentId =
@@ -521,7 +523,7 @@ function Chat({
     }
   }
 
-  if (cloud) {
+  if (cloud && !requestLogin) {
     const request = getLocalAgent()?.projectFiles;
     // Moving a conversation out of this pane's project revokes its file input.
     const belongsHere = cloud === true || cloudProjects?.get(cloud) === project.id;
@@ -562,7 +564,11 @@ function Chat({
             }
             value={agentId ?? ""}
             onChange={(event) => {
-              if(event.target.value==="cloud"){setCloud(true);return}
+              if (event.target.value === "cloud") {
+                if (requestLogin) requestLogin();
+                else setCloud(true);
+                return;
+              }
               const next = available.find(
                 (item) => item.id === event.target.value,
               );

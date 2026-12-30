@@ -14,6 +14,11 @@ import {
 } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { ensure } from '../agent/errors'
+import { LOCAL_PROFILE_ID } from '../../shared/local-profile'
+
+// A storage/partition name, never a server origin. Local history stays on this
+// device even if a subsequent launch changes or omits the Best API endpoint.
+export const LOCAL_PROFILE_SCOPE = 'best-local-profile'
 
 // Adapted from Orca's shared/secure-storage/owned-private-directory.ts and
 // main/sqlite/harden-database-files.ts (MIT, desktop/third-party/orca-LICENSE.txt).
@@ -41,18 +46,23 @@ function keyStamp(info: BigIntStats) {
 
 export function openPrivateProfile(root: string, api: string, userId: number) {
   ensure(typeof process.getuid === 'function' && Number.isSafeInteger(userId) && userId > 0)
-  const origin = new URL(api)
-  ensure(
-    origin.origin === api &&
-      (origin.protocol === 'https:' || (origin.protocol === 'http:' && origin.hostname === '127.0.0.1')),
-  )
+  if (userId === LOCAL_PROFILE_ID) ensure(api === LOCAL_PROFILE_SCOPE)
+  else {
+    const origin = new URL(api)
+    ensure(
+      origin.origin === api &&
+        (origin.protocol === 'https:' || (origin.protocol === 'http:' && origin.hostname === '127.0.0.1')),
+    )
+  }
   ensure(isAbsolute(root) && !/\.asar(\/|$)/i.test(root))
   const profile = realpathSync.native(root)
   const selected =
     process.platform === 'darwin' ? resolve(root).replace(/^\/(?=tmp\/|var\/)/, '/private/') : resolve(root)
   ensure(profile.normalize() === selected.normalize())
   const base = owned(lstatSync(profile, { bigint: true }), 'root')
-  const scope = JSON.stringify(['best.desktop.local', api, userId])
+  const scope = userId === LOCAL_PROFILE_ID
+    ? JSON.stringify(['best.desktop.guest', userId])
+    : JSON.stringify(['best.desktop.local', api, userId])
   const directory = join(profile, 'agent-' + createHash('sha256').update(scope).digest('hex'))
   const path = join(directory, 'history.sqlite')
   const secret = join(directory, 'history.key')

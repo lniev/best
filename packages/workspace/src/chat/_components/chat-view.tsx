@@ -22,6 +22,7 @@ import type { AgentChatSlots } from "../../session";
 import { ChatComposer } from "./chat-composer";
 import { ChatMessages } from "./chat-messages";
 import { History } from "./conversation-history";
+import { SidebarDivider, useSidebarWidth } from "./sidebar-divider";
 import { FileLibrary } from "./file-library";
 import { TemporaryChat } from "./temporary-chat";
 import { CloudInspectorBlocked } from "./cloud-inspector";
@@ -32,65 +33,6 @@ import styles from "./chat.module.css";
 const ResourceSpace = lazy(() =>
   import("./resource-space").then((m) => ({ default: m.ResourceSpace })),
 );
-
-const defaultWidth = 252;
-const minimumWidth = 188;
-
-function SidebarDivider({
-  width,
-  max,
-  change,
-}: {
-  width: number;
-  max: number;
-  change(value: number): void;
-}) {
-  const start = useRef<number | null>(null);
-  function resize(value: number) {
-    change(Math.min(max, Math.max(minimumWidth, Math.round(value))));
-  }
-  return (
-    <div
-      className={styles.divider}
-      role="separator"
-      aria-label="调整项目栏宽度"
-      aria-orientation="vertical"
-      aria-valuemin={minimumWidth}
-      aria-valuemax={max}
-      aria-valuenow={width}
-      title="拖动调整宽度，双击恢复默认"
-      tabIndex={0}
-      onDoubleClick={() => change(defaultWidth)}
-      onPointerDown={(event) => {
-        if (event.button || !event.isPrimary) return;
-        event.preventDefault();
-        start.current = event.clientX - width;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        if (
-          start.current !== null &&
-          event.currentTarget.hasPointerCapture(event.pointerId)
-        )
-          resize(event.clientX - start.current);
-      }}
-      onLostPointerCapture={() => {
-        start.current = null;
-      }}
-      onKeyDown={(event) => {
-        const value = {
-          ArrowLeft: width - 12,
-          ArrowRight: width + 12,
-          Home: minimumWidth,
-          End: max,
-        }[event.key];
-        if (typeof value !== "number") return;
-        event.preventDefault();
-        resize(value);
-      }}
-    />
-  );
-}
 
 export function ChatView({
   visible,
@@ -127,12 +69,10 @@ export function ChatView({
   const heading = useRef<HTMLDivElement>(null);
   const selected = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [preferredWidth, setWidth] = useState(defaultWidth);
-  const [maxWidth, setMaxWidth] = useState(400);
+  const sidebarSize = useSidebarWidth(!!desktopBar);
   const [showResults, setShowResults] = useState(false);
   const [temporary, setTemporary] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const width = Math.min(preferredWidth, maxWidth);
   const desktop = !!desktopBar;
   const cloudBusy = props.sending || !!props.confirmation || !!props.queue?.items.length;
   const scope = conversationId ?? props.draftSlot ?? "";
@@ -147,17 +87,6 @@ export function ChatView({
   const temp = temporary && visible && !local;
   const canAttach =
     !cloudBusy && !local && !temp && !props.loadingMessages && !!props.onAttachmentsChange;
-  useEffect(() => {
-    if (!desktop) return;
-    function measure() {
-      setMaxWidth(
-        Math.max(minimumWidth, Math.min(400, window.innerWidth - 52 - 380)),
-      );
-    }
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [desktop]);
   const useDrawer = mobile && !desktopBar;
   const compact = useDrawer || (collapsed && !showResults);
   const resourceTarget = String(local) + ":" + String(agentSlots?.resourceReveal);
@@ -378,9 +307,7 @@ export function ChatView({
           }
         }
       />
-      {desktopBar && (
-        <SidebarDivider width={width} max={maxWidth} change={setWidth} />
-      )}
+      {desktopBar && <SidebarDivider {...sidebarSize} />}
     </aside>
   );
 
@@ -502,7 +429,7 @@ export function ChatView({
       data-unified={!!agentSlots || undefined}
       style={
         desktop
-          ? ({ "--history-width": width + "px" } as CSSProperties)
+          ? ({ "--history-width": sidebarSize.width + "px" } as CSSProperties)
           : undefined
       }
     >

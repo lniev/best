@@ -1,0 +1,104 @@
+import { isValidElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import type { LocalAgentBridge, LocalSnapshot } from "@best/desktop-sdk";
+import { WorkspaceProvider, type AgentChatSlots } from "@best/workspace/session";
+import { LOCAL_PROFILE_ID } from "../../../../../src/shared/local-profile";
+import { AgentWorkspace } from "../../../../../src/renderer/src/agent/panel";
+import { AgentPicker } from "../../../../../src/renderer/src/agent/agent-picker";
+import { ModelCatalog } from "../../../../../src/renderer/src/agent/chat-model-picker";
+import { createSidebarSource } from "../../../../../src/renderer/src/agent/sidebar-source";
+import { SideChat } from "../../../../../src/renderer/src/workbench/side-chat";
+
+function localWorkspace(authorized = true, managing = false) {
+  const project = {
+    id: "project", name: "Atlas", kind: "folder", favorite: false,
+    lastOpenedAt: 0, authorized,
+  } as const;
+  const snapshot: LocalSnapshot = {
+    userId: LOCAL_PROFILE_ID,
+    revision: 1,
+    defaultAgentId: "cloud",
+    projects: [project],
+    tasks: [],
+    agents: [{
+      id: "codex", name: "Codex", available: true, enabled: true,
+      resume: true, models: [{ id: "default", name: "默认" }],
+    }],
+  };
+  const requestLogin = vi.fn();
+  const send = vi.fn(async () => undefined);
+  const cloudAction = vi.fn();
+  const sidebar = createSidebarSource();
+  sidebar.update(snapshot);
+  let frame: AgentChatSlots | undefined;
+  const html = renderToStaticMarkup(
+    <WorkspaceProvider extensionSlots={{ requestLogin }}>
+      <ModelCatalog.Provider value={{ snapshot, send, reads: undefined, listing: false }}>
+        <AgentWorkspace
+          bridge={{} as LocalAgentBridge}
+          userId={LOCAL_PROFILE_ID}
+          requestLogin={requestLogin}
+          active local managing={managing} cloudBusy={false}
+          checkingModels={false} reloadModels={cloudAction}
+          snapshot={snapshot} sending={false} send={send} git={vi.fn()}
+          sidebarSource={sidebar} terminalLive={vi.fn()} issue={null}
+          cloud={{
+            current: null, history: [], draftSlot: "new", title: null,
+            select: cloudAction, setProjectFiles: cloudAction,
+          }}
+          onApprovalChange={vi.fn()} openChat={cloudAction}
+          openManager={vi.fn()} newCloudChat={cloudAction}
+          render={(slots) => {
+            frame = slots;
+            return <>{slots?.picker}{managing ? slots?.manager : slots?.thread}</>;
+          }}
+        />
+        {!managing && <SideChat
+          active project={project} snapshot={snapshot} disabled={false}
+          send={send} onPreview={vi.fn()} onTitle={vi.fn()} onQuote={vi.fn()}
+        />}
+      </ModelCatalog.Provider>
+    </WorkspaceProvider>,
+  );
+  expect(frame).toBeDefined();
+  expect(requestLogin).not.toHaveBeenCalled();
+  expect(cloudAction).not.toHaveBeenCalled();
+  return { html, frame: frame!, requestLogin, cloudAction, send };
+}
+
+it("renders primary and side local composers without cloud API context or cloud project access", () => {
+  const { html, frame, requestLogin, cloudAction, send } = localWorkspace();
+  expect(html).toContain("本机 Agent 会话");
+  expect(html).toContain("侧边聊天 Agent");
+  expect(html).toContain("Codex");
+  expect(html.match(/<textarea\b/g)).toHaveLength(2);
+  expect(frame.resourceProjects).toBeUndefined();
+  const picker = frame.picker;
+  if (!isValidElement<ComponentProps<typeof AgentPicker>>(picker)) throw new Error("missing picker");
+  picker.props.start("cloud", "project");
+  expect(requestLogin).toHaveBeenCalledOnce();
+  expect(cloudAction).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("preserves local authorization requirements and keeps account-free Agent management usable", () => {
+  expect(localWorkspace(false).html).toContain("请重新选择原文件夹");
+  const { html } = localWorkspace(true, true);
+  expect(html).toContain("默认 Agent");
+  expect(html).toContain("Codex 启用状态");
+  expect(html).toMatch(/<option[^>]*value="codex"[^>]*selected/);
+  expect(html).not.toMatch(/<option[^>]*value="cloud"[^>]*selected/);
+});
+
+it("offers login for device control without mounting any device or permission actions", () => {
+  const { frame, requestLogin } = localWorkspace();
+  const html = renderToStaticMarkup(
+    <WorkspaceProvider extensionSlots={{ requestLogin }}>
+      {frame.computerSettings}
+    </WorkspaceProvider>,
+  );
+  expect(html).toContain("登录 Best");
+  expect(html).not.toMatch(/刷新电脑操作状态|正在读取|启用电脑操作|role="switch"/);
+  expect(requestLogin).not.toHaveBeenCalled();
+});

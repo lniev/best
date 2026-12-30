@@ -28,7 +28,7 @@ Best Cloud → Codex App Server → ACP → Claude Agent SDK → 多 Agent 交�
 ### 已落地的接入点
 
 - [注册与检测](../../desktop/src/main/agent/registry.ts)根据本机配置构造适配器。Codex 通过 App Server 和 JSON-RPC 交互。Claude Code 使用官方 SDK。ACP 使用官方 TypeScript SDK 和本机命令配置。安装与运行限制见[桌面说明](../../desktop/README.md#多-agent-使用说明)。
-- [任务管理器](../../desktop/src/main/tasks/manager.ts)按登录身份托管项目、原生会话标识、事件、审批与取消。Best Cloud 直接沿用[原有聊天传输](../../packages/workspace/src/chat/_lib/chat-transport.ts)，保持身份、技能、审批和流式消息兼容。
+- [任务管理器](../../desktop/src/main/tasks/manager.ts)按本机或账号身份托管项目、原生会话标识、事件、审批与取消。Best Cloud 直接沿用[原有聊天传输](../../packages/workspace/src/chat/_lib/chat-transport.ts)，保持身份、技能、审批和流式消息兼容。
 - 移植了 Orca 1.4.214 的 [NDJSON 分帧](../../desktop/src/main/agent/adapters/codex/orca/json-stream/main-process-ndjson-framer.ts)、文本处理和 Codex 字段读取，沿用其部分 ACP 启动参数。相关[来源声明](../../desktop/third-party/orca-LICENSE.txt)随应用打包。Best 自行管理用户身份与任务，不依赖 Orca 常驻运行。
 - 本机面板支持把已完成回答放入另一引擎的新会话草稿，以及一次性延迟启动。支持重启后读取历史、核验已记住的项目授权和续接原生会话。支持不同项目和独立工作树并行执行。未提供跨电脑接管、常驻守护进程或周期调度。
 
@@ -193,7 +193,7 @@ Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `ll
 
 ### 本机持久化和恢复
 
-[登录生命周期](../../desktop/src/main/agent/index.ts)在认证完成、旧实例退出后按需建立[本机会话管理器](../../desktop/src/main/agent/session.ts)。[持久层](../../desktop/src/main/storage/persistence.ts)使用 Node.js 内置 SQLite，按 Electron 配置目录、Best API 源与用户 ID 隔离。数据库使用单写者事务，[存储线程](../../desktop/src/main/storage/history-worker.ts)独占 SQLite，在工作线程校验、序列化并只写入有变化的记录和索引。项目、任务和原生会话标识分别存储。流式文本每 200 毫秒合并活跃任务异步提交，保留一批写入中和一批待处理数据。绑定线程、授权、终态和退出时等待写入确认。异常退出可能丢失尚未刷盘的最后一段增量。
+[登录生命周期](../../desktop/src/main/agent/index.ts)在打开独立本机资料或完成登录并等待旧实例退出后按需建立[本机会话管理器](../../desktop/src/main/agent/session.ts)。[持久层](../../desktop/src/main/storage/persistence.ts)使用 Node.js 内置 SQLite，在同一 Electron 配置目录内，账号数据按 Best API 源与用户 ID 隔离。本机工作台使用独立的设备存储目录，保留的本机标识仅用于本机快照、偏好和存储，不能作为 Best 身份使用。数据库使用单写者事务，[存储线程](../../desktop/src/main/storage/history-worker.ts)独占 SQLite，在工作线程校验、序列化并只写入有变化的记录和索引。项目、任务和原生会话标识分别存储。流式文本每 200 毫秒合并活跃任务异步提交，保留一批写入中和一批待处理数据。绑定线程、授权、终态和退出时等待写入确认。异常退出可能丢失尚未刷盘的最后一段增量。
 
 [SQLite 事务](../../desktop/src/main/storage/sqlite.ts)、[私有目录检查](../../desktop/src/main/storage/private-profile.ts)和 [Codex 恢复](../../desktop/src/main/agent/adapters/codex/index.ts)按 Orca 1.4.214 的实现适配。数据库和密钥文件各自限制为系统账号可读写。密钥与数据库同处私有目录，不提供针对该系统账号下其他程序的隔离。当前 Windows 仍使用内存模式。
 

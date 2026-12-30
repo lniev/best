@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { test } from "node:test";
+import { createElement, Fragment, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { LocalAgentPanelProps } from "../../../src/session";
+
+register("./local-workspace-loader.mjs", import.meta.url);
+const { LocalWorkspace } = await import("../../../src/_components/local-workspace.tsx");
+const { WorkspaceProvider } = await import("../../../src/session.tsx");
+
+for (const platform of ["darwin", "win32"]) {
+  test("local-only workspace mounts the desktop slots without an API on " + platform, (t) => {
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { documentElement: { dataset: { bestDesktop: platform } } },
+    });
+    t.after(() => { Reflect.deleteProperty(globalThis, "document"); });
+    const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected cloud request"));
+    const login = t.mock.fn();
+    const userId = 7;
+    let panel!: LocalAgentPanelProps;
+    const provider: ComponentProps<typeof WorkspaceProvider> = {
+      children: createElement(LocalWorkspace, { userId, onLogin: login }),
+      extensionSlots: {
+        localAgent(props) {
+          panel = props;
+          return props.render({
+            title: "本机标题",
+            picker: "选择 Agent",
+            projects(query, rows) {
+              assert.equal(query, "");
+              assert.deepEqual(rows, []);
+              return "本机项目";
+            },
+            workbench(content, heading, covered) {
+              assert.equal(covered, false);
+              return createElement(Fragment, null, heading, content, "本机工具面板");
+            },
+            thread: "本机对话内容",
+            manager: "管理面板",
+            onNew: t.mock.fn(),
+            newLabel: "选择 Agent 新建对话",
+          });
+        },
+      },
+    };
+    const html = renderToStaticMarkup(createElement(WorkspaceProvider, provider));
+    assert.equal(panel.userId, userId);
+    assert(panel.local && panel.active && !panel.managing && !panel.cloudBusy);
+    assert.equal(panel.cloud.current, null);
+    assert.deepEqual(panel.cloud.history, []);
+    assert.match(html, new RegExp('data-caption="' + platform + '"'));
+    assert.match(html, platform === "darwin" ? /Meta\+K/ : /Control\+K/);
+    for (const label of ["选择 Agent", "新对话", "搜索项目和会话", "本机项目", "本机标题",
+      "本机对话内容", "本机工具面板", "调整项目栏宽度", "切换浅色主题", "登录"])
+      assert(html.includes(label), label);
+    assert.doesNotMatch(html, /退出登录|当前登录账号|当前账号|管理面板|正在加载对话/);
+    assert.equal(login.mock.callCount(), 0);
+    panel.requestLogin?.();
+    panel.openChat(false);
+    panel.newCloudChat?.();
+    panel.cloud.select("unused");
+    panel.reloadModels();
+    assert.equal(login.mock.callCount(), 5);
+    assert.equal(fetch.mock.callCount(), 0);
+  });
+}

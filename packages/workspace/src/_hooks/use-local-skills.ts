@@ -26,7 +26,9 @@ type State = {
 
 export function useLocalSkills() {
   const { auth, session } = useSession();
-  const bridge = useExtensionSlots()?.localSkills;
+  const slots = useExtensionSlots();
+  const bridge = slots?.localSkills;
+  const local = !!slots?.requestLogin;
   const epochRef = useRef(0);
   const mountedRef = useRef(false);
   const [generation, setGeneration] = useState(0);
@@ -40,8 +42,10 @@ export function useLocalSkills() {
 
   const isLiveSession = useCallback(
     (target: SessionValue) =>
-      target.status === "authenticated" && auth?.getSnapshot() === target,
-    [auth],
+      auth?.getSnapshot() === target && (local
+        ? target.status === "anonymous" || target.status === "error"
+        : target.status === "authenticated"),
+    [auth, local],
   );
   const synced = state.session === session && state.generation === generation;
   const live = isLiveSession(session);

@@ -72,6 +72,8 @@ if (
     if (!navigator.userActivation.isActive || !document.hasFocus()) throw new Error('请在本机窗口重新点击')
   }
   const bridge: LocalAgentBridge = {
+    startup: () => ipcRenderer.invoke('agent:startup'),
+    openLocal: async () => (await ipcRenderer.invoke('agent:open-local')) === true,
     promptSuggestion: input => ipcRenderer.invoke('agent:prompt-suggestion', input),
     async request(command) {
       if (command.op !== 'snapshot') userAction()

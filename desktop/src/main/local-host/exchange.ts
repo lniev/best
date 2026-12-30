@@ -1,5 +1,6 @@
 import { request } from 'node:https'
 import { loginResponseSchema, successResponseSchema } from '@best/contracts'
+import { LOCAL_PROFILE_ID } from '../../shared/local-profile'
 import { check, token, uuid } from '../device/channel'
 import type { Deployment } from './deployment'
 import { identity, type Settings } from './vault'
@@ -19,7 +20,7 @@ export function readLogin(value: unknown): Login {
   const parts = accessToken.split('.')
   check(parts.length === 3 && parts.every(part => /^[a-zA-Z0-9_-]+$/.test(part)))
   const { sid, sub, exp } = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
-  check(user.id > 0 && sub === String(user.id) && uuid(sid) && Number.isSafeInteger(exp) &&
+  check(user.id > 0 && user.id !== LOCAL_PROFILE_ID && sub === String(user.id) && uuid(sid) && Number.isSafeInteger(exp) &&
     exp * 1000 > Date.now() && exp * 1000 <= Date.now() + 960_000)
   return Object.freeze({ userId: user.id, username: user.username, accessToken, sessionId: sid, expiresAt: exp * 1000 })
 }

@@ -25,6 +25,7 @@ import {
   ListTree,
 } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
+import { useExtensionSlots } from "@best/workspace/session";
 import { GuideContext, resolveGuideSource } from "./guide-context";
 import { useLearning } from "./code-guide/use-learning";
 import { useStableAction } from "../agent/use-turn-actions";
@@ -175,6 +176,7 @@ export function Workbench({
   onReview,
   reviewImages,
 }: Props) {
+  const requestLogin = useExtensionSlots()?.requestLogin;
   // Choosing a checkout for a local tool must not replace the cloud conversation.
   const [linkedProject, linkProject] = useState(cloudProject);
   const cloudScopeKey = current.kind === "cloud"
@@ -311,7 +313,7 @@ export function Workbench({
         ? "9+"
         : String(Math.floor(dueCount))
       : undefined;
-  const computerUse = !!bridge.computerUse;
+  const computerUse = !!bridge.computerUse || !!requestLogin;
   const guideHint = dueBadge ? `${dueCount} 个知识点待复习` : "";
   const computerTab = right && selected?.kind === "computer";
   const infoOpen = right && selected?.kind === "info";
@@ -1072,6 +1074,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
     privateMode?: boolean,
   ) {
     if (blocked) return;
+    if (kind === "computer" && requestLogin) return requestLogin();
     if (kind === "guide") {
       if (!canOpenGuide || !focused) return;
       revealTool(

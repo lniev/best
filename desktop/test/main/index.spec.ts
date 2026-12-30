@@ -17,7 +17,12 @@ it('owns one sandboxed window and recreates it without registering a second prot
   })
   const windows: TestWindow[] = []
   class TestWindow extends EventEmitter {
-    webContents = Object.assign(new EventEmitter(), { id: 42, ipc: new EventEmitter(), setWindowOpenHandler: vi.fn() })
+    static fromWebContents() { return undefined }
+    webContents = Object.assign(new EventEmitter(), {
+      id: 42, ipc: Object.assign(new EventEmitter(), { handle: vi.fn() }),
+      mainFrame: { url: localOrigin + '/' }, isDestroyed: () => false,
+      setWindowOpenHandler: vi.fn(), send: vi.fn(),
+    })
     loadURL = vi.fn(async () => {})
     focus = vi.fn()
     isDestroyed = () => false
@@ -42,6 +47,14 @@ it('owns one sandboxed window and recreates it without registering a second prot
     })
     expect(window.options.webPreferences?.preload).toBeUndefined()
     expect(window.loadURL).toHaveBeenCalledWith(localOrigin + '/')
+    const ipc = window.webContents.ipc.handle.mock.calls
+    expect(ipc.map(([name]) => name)).toContain('agent:open-local')
+    const startup = ipc.find(([name]) => name === 'agent:startup')![1]
+    await expect(startup({ sender: window.webContents, senderFrame: window.webContents.mainFrame }))
+      .resolves.toBe('offline')
+    expect(renderer.registerPreloadScript).toHaveBeenCalledWith({
+      type: 'frame', filePath: expect.stringMatching(/[/\\]preload[/\\]agent\.js$/), includeGlobs: [localOrigin + '/*'],
+    })
     expect(window.webContents.setWindowOpenHandler.mock.calls[0][0]()).toEqual({ action: 'deny' })
     const preventDefault = vi.fn()
     for (const event of ['will-frame-navigate', 'will-redirect', 'will-attach-webview']) {
@@ -65,12 +78,13 @@ it('owns one sandboxed window and recreates it without registering a second prot
     expect(windows).toHaveLength(2)
     expect(renderer.protocol.handle).toHaveBeenCalledOnce()
     if (process.platform === 'darwin' || process.platform === 'win32') {
-      expect(renderer.registerPreloadScript).toHaveBeenCalledExactlyOnceWith({
+      expect(renderer.registerPreloadScript).toHaveBeenCalledTimes(2)
+      expect(renderer.registerPreloadScript).toHaveBeenCalledWith({
         type: 'frame', filePath: expect.stringMatching(/[/\\]preload[/\\]caption\.js$/), includeGlobs: [localOrigin + '/*'],
       })
       expect(windows[1].options.titleBarStyle).toBe('hidden')
     } else {
-      expect(renderer.registerPreloadScript).not.toHaveBeenCalled()
+      expect(renderer.registerPreloadScript).toHaveBeenCalledTimes(1)
       expect(windows[1].options.titleBarStyle).toBeUndefined()
     }
     expect(fromPartition.mock.calls[0][0]).not.toBe(fromPartition.mock.calls[1][0])

@@ -10,6 +10,7 @@ import {
 } from "@best/contracts";
 import { BookOpen, Plus, RefreshCw, Search, X } from "lucide-react";
 import {
+  useContext,
   useEffect,
   useEffectEvent,
   useId,
@@ -17,7 +18,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWorkspaceApi } from "../../api";
+import { WorkspaceApiContext } from "../../api";
+import { useExtensionSlots, useSession } from "../../session";
 import { fetchSkill, fetchSkills } from "../../_lib/skill-api";
 import { useLocalSkills } from "../../_hooks/use-local-skills";
 import styles from "./agent-skill-picker.module.css";
@@ -39,8 +41,10 @@ export function AgentSkillPicker({
   onClose,
   onSelectLocal,
 }: Props) {
-  const { api, auth } = useWorkspaceApi();
-  const [owner] = useState(() => auth.getSnapshot());
+  const services = useContext(WorkspaceApiContext);
+  const { auth, session } = useSession();
+  const requestLogin = useExtensionSlots()?.requestLogin;
+  const [owner] = useState(session);
   const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | undefined>(undefined);
@@ -49,7 +53,7 @@ export function AgentSkillPicker({
   const [preview, select] = useState<Preview>();
   const [{ search, revision }, filter] = useState({ search: "", revision: 0 });
   const [ready, setReady] = useState(0);
-  const [source, setSource] = useState<"personal" | "local">("personal");
+  const [source, setSource] = useState<"personal" | "local">(requestLogin ? "local" : "personal");
   const [localSearch, setLocalSearch] = useState("");
   const [localPreview, selectLocal] = useState<LocalPreview>();
   const [localError, reportLocal] = useState("");
@@ -73,19 +77,19 @@ export function AgentSkillPicker({
     dialog.showModal();
     input.current?.focus();
     const check = () => {
-      if (!owner.user || auth.getSnapshot() !== owner) {
+      if ((!owner.user && !requestLogin) || auth?.getSnapshot() !== owner) {
         request.current?.abort();
         dismiss();
       }
     };
-    const unsubscribe = auth.subscribe(check);
+    const unsubscribe = auth?.subscribe(check);
     check();
     return () => {
       request.current?.abort();
-      unsubscribe();
+      unsubscribe?.();
       dialog.close();
     };
-  }, [auth, owner]);
+  }, [auth, owner, requestLogin]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -102,11 +106,13 @@ export function AgentSkillPicker({
       revision,
     ],
     enabled:
-      source === "personal" && !!owner.user && term !== undefined && !waiting,
+      !!services && source === "personal" && !!owner.user && term !== undefined && !waiting,
     initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) =>
-      fetchSkills(
-        api,
+    queryFn: ({ signal, pageParam }) => {
+      if (!services || !owner.user || auth?.getSnapshot() !== owner)
+        throw new Error("请先登录 Best");
+      return fetchSkills(
+        services.api,
         {
           enabled: true,
           search: term || undefined,
@@ -114,7 +120,8 @@ export function AgentSkillPicker({
           limit: 20,
         },
         signal,
-      ),
+      );
+    },
     getNextPageParam: (page) => page.nextCursor,
     retry: false,
     staleTime: 0,
@@ -149,14 +156,14 @@ export function AgentSkillPicker({
   // An explicit choice loads the instructions. Recheck the reviewed revision
   // on attachment, keeping tool permissions and referenced files out of the draft.
   async function read(row: SkillSummary | Preview, reviewed?: Preview) {
-    if (request.current || auth.getSnapshot() !== owner) return;
+    if (!services || !owner.user || request.current || auth?.getSnapshot() !== owner) return;
     const op = new AbortController();
     request.current = op;
     setBusy(true);
     report("");
     if (!reviewed) select(undefined);
     try {
-      const skill = await fetchSkill(api, row.id, op.signal);
+      const skill = await fetchSkill(services.api, row.id, op.signal);
       if (op.signal.aborted || auth.getSnapshot() !== owner) return;
       const { id, version, name, slug, instructions } = skill;
       if (
@@ -214,7 +221,7 @@ export function AgentSkillPicker({
       source !== "local" ||
       row.enabled === false ||
       request.current ||
-      auth.getSnapshot() !== owner ||
+      auth?.getSnapshot() !== owner ||
       !localRef.current.available ||
       localRef.current.loading ||
       localRef.current.error
@@ -308,6 +315,11 @@ export function AgentSkillPicker({
   }
 
   function changeSource(next: "personal" | "local") {
+    if (next === "personal" && requestLogin) {
+      close();
+      requestLogin();
+      return;
+    }
     if (next === source) return;
     epoch.current++;
     request.current?.abort();

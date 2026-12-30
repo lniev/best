@@ -1,4 +1,4 @@
-import { app, dialog, powerMonitor, shell, type BrowserWindow } from 'electron'
+import { app, dialog, powerMonitor, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -48,6 +48,8 @@ import {
   workbenchLayoutSchema,
 } from '@best/contracts'
 import { readLogin, type Login } from '../local-host/exchange'
+import { LOCAL_PROFILE_ID } from '../../shared/local-profile'
+import { LOCAL_PROFILE_SCOPE } from '../storage/private-profile'
 import { prompts } from '../local-host/prompt'
 import type { Send } from '../local-host/messages'
 import type { AgentManager } from '../tasks/manager'
@@ -67,12 +69,16 @@ const executionImageRequestSchema = z.strictObject({
   variant: executionImageVariantSchema,
 })
 
-// The API bridge observes the fixed backend's authentication responses before
-// they reach the renderer. Never accept a token, account or path over IPC.
-export function createAgents(origin: string, api: string) {
+type LocalProfile = Readonly<{ userId: typeof LOCAL_PROFILE_ID }>
+type Profile = Login | LocalProfile
+
+// Only the API observer can establish a cloud login. A renderer may explicitly
+// open this device's separate profile, never supply an account or a token.
+export function createAgents(origin: string, api?: string) {
   let window: BrowserWindow | undefined
   let review: ReturnType<typeof prompts> | undefined
   let login: Login | undefined
+  let local: LocalProfile | undefined
   let manager: AgentManager | undefined
   let browser: ReturnType<typeof createSidebarBrowser> | undefined
   let menus: ReturnType<typeof installLiveMenus> | undefined
@@ -81,11 +87,31 @@ export function createAgents(origin: string, api: string) {
   let changed: NodeJS.Timeout | undefined
   let closing = Promise.resolve()
   let generation = 0
+  let lifetime = 0
   let revision = 0
   let quitting = false
   let locked = false
   let sleeping = false
   let resources: ReturnType<typeof createLibrary> | undefined
+
+  function active(identity: Profile | undefined) {
+    if (!identity || quitting || locked || sleeping) return false
+    if (!('sessionId' in identity)) return !login && local === identity
+    return login?.userId === identity.userId && login.sessionId === identity.sessionId &&
+      login.expiresAt > Date.now()
+  }
+
+  function connection(identity: Profile, attached: () => boolean) {
+    if (!('sessionId' in identity)) return
+    ensure(api)
+    return {
+      api,
+      token() {
+        ensure(attached() && active(identity) && login)
+        return login.accessToken
+      },
+    }
+  }
 
   function trusted(owner: BrowserWindow) {
     if (window !== owner || owner.isDestroyed() || owner.webContents.isDestroyed()) return false
@@ -118,6 +144,7 @@ export function createAgents(origin: string, api: string) {
     resources = undefined
     menus?.close()
     generation++
+    lifetime++
     const last = manager
     manager = undefined
     const page = browser
@@ -132,6 +159,7 @@ export function createAgents(origin: string, api: string) {
   function logout() {
     clearTimeout(expiry)
     login = undefined
+    local = undefined
     release()
   }
   function activate(next: Login) {
@@ -142,37 +170,26 @@ export function createAgents(origin: string, api: string) {
     notify()
   }
   function workbenchBrowser(owner: BrowserWindow) {
-    ensure(login && menus && trusted(owner) && !locked && !sleeping && !quitting)
+    const identity = login ?? local
+    ensure(identity && active(identity) && menus && trusted(owner))
     if (!browser) {
+      const cloud = connection(identity, () => browser === page && trusted(owner))
       const page = createSidebarBrowser(owner, origin, (state) => {
-        if (browser !== page || !trusted(owner) || !login || login.expiresAt <= Date.now() ||
-          quitting || locked || sleeping) return
+        if (browser !== page || !trusted(owner) || !active(identity)) return
         const parsed = sidebarBrowserStateSchema.safeParse(state)
         if (parsed.success) owner.webContents.send('workbench:browser-state', parsed.data)
-      }, { api, userId: login.userId }, {api,token:()=>{
-        ensure(browser===page && trusted(owner) && login && login.expiresAt>Date.now() && !quitting && !locked && !sleeping)
-        return login.accessToken
-      }})
+      }, { api: cloud?.api ?? LOCAL_PROFILE_SCOPE, userId: identity.userId }, cloud)
       browser = page
     }
     return browser
   }
-  function currentManager(next: Login) {
+  function currentManager(next: Profile) {
+    ensure(active(next), '请先打开本机工作区或登录 Best')
     if (!manager) {
-      const valid = () =>
-        !locked &&
-        !sleeping &&
-        !!login &&
-        login.userId === next.userId &&
-        login.sessionId === next.sessionId &&
-        login.expiresAt > Date.now() &&
-        !quitting
-      const token = () => {
-        ensure(valid())
-        return login!.accessToken
-      }
-      ensure(valid(), '请先登录 Best')
-      manager = openAgentSession(app.getPath('userData'), api, token, {
+      const epoch = lifetime
+      const valid = () => epoch === lifetime && active(next)
+      const cloud = connection(next, valid)
+      manager = openAgentSession(app.getPath('userData'), cloud, {
         userId: next.userId,
         initialRevision: ++revision,
         valid,
@@ -188,15 +205,16 @@ export function createAgents(origin: string, api: string) {
           // The first browser tool invocation may itself open the first tab.
           return workbenchBrowser(window).bindBrowser(turn)
         },
-        bindReview: (turn) => browser?.bindReview(turn),
+        bindReview: (turn) => valid() ? browser?.bindReview(turn) : undefined,
         notify() {
+          if (!valid()) return
           revision++
           notify()
         },
         terminalEvent(event) {
-          ;(services ??= createDevServices()).observe(event)
           const owner = window
           if (!owner || !trusted(owner) || !valid()) return
+          ;(services ??= createDevServices()).observe(event)
           const parsed = terminalEventSchema.safeParse(event)
           if (parsed.success) owner.webContents.send('workbench:output', parsed.data)
         },
@@ -205,10 +223,11 @@ export function createAgents(origin: string, api: string) {
           ensure(owner && trusted(owner) && owner.isFocused() && valid())
           const selected = await dialog.showOpenDialog(owner, {
             title: previousRoot ? '请重新选择原项目目录' : '选择允许读取的项目目录',
-            message:
-              process.platform === 'win32'
-                ? '仅在本次登录期间授权项目。'
-                : '此电脑会为当前账号记住项目授权，可在项目设置中撤销。',
+            message: process.platform === 'win32'
+              ? '仅在本次会话期间授权项目。'
+              : cloud
+                ? '此电脑会为当前账号记住项目授权，可在项目设置中撤销。'
+                : '本机工作区会记住此项目授权，可在项目设置中撤销。',
             buttonLabel: previousRoot ? '重新授权原项目' : '授权此项目',
             defaultPath: previousRoot,
             properties: ['openDirectory'],
@@ -266,8 +285,10 @@ export function createAgents(origin: string, api: string) {
   function observe(send: Send): Send {
     return async (url, init) => {
       const path = new URL(url).pathname
-      if (!path.startsWith('/api/auth/')) return send(url, init)
-      if (path !== '/api/auth/refresh') logout()
+      if (!api || !path.startsWith('/api/auth/')) return send(url, init)
+      // Opening or dismissing sign-in must not kill an unrelated local turn.
+      // Switch away from the local profile only once a real login is accepted.
+      if (login && path !== '/api/auth/refresh') logout()
       const attempt = ++generation
       const owner = window
       const frame = owner?.webContents.mainFrame
@@ -298,11 +319,11 @@ export function createAgents(origin: string, api: string) {
             accepted = true
           }
         } catch {
-          /* invalid identity cannot receive project access */
+          return Response.error()
         }
-        return response
+        return accepted ? response : Response.error()
       } finally {
-        if (!accepted && generation === attempt) logout()
+        if (!accepted && generation === attempt && login) logout()
       }
     }
   }
@@ -310,17 +331,37 @@ export function createAgents(origin: string, api: string) {
     window = owner
     review = prompts(owner, join(__dirname, '../preload/index.js'), () => {})
     const wc = owner.webContents
+    function profileRequest(event: IpcMainInvokeEvent) {
+      const identity = login ?? local
+      const frame = event.senderFrame
+      const epoch = lifetime
+      const trustedFrame = () => epoch === lifetime && active(identity) &&
+        trusted(owner) && event.sender === wc && wc.mainFrame === frame
+      ensure(identity && trustedFrame(), '请先打开本机工作区或登录 Best')
+      return { identity, trustedFrame }
+    }
+    wc.ipc.handle('agent:open-local', async (event, ...args) => {
+      const frame = event.senderFrame
+      const allowed = () => !quitting && !locked && !sleeping && trusted(owner) &&
+        event.sender === wc && wc.mainFrame === frame
+      if (args.length || !allowed() || (login && login.expiresAt > Date.now())) return false
+      if (login) logout()
+      const epoch = lifetime
+      try {
+        await closing
+        if (!allowed() || epoch !== lifetime || login) return false
+        local ??= Object.freeze({ userId: LOCAL_PROFILE_ID })
+        currentManager(local)
+        return true
+      } catch {
+        if (epoch === lifetime && local) logout()
+        return false
+      }
+    })
     const savedImages = new WeakMap<AgentManager, ReturnType<typeof createGeneratedImageActions>>()
     menus = installLiveMenus(
       owner,
-      (id) =>
-        !!browser?.getVisibleGuest(id) &&
-        trusted(owner) &&
-        !!login &&
-        login.expiresAt > Date.now() &&
-        !quitting &&
-        !locked &&
-        !sleeping,
+      (id) => !!browser?.getVisibleGuest(id) && trusted(owner) && active(login ?? local),
     )
     // Only the dedicated, turn-scoped project channel can forward file excerpts.
     for (const channel of [
@@ -347,9 +388,10 @@ export function createAgents(origin: string, api: string) {
         try {
           const current = manager
           const frame = event.senderFrame
-          const attached = () => manager === current && trusted(owner) && wc.mainFrame === frame
+          const attached = () => manager === current && active(login ?? local) && trusted(owner) && wc.mainFrame === frame
           ensure(current && attached() && event.sender === wc)
           if (channel === 'workbench:project-files') {
+            ensure(login, '请先登录 Best')
             const request = cloudProjectRequestSchema.parse(input)
             if (request.op === 'open') ensure(login?.userId === request.userId)
             await current.projectFiles(request, attached)
@@ -365,8 +407,7 @@ export function createAgents(origin: string, api: string) {
           if (channel === 'workbench:generated-image-action') {
             const request = generatedImageActionSchema.parse(input)
             const guard = () => ensure(
-              attached() && login && login.expiresAt > Date.now() && !quitting && !locked && !sleeping &&
-              owner.isVisible() && !owner.isMinimized() && owner.isFocused(),
+              attached() && owner.isVisible() && !owner.isMinimized() && owner.isFocused(),
               '请在本机窗口重新点击',
             )
             guard()
@@ -422,17 +463,15 @@ export function createAgents(origin: string, api: string) {
             return { result: chatLinkResultSchema.parse(result) }
           }
           if (channel === 'workbench:browser') {
-            const signedIn = () =>
-              attached() && !!login && login.expiresAt > Date.now() && !quitting && !locked && !sleeping
-            ensure(signedIn())
             const command = sidebarBrowserCommandSchema.parse(input)
+            if (command.op === 'shareBrowser') ensure(login, '请先登录 Best')
             if (command.op === 'services') {
               services ??= createDevServices()
               const dev = services
               const list = await current.projectServices(command.projectId, (root) =>
                 dev.list(command.projectId, root),
               )
-              ensure(signedIn() && services === dev && manager === current)
+              ensure(attached() && services === dev)
               return {
                 result: sidebarBrowserStateSchema.parse({
                   pageId: command.pageId,
@@ -459,7 +498,7 @@ export function createAgents(origin: string, api: string) {
               ensure(false, '请填写代理服务器地址')
             const page = workbenchBrowser(owner)
             const result = sidebarBrowserStateSchema.parse(await page.request(command))
-            ensure(browser === page && signedIn())
+            ensure(browser === page && attached())
             return { result }
           }
           if (
@@ -520,7 +559,7 @@ export function createAgents(origin: string, api: string) {
       })
     }
     wc.on('did-start-navigation', (event) => {
-      if (event.isMainFrame && !event.isSameDocument && owner === window && manager) release()
+      if (event.isMainFrame && !event.isSameDocument && owner === window) logout()
     })
     wc.on('did-navigate-in-page', (_event, _url, mainFrame) => {
       if (mainFrame && owner === window && !trusted(owner)) browser?.request({ op: 'hide' })
@@ -529,25 +568,22 @@ export function createAgents(origin: string, api: string) {
       if (window === owner) manager?.checkModelInputs()
     })
     wc.on('render-process-gone', () => {
-      if (owner === window) release()
+      if (owner !== window) return
+      logout()
     })
     wc.ipc.handle('agent:command', async (event, input) => {
       try {
-        const identity = login
-        const frame = event.senderFrame
-        ensure(identity && trusted(owner) && event.sender === wc && frame === wc.mainFrame, '请先登录 Best')
+        const { identity, trustedFrame } = profileRequest(event)
         const command = localCommandSchema.safeParse(input).data
-        ensure(
-          command &&
-            (command.op === 'snapshot' || (owner.isVisible() && owner.isFocused() && !owner.isMinimized())),
-        )
+        const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
+        ensure(command && (command.op === 'snapshot' || foreground()))
         await closing
-        ensure(login === identity && trusted(owner) && wc.mainFrame === frame)
+        ensure(trustedFrame() && (command.op === 'snapshot' || foreground()))
         const current = currentManager(identity)
         const snapshot = await current.request(command)
         if (previewProject && !snapshot.projects.some((p) => p.id === previewProject && p.authorized))
           closePreview()
-        ensure(manager === current && trusted(owner) && wc.mainFrame === frame)
+        ensure(manager === current && trustedFrame())
         return { snapshot }
       } catch (error) {
         return {
@@ -556,12 +592,12 @@ export function createAgents(origin: string, api: string) {
       }
     })
     wc.ipc.handle('agent:prompt-suggestion', async (event, input) => {
-      const identity = login
+      const identity = login ?? local
       const frame = event.senderFrame
       const current = manager
       const command = nativeSuggestionSchema.safeParse(input).data
       const valid = () =>
-        login === identity &&
+        active(identity) &&
         manager === current &&
         trusted(owner) &&
         event.sender === wc &&
@@ -577,14 +613,11 @@ export function createAgents(origin: string, api: string) {
     })
     wc.ipc.handle('agent:updates', async (event, input) => {
       try {
-        const identity = login
-        const frame = event.senderFrame
-        const attached = () => trusted(owner) && event.sender === wc && wc.mainFrame === frame
-        ensure(identity && attached(), '请先登录 Best')
+        const { identity, trustedFrame } = profileRequest(event)
         const cursor = localStreamCursorSchema.safeParse(input).data
         ensure(cursor && cursor.userId === identity.userId)
         await closing
-        ensure(login === identity && attached())
+        ensure(trustedFrame())
         const current = currentManager(identity)
         const update = current.updates(cursor)
         if ('snapshot' in update) {
@@ -592,7 +625,7 @@ export function createAgents(origin: string, api: string) {
           if (previewProject && !snapshot.projects.some((p) => p.id === previewProject && p.authorized))
             closePreview()
         }
-        ensure(manager === current && attached())
+        ensure(manager === current && trustedFrame())
         return update
       } catch (error) {
         return {
@@ -679,22 +712,8 @@ export function createAgents(origin: string, api: string) {
     })
     wc.ipc.handle('agent:discovered-mcp', async (event, input) => {
       try {
-        const identity = login
-        const frame = event.senderFrame
-        const trustedFrame = () =>
-          !!identity &&
-          trusted(owner) &&
-          event.sender === wc &&
-          wc.mainFrame === frame &&
-          !!login &&
-          login.userId === identity.userId &&
-          login.sessionId === identity.sessionId &&
-          login.expiresAt > Date.now() &&
-          !quitting &&
-          !locked &&
-          !sleeping
+        const { identity, trustedFrame } = profileRequest(event)
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
-        ensure(identity && trustedFrame(), '请先登录 Best')
         const request = discoveredMcpRequestSchema.parse(input)
         if (request.op === 'set' || request.op === 'refresh' || request.op === 'clearCache')
           ensure(trustedFrame() && foreground())
@@ -740,22 +759,9 @@ export function createAgents(origin: string, api: string) {
     })
     wc.ipc.handle('agent:local-skills', async (event, input, ...extra) => {
       try {
-        const identity = login
-        const frame = event.senderFrame
-        const trustedFrame = () =>
-          !!identity &&
-          trusted(owner) &&
-          event.sender === wc &&
-          wc.mainFrame === frame &&
-          !!login &&
-          login.userId === identity.userId &&
-          login.sessionId === identity.sessionId &&
-          login.expiresAt > Date.now() &&
-          !quitting &&
-          !locked &&
-          !sleeping
+        const { identity, trustedFrame } = profileRequest(event)
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
-        ensure(identity && trustedFrame() && extra.length === 0, '请先登录 Best')
+        ensure(extra.length === 0)
         const request = localSkillRequestSchema.parse(input)
         if (request.op === 'read' || request.op === 'configure') ensure(trustedFrame() && foreground())
         await closing
@@ -903,7 +909,7 @@ export function createAgents(origin: string, api: string) {
           !sleeping
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
         const guard = () => ensure(signedIn() && foreground(), '请在本机窗口重新点击')
-        ensure(identity && signedIn(), '请先登录 Best')
+        ensure(api && identity && signedIn(), '请先登录 Best')
         ensure(foreground() && extra.length === 0, '请在本机窗口重新点击')
         await closing
         guard()
@@ -938,7 +944,7 @@ export function createAgents(origin: string, api: string) {
     if (login && login.expiresAt > Date.now() && !quitting) {
       if (window && trusted(window)) window.webContents.send('computer-use:resume')
       activate(login)
-    }
+    } else if (active(local)) notify()
   }
   const suspend = () => {
     sleeping = true
@@ -993,8 +999,7 @@ export function createAgents(origin: string, api: string) {
     pluginHost,
     async visualization(taskId: string, index: number) {
       const current = manager
-      const valid = () => !!window && trusted(window) && !!login && login.expiresAt > Date.now() &&
-        !quitting && !locked && !sleeping && manager === current
+      const valid = () => !!window && trusted(window) && active(login ?? local) && manager === current
       ensure(current && valid())
       const html = await current.visualization(taskId, index)
       ensure(valid())

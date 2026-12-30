@@ -5,8 +5,19 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { deployment, mayRelease } from '../../../../src/main/local-host/deployment'
 import { exchange, readLogin } from '../../../../src/main/local-host/exchange'
+import { LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
 import { identity, newSettings, vault } from '../../../../src/main/local-host/vault'
 import { fixture } from './host.fixture'
+
+it('never accepts the on-device profile ID as an authenticated account', () => {
+  const { auth, login } = fixture()
+  const claims = { sub: String(LOCAL_PROFILE_ID), sid: login.sessionId, exp: login.expiresAt / 1000 }
+  const accessToken = 'x.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.x'
+  expect(() => readLogin({
+    ...auth,
+    data: { ...auth.data, user: { id: LOCAL_PROFILE_ID, username: 'guest' }, accessToken },
+  })).toThrow()
+})
 
 it('isolates encrypted settings by endpoint and account, refuses unavailable protection and erases on request', async () => {
   const root = await mkdtemp(join(tmpdir(), 'best-local-vault-'))

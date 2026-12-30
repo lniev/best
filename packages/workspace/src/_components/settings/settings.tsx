@@ -1,14 +1,5 @@
-import {
-  ArrowLeft,
-  Bot,
-  Check,
-  Globe,
-  type LucideIcon,
-  LogOut,
-  MonitorCog,
-  SlidersHorizontal,
-} from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { LogOut } from "lucide-react";
+import { useState, type ComponentProps } from "react";
 import type { AvailableModel } from "@best/contracts";
 import { usePredictionSettings } from "../../chat/_hooks/use-prompt-suggestion";
 import {
@@ -19,22 +10,10 @@ import {
 } from "../../chat/_lib/prompt-suggestions";
 import type { useWorkspace } from "../../_hooks/use-workspace";
 import styles from "./settings.module.css";
-import { ResourceFolder } from './resource-folder';
+import { ResourceFolder } from "./resource-folder";
+import { AppearanceSettings, SettingsLayout } from "./settings-layout";
 
-const sections = [
-  { id: "general", label: "通用", icon: SlidersHorizontal },
-  { id: "agents", label: "Agent 管理", icon: Bot },
-] as const;
-const browserSection = { id: "browser", label: "浏览器", icon: Globe } as const;
-const computerSection = {
-  id: "computer",
-  label: "电脑操作",
-  icon: MonitorCog,
-} as const;
-export type SettingsSection =
-  | (typeof sections)[number]["id"]
-  | (typeof browserSection)["id"]
-  | (typeof computerSection)["id"];
+export type { SettingsSection } from "./settings-layout";
 
 type SuggestionProps = {
   userId: string;
@@ -46,20 +25,7 @@ type GeneralProps = SuggestionProps &
     ReturnType<typeof useWorkspace>,
     "username" | "appearance" | "setAppearance" | "logoutStatus" | "onLogout"
   >;
-type Props = GeneralProps & {
-  section: SettingsSection;
-  select(section: SettingsSection): void;
-  back(): void;
-  manager: ReactNode;
-  browserSettings?: ReactNode;
-  computerSettings?: ReactNode;
-};
-
-const themes = [
-  { id: "light", name: "浅色" },
-  { id: "dark", name: "深色" },
-  { id: "system", name: "跟随系统" },
-] as const;
+type Props = GeneralProps & Omit<ComponentProps<typeof SettingsLayout>, "children">;
 
 function SuggestionSettings({ userId, models, desktop }: SuggestionProps) {
   const value = usePredictionSettings(userId);
@@ -151,37 +117,7 @@ function General({
     <section className={styles.general} aria-label="通用设置">
       <div className={styles.content}>
         <h1>通用</h1>
-        <fieldset className={styles.appearance}>
-          <legend>外观</legend>
-          <div className={styles.themes}>
-            {themes.map(({ id, name }) => (
-              <label key={id}>
-                <input
-                  type="radio"
-                  name="appearance"
-                  checked={appearance === id}
-                  value={id}
-                  onChange={() => setAppearance(id)}
-                />
-                <span aria-hidden className={styles.sample} data-theme={id}>
-                  <span className={styles.mini}>
-                    <span className={styles.sidebar} />
-                    <span className={styles.lines}>
-                      <i />
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  </span>
-                  <span className={styles.check}>
-                    <Check size={12} strokeWidth={2.6} />
-                  </span>
-                </span>
-                {name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <AppearanceSettings appearance={appearance} setAppearance={setAppearance} />
         {desktop && <ResourceFolder key={userId} userId={userId} />}
         <SuggestionSettings userId={userId} models={models} desktop={desktop} />
         <section className={styles.account}>
@@ -219,44 +155,16 @@ export function Settings({
   computerSettings,
   ...general
 }: Props) {
-  const items: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
-    ...sections,
-    ...(browserSettings ? [browserSection] : []),
-    ...(computerSettings ? [computerSection] : []),
-  ];
   return (
-    <section className={styles.page} aria-label="设置">
-      <div className={styles.rail}>
-        <button type="button" className={styles.back} onClick={back}>
-          <ArrowLeft size={16} aria-hidden />
-          返回会话
-        </button>
-        <h2>设置</h2>
-        <nav aria-label="设置分类">
-          {items.map(({ id, label, icon: Icon }) => (
-            <button
-              type="button"
-              key={id}
-              aria-current={section === id ? "page" : undefined}
-              onClick={() => select(id)}
-            >
-              <Icon size={17} aria-hidden />
-              {label}
-            </button>
-          ))}
-        </nav>
-      </div>
-      <div className={styles.body}>
-        {section === "agents" ? (
-          manager
-        ) : section === "browser" && browserSettings ? (
-          browserSettings
-        ) : section === "computer" && computerSettings ? (
-          computerSettings
-        ) : (
-          <General {...general} />
-        )}
-      </div>
-    </section>
+    <SettingsLayout
+      section={section}
+      select={select}
+      back={back}
+      manager={manager}
+      browserSettings={browserSettings}
+      computerSettings={computerSettings}
+    >
+      <General {...general} />
+    </SettingsLayout>
   );
 }

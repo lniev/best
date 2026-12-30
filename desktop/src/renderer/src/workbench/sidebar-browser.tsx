@@ -30,6 +30,7 @@ import type {
   SidebarBrowserCommand,
   SidebarBrowserState,
 } from "@best/desktop-sdk";
+import { useExtensionSlots } from "@best/workspace/session";
 import styles from "./sidebar-browser.module.css";
 import { LiveMenu } from "./live-menu";
 import { BrowserMenu, type Library, type MenuPanel, type Proxy } from "./browser-menu";
@@ -288,6 +289,7 @@ function BrowserPage({
   onReview,
   reviewImages,
 }: Props) {
+  const requestLogin = useExtensionSlots()?.requestLogin;
   const input = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState<SidebarBrowserState>();
   const [share, setShare] = useState<SidebarBrowserState["sharedBrowser"]>();
@@ -648,19 +650,19 @@ function BrowserPage({
     };
   }, [active, isPrivate, pageId, privateMode, bridge]);
 
-  const sharing = share?.phase === "online" || share?.phase === "connecting";
+  const sharing = !requestLogin && (share?.phase === "online" || share?.phase === "connecting");
   const shareTitle = sharing
     ? "停止共享内置浏览器 · " + (share?.name ?? "连接中")
     : "允许 Best Cloud 操作当前工作区普通网页";
   const [controlled, setControlled] = useState(false);
   useLayoutEffect(() => bridge.onBrowser((update) => {
     if (update.agentActive !== undefined) setControlled(update.agentActive);
-    if(update.sharedBrowser) {
+    if (!requestLogin && update.sharedBrowser) {
       setShare(update.sharedBrowser)
       if(update.sharedBrowser.phase==="online")setNotice((update.sharedBrowser.name??"浏览器")+" 已连接。在 Best Cloud 输入框选择此设备，网页内容会发给模型。")
       if(update.sharedBrowser.phase==="error")setNotice("浏览器共享已断开，请点击云朵重新连接。")
     }
-  }, pageId), [bridge, pageId]);
+  }, pageId), [bridge, pageId, requestLogin]);
   const moreRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -896,7 +898,7 @@ function BrowserPage({
         {!isPrivate && !privateMode && (
           <button type="button" aria-label={shareTitle} aria-pressed={sharing} title={shareTitle}
             disabled={!pageReady && !sharing}
-            onClick={()=>request({op:"shareBrowser",enabled:!sharing,pageId},false)}>
+            onClick={requestLogin ?? (() => request({ op: "shareBrowser", enabled: !sharing, pageId }, false))}>
             <Cloud aria-hidden size={15} />
           </button>
         )}

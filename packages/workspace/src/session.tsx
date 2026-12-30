@@ -56,6 +56,8 @@ export type AgentChatSlots = {
 
 export type LocalAgentPanelProps = {
   userId: number;
+  /** Desktop device profile only. Keep the current local view open during sign-in. */
+  requestLogin?(): void;
   active: boolean;
   local: boolean;
   managing: boolean;
@@ -90,6 +92,7 @@ export type LocalViewPreference = {
 };
 
 type ExtensionSlots = {
+  requestLogin?(): void;
   backendPlugins?: (userId: number) => ReactNode;
   directory?: ReactNode;
   tasks?: ReactNode;

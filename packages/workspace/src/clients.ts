@@ -28,10 +28,11 @@ export function createQueryClient() {
 
 export type WorkspaceClients = { query: QueryClient; auth: AuthClient };
 
-export function createWorkspaceClients(): WorkspaceClients {
+export function createWorkspaceClients(options?: { startAnonymous?: boolean }): WorkspaceClients {
   const query = createQueryClient();
   const auth = createAuthClient({
     app: "web",
+    startAnonymous: options?.startAnonymous,
     onSessionChange: () => query.clear(),
   });
   return { query, auth };
