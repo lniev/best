@@ -1,0 +1,67 @@
+button.trigger {
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+  color: var(--ev-text-primary);
+  font-weight: 600;
+  -webkit-app-region: no-drag;
+}
+.trigger img, .popup img { flex: none; }
+.trigger > span, .list button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trigger > svg:last-child { color: var(--ev-text-muted); }
+.trigger[aria-expanded="true"], .list button[aria-current="true"] {
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-selected);
+}
+.popup {
+  width: min(304px, var(--available-width));
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  font: var(--ev-type-control);
+}
+.filters {
+  flex: none;
+  padding: var(--ev-space-3);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.project {
+  margin-top: var(--ev-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-3);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.project select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.list {
+  padding: var(--ev-space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  max-height: calc(var(--ev-row-height) * 8 + var(--ev-space-2));
+  min-height: calc(var(--ev-row-height) + var(--ev-space-2));
+}
+.popup footer { flex: none; padding: var(--ev-space-1); border-top: 1px solid var(--ev-border-default); }
+.popup [data-choice] {
+  width: 100%;
+  min-height: var(--ev-row-height);
+  padding-inline: var(--ev-space-2);
+  justify-content: flex-start;
+  gap: var(--ev-space-2);
+  border-radius: var(--ev-radius-row);
+  color: var(--ev-text-primary);
+}
+.popup [data-choice]:disabled { color: var(--ev-text-disabled); }
+.list button span { flex: 1; text-align: start; }
+.list small, .list p { font: var(--ev-type-caption); color: var(--ev-text-secondary); }
+.list p { padding: var(--ev-space-3); text-align: center; }
+@media (width < 860px) {
+  button.trigger { padding-inline: var(--ev-space-1); }
+}

@@ -29,16 +29,16 @@
   margin-top: 0.15em;
 }
 .markdown blockquote {
-  border-inline-start: 2px solid var(--message-rule, var(--line));
+  border-inline-start: 2px solid var(--message-rule, var(--ev-border-default));
   padding-inline-start: 0.7em;
 }
 .markdown code {
-  font: 0.94em/1.55 var(--font-system-mono, monospace);
+  font: 0.94em/1.55 var(--ev-font-mono, monospace);
 }
 .markdown :not(pre) > code,
 .markdown pre {
-  border-radius: 5px;
-  background: var(--message-code, var(--shade));
+  border-radius: var(--ev-radius-inline);
+  background: var(--message-code, var(--ev-surface-subtle));
 }
 .markdown :not(pre) > code {
   padding: 0.08em 0.25em;
@@ -56,5 +56,5 @@
 .markdown :is(td, th) {
   text-align: start;
   padding: 0.2em 0.4em;
-  border: 1px solid var(--message-rule, var(--line));
+  border: 1px solid var(--message-rule, var(--ev-border-default));
 }

@@ -1,153 +1,43 @@
-.tools,
-.options,
-.popup label {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 3px;
-}
 .tools {
+  display: flex;
   flex: 1;
+  align-items: center;
   width: 100%;
-  font-size: 13px;
+  min-width: 0;
+  gap: var(--ev-space-1);
+  font: var(--ev-type-control);
   container: controls / inline-size;
 }
-.control {
+.tools .delay {
+  min-width: 0;
+  padding-inline: var(--ev-space-2);
+  gap: var(--ev-space-1);
+  white-space: nowrap;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-selected);
+  font: var(--ev-type-caption);
+}
+.options, .actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ev-space-1);
+  margin: var(--ev-space-2);
 }
-.tools .trigger,
-.tools .delay {
+.options button, .actions button {
+  flex: 1 1 44px;
   min-width: 0;
-  max-width: 100%;
-  gap: 5px;
-  color: var(--label);
-  font-size: 13px;
-  padding: 0 7px;
-  height: 30px;
-  border-radius: 8px;
+  padding-inline: var(--ev-space-1);
   white-space: nowrap;
 }
-.tools .control .trigger {
-  width: 30px;
-  padding: 0;
+.actions button { flex-basis: 80px; }
+@container controls (width < 382px) {
+  .tools .delay { padding-inline: var(--ev-space-1); }
 }
-.popup button bdi {
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-  min-width: 0;
-}
-.tools .delay svg,
-.popup button svg {
-  width: 16px;
-  height: 16px;
-}
-.tools .control:first-child svg {
-  width: 19px;
-  height: 19px;
-}
-.tools .delay svg:last-child {
-  width: 13px;
-  height: 13px;
-}
-.tools .trigger[aria-expanded="true"],
-.tools .delay,
-.popup button[aria-pressed="true"] {
-  color: var(--text);
-  background: var(--select);
-}
-.tools .delay {
-  font-size: 12px;
-}
-.position {
-  z-index: 30;
-  -webkit-app-region: no-drag;
-}
-.popup {
-  padding: 5px;
-  background: var(--field);
-  color: var(--text);
-  width: min(252px, var(--available-width));
-  border: 1px solid var(--line);
-  box-shadow: 0 9px 32px #0003;
-  border-radius: 14px;
-  max-height: min(380px, var(--available-height));
-  overflow: auto;
-  outline: none;
-  font-size: 13px;
-}
-.popup h2 {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--label);
-  margin: 6px 9px;
-}
-.popup p {
-  margin: 6px 9px 10px;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--label);
-  overflow-wrap: anywhere;
-}
-.popup > button,
-.popup .options button {
-  width: 100%;
-  min-height: 33px;
-  gap: 8px;
-  padding: 6px 9px;
-  justify-content: flex-start;
-  font-size: 13px;
-}
-.popup .options {
-  gap: 5px;
-  margin: 5px;
-}
-.popup .options button {
-  flex: 1;
-  white-space: nowrap;
-  padding-inline: 4px;
-  justify-content: center;
-  font-size: 12px;
-  background: var(--hover);
-}
-.popup .options button[aria-pressed="true"] {
-  background: var(--select);
-}
-.popup .options button.confirm {
-  background: var(--text);
-  color: var(--paper);
-}
-.popup label {
-  gap: 8px;
-  margin: 10px;
-  white-space: nowrap;
-  color: var(--label);
-}
-.popup input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 8px;
-  background: var(--paper);
-  color: var(--text);
-}
-.popup button bdi {
-  flex: 1;
-  text-align: left;
-}
-.popup .files {
-  height: 205px;
+
+div.tree {
   min-height: 76px;
-  background: none;
+  height: min(240px, 45dvh);
+  background: transparent;
   border: none;
-}
-@container controls (max-width:382px) {
-  .tools .trigger,
-  .tools .delay {
-    padding-inline: 5px;
-    gap: 3px;
-    font-size: 12px;
-  }
 }

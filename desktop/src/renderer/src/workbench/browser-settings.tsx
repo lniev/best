@@ -1,5 +1,16 @@
 /// <reference types="vite/client" />
-import { Check, CircleAlert, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { Dialog } from "@best/ui/dialog";
+import {
+  ManagementBadge,
+  ManagementHeader,
+  ManagementNotice,
+  ManagementPage,
+  ManagementRow,
+  ManagementSelect,
+} from "@best/workspace/management";
 import { useEffect, useRef, useState } from "react";
 import type {
   LocalAgentBridge,
@@ -76,18 +87,52 @@ function validProxyServer(raw: string) {
   return /^\d{1,5}$/.test(port) && number >= 1 && number <= 65535;
 }
 
-function Status({ value }: { value?: Feedback }) {
+type SettingFeedback = Pick<Feedback, "ok" | "text">;
+
+function Status({ value }: { value?: SettingFeedback | null }) {
   if (!value) return null;
-  const Icon = value.ok ? Check : CircleAlert;
   return (
-    <p
-      className={styles.feedback}
-      role={value.ok ? "status" : "alert"}
-      data-ok={value.ok}
+    <ManagementNotice tone={value.ok ? "success" : "danger"}>
+      {value.text}
+    </ManagementNotice>
+  );
+}
+
+function ConfirmRemoval({
+  title, description, action, busy, feedback, cancel, confirm,
+}: {
+  title: string;
+  description: string;
+  action: string;
+  busy: boolean;
+  feedback?: SettingFeedback | null;
+  cancel(): void;
+  confirm(): void;
+}) {
+  const initial = useRef<HTMLButtonElement>(null);
+  const [previous] = useState(feedback);
+  return (
+    <Dialog
+      title={title}
+      description={description}
+      busy={busy}
+      size="sm"
+      initialFocus={initial}
+      showClose={false}
+      onClose={cancel}
+      footer={
+        <>
+          <Button type="button" variant="outline" ref={initial} disabled={busy} onClick={cancel}>
+            取消
+          </Button>
+          <Button type="button" variant="destructive" loading={busy} onClick={confirm}>
+            {action}
+          </Button>
+        </>
+      }
     >
-      <Icon size={15} aria-hidden />
-      <span>{value.text}</span>
-    </p>
+      {feedback && feedback !== previous && !feedback.ok && <Status value={feedback} />}
+    </Dialog>
   );
 }
 
@@ -390,41 +435,36 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   }
 
   const heading = (
-    <header className={styles.heading}>
-      <div>
-        <h1>浏览器</h1>
-        <p>管理内置网页的代理、浏览数据与隔离方式。</p>
-      </div>
-    </header>
+    <ManagementHeader title="浏览器" description="管理内置网页的代理、浏览数据与隔离方式。" />
   );
 
   if (!library) {
     return (
-      <section className={styles.page} aria-label="浏览器设置">
-        <div className={styles.content}>
-          {heading}
-          {loading ? (
-            <p className={styles.notice} role="status">
-              正在读取浏览器设置…
-            </p>
-          ) : (
-            <div className={styles.failure}>
-              <p role="alert">{loadError || "无法读取浏览器设置，请重试。"}</p>
-              <button
+      <ManagementPage aria-label="浏览器设置">
+        {heading}
+        {loading ? (
+          <ManagementNotice tone="progress">正在读取浏览器设置…</ManagementNotice>
+        ) : (
+          <ManagementNotice
+            tone="danger"
+            actions={
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => {
                   setLoading(true);
                   setLoadError("");
-                  setReload((n) => n + 1);
+                  setReload(n => n + 1);
                 }}
               >
-                <RefreshCw size={15} aria-hidden />
-                重试
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
+                <RefreshCw aria-hidden />重试
+              </Button>
+            }
+          >
+            {loadError || "无法读取浏览器设置，请重试。"}
+          </ManagementNotice>
+        )}
+      </ManagementPage>
     );
   }
 
@@ -551,385 +591,368 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   }
 
   return (
-    <section className={styles.page} aria-label="浏览器设置">
-      <div className={styles.content}>
-        {heading}
-        <section
-          className={styles.section}
-          aria-labelledby="browser-profiles-heading"
-        >
-          <div className={styles.intro}>
-            <h2 id="browser-profiles-heading">浏览器配置</h2>
-            <p>
-              为不同账号或用途隔离 Cookie、站点数据和缓存。切换配置后，新打开的页面使用新配置，已打开的页面保持原配置。
-            </p>
-          </div>
-          <div className={styles.panel}>
-            <ul className={styles.profileList} aria-label="浏览器配置列表">
-              {browserProfiles.map((item) => {
-                const active = item.id === browserProfileId;
-                return (
-                  <li key={item.id} className={styles.profileRow}>
-                    <span className={styles.profileName}>
-                      {item.name}
-                      {active && <span className={styles.profileBadge}>使用中</span>}
-                    </span>
-                    {!active && (
-                      <button
-                        type="button"
-                        disabled={profileBusy}
-                        onClick={() => void switchProfile(item.id)}
-                      >
-                        切换
-                      </button>
-                    )}
-                    {item.id !== "default" && !active && (
-                      <button
-                        type="button"
-                        className={styles.remove}
-                        disabled={profileBusy}
-                        onClick={() => setConfirmProfile(item.id)}
-                      >
-                        删除
-                      </button>
-                    )}
-                  </li>
+    <ManagementPage aria-label="浏览器设置">
+      {heading}
+      <section
+        className={styles.section}
+        aria-labelledby="browser-profiles-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-profiles-heading">浏览器配置</h2>
+          <p>
+            为不同账号或用途隔离 Cookie、站点数据和缓存。切换配置后，新打开的页面使用新配置，已打开的页面保持原配置。
+          </p>
+        </div>
+        <div className={styles.panel}>
+          <ul className={styles.profileList} aria-label="浏览器配置列表">
+            {browserProfiles.map((item) => {
+              const active = item.id === browserProfileId;
+              return (
+                <li key={item.id} className={styles.profileRow}>
+                  <span className={styles.profileName}>
+                    {item.name}
+                    {active && <ManagementBadge tone="success">使用中</ManagementBadge>}
+                  </span>
+                  {!active && (
+                    <Button
+                      variant="outline"
+                      type="button"
+                      disabled={profileBusy}
+                      onClick={() => void switchProfile(item.id)}
+                    >
+                      切换
+                    </Button>
+                  )}
+                  {item.id !== "default" && !active && (
+                    <Button
+                      variant="destructive"
+                      type="button"
+                      disabled={profileBusy}
+                      onClick={() => setConfirmProfile(item.id)}
+                    >
+                      删除
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {confirmProfile && (
+            <ConfirmRemoval
+              title="确认删除浏览器配置"
+              action="确认删除"
+              description={`确定删除配置「${browserProfiles.find(item => item.id === confirmProfile)?.name ?? ""}」吗？其中的 Cookie 和站点数据都会被清除，且无法恢复。`}
+              busy={profileBusy}
+              feedback={profileFeedback}
+              cancel={() => setConfirmProfile(null)}
+              confirm={() => void removeProfile(confirmProfile)}
+            />
+          )}
+          <form
+            className={styles.profileForm}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createProfile();
+            }}
+          >
+            <Input
+              type="text"
+              value={newProfileName}
+              maxLength={40}
+              placeholder="新配置名称，例如工作账号"
+              aria-label="新浏览器配置名称"
+              disabled={profileBusy}
+              onChange={(event) => {
+                setNewProfileName(event.target.value);
+                setProfileFeedback(null);
+              }}
+            />
+            <Button
+              variant="outline"
+              type="submit"
+              disabled={profileBusy || !newProfileName.trim()}
+            >
+              {profileBusy ? "处理中…" : "新建配置"}
+            </Button>
+          </form>
+          <Status value={profileFeedback} />
+          <p className={styles.note}>
+            浏览器扩展当前随「主配置」加载，其他配置中的页面不支持扩展；登录状态、缓存和会话 Cookie 按配置隔离。
+          </p>
+        </div>
+      </section>
+      <section
+        className={styles.section}
+        aria-labelledby="browser-proxy-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-proxy-heading">代理</h2>
+          <p>
+            选择内置网页的网络连接方式。设置项不会改变系统或其他应用的代理。
+          </p>
+        </div>
+        <div className={styles.panel}>
+          <label className={styles.field}>
+            <span>代理模式</span>
+            <ManagementSelect
+              value={mode}
+              disabled={!!pending}
+              onChange={(event) => {
+                const next = proxyModes.find(
+                  (item) => item.id === event.target.value,
                 );
-              })}
-            </ul>
-            {confirmProfile && (
-              <div className={styles.confirm} role="group" aria-label="确认删除浏览器配置">
-                <p>
-                  确定删除配置「{browserProfiles.find((item) => item.id === confirmProfile)?.name ?? ""}」吗？其中的 Cookie 和站点数据都会被清除，且无法恢复。
-                </p>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    disabled={profileBusy}
-                    onClick={() => setConfirmProfile(null)}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.danger}
-                    disabled={profileBusy}
-                    onClick={() => void removeProfile(confirmProfile)}
-                  >
-                    {profileBusy ? "正在删除…" : "确认删除"}
-                  </button>
-                </div>
-              </div>
-            )}
-            <form
-              className={styles.profileForm}
-              onSubmit={(event) => {
-                event.preventDefault();
-                void createProfile();
+                if (!next) return;
+                setMode(next.id);
+                setTouched(false);
+                setFeedback((old) =>
+                  old?.area === "proxy" ? undefined : old,
+                );
               }}
             >
-              <input
-                type="text"
-                value={newProfileName}
-                maxLength={40}
-                placeholder="新配置名称，例如：工作账号"
-                aria-label="新浏览器配置名称"
-                disabled={profileBusy}
-                onChange={(event) => {
-                  setNewProfileName(event.target.value);
-                  setProfileFeedback(null);
-                }}
-              />
-              <button
-                type="submit"
-                disabled={profileBusy || !newProfileName.trim()}
-              >
-                {profileBusy ? "处理中…" : "新建配置"}
-              </button>
-            </form>
-            {profileFeedback && (
-              <p
-                className={profileFeedback.ok ? styles.summary : styles.error}
-                role={profileFeedback.ok ? "status" : "alert"}
-              >
-                {profileFeedback.text}
-              </p>
-            )}
-          </div>
-        </section>
-        <section
-          className={styles.section}
-          aria-labelledby="browser-proxy-heading"
-        >
-          <div className={styles.intro}>
-            <h2 id="browser-proxy-heading">代理</h2>
-            <p>
-              选择内置网页的网络连接方式。设置项不会改变系统或其他应用的代理。
-            </p>
-          </div>
-          <div className={styles.panel}>
+              {proxyModes.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </ManagementSelect>
+          </label>
+          {modeHint && <p className={styles.hint}>{modeHint}</p>}
+          {manual && (
             <label className={styles.field}>
-              <span>代理模式</span>
-              <select
-                value={mode}
+              <span>代理服务器</span>
+              <Input
+                type="text"
+                value={server}
+                maxLength={300}
+                placeholder="例如 127.0.0.1:7890"
+                dir="ltr"
+                spellCheck={false}
+                autoComplete="off"
+                autoCapitalize="none"
                 disabled={!!pending}
+                aria-invalid={invalidServer}
+                aria-describedby="browser-proxy-server-hint"
                 onChange={(event) => {
-                  const next = proxyModes.find(
-                    (item) => item.id === event.target.value,
-                  );
-                  if (!next) return;
-                  setMode(next.id);
-                  setTouched(false);
+                  setServer(event.target.value);
                   setFeedback((old) =>
                     old?.area === "proxy" ? undefined : old,
                   );
                 }}
-              >
-                {proxyModes.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+                onBlur={() => setTouched(true)}
+              />
             </label>
-            {modeHint && <p className={styles.hint}>{modeHint}</p>}
-            {manual && (
-              <label className={styles.field}>
-                <span>代理服务器</span>
-                <input
-                  type="text"
-                  value={server}
-                  maxLength={300}
-                  placeholder="例如 127.0.0.1:7890"
-                  dir="ltr"
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  disabled={!!pending}
-                  aria-invalid={invalidServer}
-                  aria-describedby="browser-proxy-server-hint"
-                  onChange={(event) => {
-                    setServer(event.target.value);
-                    setFeedback((old) =>
-                      old?.area === "proxy" ? undefined : old,
-                    );
-                  }}
-                  onBlur={() => setTouched(true)}
-                />
-              </label>
-            )}
-            {manual && (
-              <p
-                id="browser-proxy-server-hint"
-                className={invalidServer ? styles.error : styles.hint}
-              >
-                {invalidServer
-                  ? "请输入有效的代理地址，格式为主机:端口，端口范围 1–65535。"
-                  : "格式：主机:端口，端口范围 1–65535。"}
-              </p>
-            )}
-            <div className={styles.rules} aria-labelledby="browser-proxy-rules-heading">
-              <div className={styles.rulesHead}>
-                <h3 id="browser-proxy-rules-heading">域名代理规则</h3>
-                <span className={styles.count}>{`${rules.length}/${MAX_RULES}`}</span>
-              </div>
-              <p className={styles.hint}>
-                {mode === "system"
-                  ? "系统代理模式下规则暂停生效，但仍可编辑并随代理设置一起保存。"
-                  : "按域名分流：子域名继承规则，最长匹配的域名优先。未匹配的请求使用当前代理模式。"}
-              </p>
-              {rules.length > 0 && (
-                <ul className={styles.ruleList} aria-label="已保存的域名代理规则">
-                  {rules.map((rule, index) => (
-                    <li key={`${rule.host}-${index}`} className={styles.ruleRow}>
-                      <input
-                        type="text"
-                        value={rule.host}
-                        maxLength={300}
-                        dir="ltr"
-                        spellCheck={false}
-                        autoComplete="off"
-                        autoCapitalize="none"
-                        aria-label={`规则 ${index + 1} 域名`}
-                        disabled={!!pending}
-                        onChange={(event) =>
-                          updateRule(index, { host: event.target.value })
-                        }
-                      />
-                      <select
-                        value={rule.mode}
-                        aria-label={`规则 ${index + 1} 连接方式`}
-                        disabled={!!pending}
-                        onChange={(event) =>
-                          updateRule(index, {
-                            mode: event.target.value as ProxyRuleMode,
-                          })
-                        }
-                      >
-                        {ruleModes.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.label}
-                          </option>
-                        ))}
-                      </select>
-                      {rule.mode === "manual" ? (
-                        <input
-                          type="text"
-                          value={rule.server}
-                          maxLength={300}
-                          placeholder="127.0.0.1:7890"
-                          dir="ltr"
-                          spellCheck={false}
-                          autoComplete="off"
-                          autoCapitalize="none"
-                          aria-label={`规则 ${index + 1} 代理地址`}
-                          disabled={!!pending}
-                          onChange={(event) =>
-                            updateRule(index, { server: event.target.value })
-                          }
-                        />
-                      ) : (
-                        <span className={styles.ruleDirect}>直连</span>
-                      )}
-                      <button
-                        type="button"
-                        className={styles.remove}
-                        disabled={!!pending}
-                        aria-label={`删除规则 ${rule.host || index + 1}`}
-                        onClick={() => removeRule(index)}
-                      >
-                        删除
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {rules.length < MAX_RULES ? (
-                <form
-                  className={styles.ruleAdd}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    addRule();
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={newHost}
-                    maxLength={300}
-                    placeholder="域名，例如 example.com"
-                    dir="ltr"
-                    spellCheck={false}
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    aria-label="新规则域名"
-                    disabled={!!pending}
-                    onChange={(event) => {
-                      setNewHost(event.target.value);
-                      setRuleError("");
-                    }}
-                  />
-                  <select
-                    value={newMode}
-                    aria-label="新规则连接方式"
-                    disabled={!!pending}
-                    onChange={(event) => {
-                      setNewMode(event.target.value as ProxyRuleMode);
-                      setRuleError("");
-                    }}
-                  >
-                    {ruleModes.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                  {newMode === "manual" && (
-                    <input
+          )}
+          {manual && (
+            <p
+              id="browser-proxy-server-hint"
+              className={invalidServer ? styles.error : styles.hint}
+            >
+              {invalidServer
+                ? "请输入有效的代理地址，格式为主机:端口，端口范围 1–65535。"
+                : "格式：主机:端口，端口范围 1–65535。"}
+            </p>
+          )}
+          <div className={styles.rules} aria-labelledby="browser-proxy-rules-heading">
+            <div className={styles.rulesHead}>
+              <h3 id="browser-proxy-rules-heading">域名代理规则</h3>
+              <span className={styles.count}>{`${rules.length}/${MAX_RULES}`}</span>
+            </div>
+            <p className={styles.hint}>
+              {mode === "system"
+                ? "系统代理模式下规则暂停生效，但仍可编辑并随代理设置一起保存。"
+                : "按域名分流：子域名继承规则，最长匹配的域名优先。未匹配的请求使用当前代理模式。"}
+            </p>
+            {rules.length > 0 && (
+              <ul className={styles.ruleList} aria-label="已保存的域名代理规则">
+                {rules.map((rule, index) => (
+                  <li key={index} className={styles.ruleRow}>
+                    <Input
                       type="text"
-                      value={newServer}
+                      value={rule.host}
                       maxLength={300}
-                      placeholder="127.0.0.1:7890"
                       dir="ltr"
                       spellCheck={false}
                       autoComplete="off"
                       autoCapitalize="none"
-                      aria-label="新规则代理地址"
+                      aria-label={`规则 ${index + 1} 域名`}
                       disabled={!!pending}
-                      onChange={(event) => {
-                        setNewServer(event.target.value);
-                        setRuleError("");
-                      }}
+                      onChange={(event) =>
+                        updateRule(index, { host: event.target.value })
+                      }
                     />
-                  )}
-                  <button
-                    type="submit"
-                    disabled={!!pending}
-                  >
-                    添加规则
-                  </button>
-                </form>
-              ) : (
-                <p className={styles.hint}>已达到 64 条规则上限。</p>
-              )}
-              {ruleError && (
-                <p className={styles.error} role="alert">
-                  {ruleError}
-                </p>
-              )}
-            </div>
-            {dirty && <p className={styles.hint}>有未保存的代理设置更改。</p>}
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.primary}
-                disabled={!!pending}
-                onClick={() => void saveProxy()}
+                    <ManagementSelect
+                      value={rule.mode}
+                      aria-label={`规则 ${index + 1} 连接方式`}
+                      disabled={!!pending}
+                      onChange={(event) =>
+                        updateRule(index, {
+                          mode: event.target.value as ProxyRuleMode,
+                        })
+                      }
+                    >
+                      {ruleModes.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </ManagementSelect>
+                    {rule.mode === "manual" ? (
+                      <Input
+                        type="text"
+                        value={rule.server}
+                        maxLength={300}
+                        placeholder="127.0.0.1:7890"
+                        dir="ltr"
+                        spellCheck={false}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        aria-label={`规则 ${index + 1} 代理地址`}
+                        disabled={!!pending}
+                        onChange={(event) =>
+                          updateRule(index, { server: event.target.value })
+                        }
+                      />
+                    ) : (
+                      <span className={styles.ruleDirect}>直连</span>
+                    )}
+                    <Button
+                      variant="destructive"
+                      type="button"
+                      disabled={!!pending}
+                      aria-label={`删除规则 ${rule.host || index + 1}`}
+                      onClick={() => removeRule(index)}
+                    >
+                      删除
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {rules.length < MAX_RULES ? (
+              <form
+                className={styles.ruleAdd}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addRule();
+                }}
               >
-                {pending === "save" ? "正在保存…" : "保存代理设置"}
-              </button>
-            </div>
-            <p className={styles.note}>
-              仅影响内置网页中的网络请求；已打开的页面需要刷新后才会使用新的代理设置。
-            </p>
-            <Status value={proxyFeedback} />
+                <Input
+                  type="text"
+                  value={newHost}
+                  maxLength={300}
+                  placeholder="域名，例如 example.com"
+                  dir="ltr"
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  aria-label="新规则域名"
+                  disabled={!!pending}
+                  onChange={(event) => {
+                    setNewHost(event.target.value);
+                    setRuleError("");
+                  }}
+                />
+                <ManagementSelect
+                  value={newMode}
+                  aria-label="新规则连接方式"
+                  disabled={!!pending}
+                  onChange={(event) => {
+                    setNewMode(event.target.value as ProxyRuleMode);
+                    setRuleError("");
+                  }}
+                >
+                  {ruleModes.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </ManagementSelect>
+                {newMode === "manual" && (
+                  <Input
+                    type="text"
+                    value={newServer}
+                    maxLength={300}
+                    placeholder="127.0.0.1:7890"
+                    dir="ltr"
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    aria-label="新规则代理地址"
+                    disabled={!!pending}
+                    onChange={(event) => {
+                      setNewServer(event.target.value);
+                      setRuleError("");
+                    }}
+                  />
+                )}
+                <Button
+                  variant="outline"
+                  type="submit"
+                  disabled={!!pending}
+                >
+                  添加规则
+                </Button>
+              </form>
+            ) : (
+              <p className={styles.hint}>已达到 64 条规则上限。</p>
+            )}
+            {ruleError && (
+              <ManagementNotice tone="danger">{ruleError}</ManagementNotice>
+            )}
           </div>
-        </section>
+          {dirty && <p className={styles.hint}>有未保存的代理设置更改。</p>}
+          <div className={styles.actions}>
+            <Button
+              variant="default"
+              type="button"
+              disabled={!!pending}
+              onClick={() => void saveProxy()}
+            >
+              {pending === "save" ? "正在保存…" : "保存代理设置"}
+            </Button>
+          </div>
+          <p className={styles.note}>
+            仅影响内置网页中的网络请求；已打开的页面需要刷新后才会使用新的代理设置。
+          </p>
+          <Status value={proxyFeedback} />
+        </div>
+      </section>
 
-        <section
-          className={styles.section}
-          aria-labelledby="browser-data-heading"
-        >
-          <div className={styles.intro}>
-            <h2 id="browser-data-heading">浏览数据</h2>
-            <p>
-              清理内置浏览器保存的本地数据。清除站点数据会退出所有网页的登录状态。
-            </p>
-          </div>
-          <div className={styles.panel}>
-            <p className={styles.summary}>
-              {`当前保存 ${library.history.length} 条历史记录、${library.bookmarks.length} 个书签、${library.downloads.length} 项下载记录。`}
-            </p>
-            <div className={styles.row}>
-              <div>
-                <h3>浏览历史</h3>
-                <p>清除已保存的访问记录，不影响书签和登录状态。</p>
-              </div>
-              <button
+      <section
+        className={styles.section}
+        aria-labelledby="browser-data-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-data-heading">浏览数据</h2>
+          <p>
+            清理内置浏览器保存的本地数据。清除站点数据会退出所有网页的登录状态。
+          </p>
+        </div>
+        <div className={styles.panel}>
+          <p className={styles.summary}>
+            {`当前保存 ${library.history.length} 条历史记录、${library.bookmarks.length} 个书签、${library.downloads.length} 项下载记录。`}
+          </p>
+          <ManagementRow
+            title="浏览历史"
+            description="清除已保存的访问记录，不影响书签和登录状态。"
+            actions={
+              <Button
+                variant="outline"
                 type="button"
                 disabled={!!pending}
                 onClick={() => void clearHistory()}
               >
                 {pending === "history" ? "正在清除…" : "清除浏览历史"}
-              </button>
-            </div>
-            <div className={styles.row}>
-              <div>
-                <h3>Cookie</h3>
-                <p>清除所有内置网页的 Cookie。书签和浏览历史保留。</p>
-              </div>
-              <button
+              </Button>
+            }
+          />
+          <ManagementRow
+            title="Cookie"
+            description="清除所有内置网页的 Cookie。书签和浏览历史保留。"
+            actions={
+              <Button
+                variant="destructive"
                 type="button"
-                className={styles.danger}
                 disabled={!!pending}
                 onClick={() => {
                   setConfirmCookies(true);
@@ -939,44 +962,27 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
                 }}
               >
                 清除 Cookie
-              </button>
-            </div>
-            {confirmCookies && (
-              <div
-                className={styles.confirm}
-                role="group"
-                aria-label="确认清除 Cookie"
-              >
-                <p>
-                  确定清除所有内置网页的 Cookie 吗？已登录的网站会退出登录，此操作无法撤销。
-                </p>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    disabled={pending === "cookies"}
-                    onClick={() => setConfirmCookies(false)}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.danger}
-                    disabled={pending === "cookies"}
-                    onClick={() => void clearCookies()}
-                  >
-                    {pending === "cookies" ? "正在清除…" : "确认清除"}
-                  </button>
-                </div>
-              </div>
-            )}
-            <div className={styles.row}>
-              <div>
-                <h3>站点数据</h3>
-                <p>清除 Cookie、缓存和本地存储，所有网页需要重新登录。</p>
-              </div>
-              <button
+              </Button>
+            }
+          />
+          {confirmCookies && (
+            <ConfirmRemoval
+              title="确认清除 Cookie"
+              action="确认清除"
+              description="确定清除所有内置网页的 Cookie 吗？已登录的网站会退出登录，此操作无法撤销。"
+              busy={pending === "cookies"}
+              feedback={dataFeedback}
+              cancel={() => setConfirmCookies(false)}
+              confirm={() => void clearCookies()}
+            />
+          )}
+          <ManagementRow
+            title="站点数据"
+            description="清除 Cookie、缓存和本地存储，所有网页需要重新登录。"
+            actions={
+              <Button
+                variant="destructive"
                 type="button"
-                className={styles.danger}
                 disabled={!!pending}
                 onClick={() => {
                   setConfirmSite(true);
@@ -986,66 +992,48 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
                 }}
               >
                 清除站点数据
-              </button>
-            </div>
-            {confirmSite && (
-              <div
-                className={styles.confirm}
-                role="group"
-                aria-label="确认清除站点数据"
-              >
-                <p>
-                  确定清除所有内置网页的站点数据吗？已登录的网站会退出登录，此操作无法撤销。
-                </p>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    disabled={pending === "site"}
-                    onClick={() => setConfirmSite(false)}
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.danger}
-                    disabled={pending === "site"}
-                    onClick={() => void clearSiteData()}
-                  >
-                    {pending === "site" ? "正在清除…" : "确认清除"}
-                  </button>
-                </div>
-              </div>
-            )}
-            <Status value={dataFeedback} />
-          </div>
-        </section>
-
-        <section
-          className={styles.section}
-          aria-labelledby="browser-isolation-heading"
-        >
-          <div className={styles.intro}>
-            <h2 id="browser-isolation-heading">普通与无痕浏览</h2>
-          </div>
-          <div className={styles.panel}>
-            <p className={styles.isolation}>
-              普通标签页与无痕标签页使用相互隔离的会话。普通页面会保存浏览历史、书签和下载记录；无痕页面不会写入这些记录，关闭后清除本次浏览的站点数据。
-            </p>
-          </div>
-        </section>
-        <section
-          className={styles.section}
-          aria-labelledby="browser-extensions-heading"
-        >
-          <div className={styles.intro}>
-            <h2 id="browser-extensions-heading">扩展</h2>
-            <p>管理已安装的 Chrome 扩展，可从网上应用店或本地目录安装。</p>
-          </div>
-          <div className={styles.panel}>
-            <BrowserExtensions bridge={bridge} />
-          </div>
-        </section>
-      </div>
-    </section>
+              </Button>
+            }
+          />
+          {confirmSite && (
+            <ConfirmRemoval
+              title="确认清除站点数据"
+              action="确认清除"
+              description="确定清除所有内置网页的站点数据吗？已登录的网站会退出登录，此操作无法撤销。"
+              busy={pending === "site"}
+              feedback={dataFeedback}
+              cancel={() => setConfirmSite(false)}
+              confirm={() => void clearSiteData()}
+            />
+          )}
+          <Status value={dataFeedback} />
+        </div>
+      </section>
+      <section
+        className={styles.section}
+        aria-labelledby="browser-isolation-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-isolation-heading">普通与无痕浏览</h2>
+        </div>
+        <div className={styles.panel}>
+          <p className={styles.isolation}>
+            普通标签页与无痕标签页使用相互隔离的会话。普通页面会保存浏览历史、书签和下载记录；无痕页面不会写入这些记录，关闭后清除本次浏览的站点数据。
+          </p>
+        </div>
+      </section>
+      <section
+        className={styles.section}
+        aria-labelledby="browser-extensions-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-extensions-heading">扩展</h2>
+          <p>管理已安装的 Chrome 扩展，可从网上应用店或本地目录安装。</p>
+        </div>
+        <div className={styles.panel}>
+          <BrowserExtensions bridge={bridge} />
+        </div>
+      </section>
+    </ManagementPage>
   );
 }

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { codeGuideSchema, type CodeGuide } from "@best/contracts";
-import { CodeGuideReader } from "../../../../../../src/renderer/src/workbench/code-guide";
+import { CodeGuideReader } from "@best/workspace/code-guide";
 
 const file = {
   path: "src/checkout.ts",

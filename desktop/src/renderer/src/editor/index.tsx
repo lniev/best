@@ -6,14 +6,16 @@ import {
   useLayoutEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
 } from "react";
 import { createTwoFilesPatch } from "diff";
-import { FileCode2, RefreshCw, Save } from "lucide-react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { ManagementNotice } from "@best/workspace/management";
 import type { LocalAgentBridge } from "@best/desktop-sdk";
 import { Patch } from "../review/diff";
 import { display, type FileTarget, type ReviewContext } from "../review/review";
-import review from "../review/review.module.css";
 import {
   createEditors,
   serialized,
@@ -39,6 +41,7 @@ export function useEditors(
 function ExternalChange({ tab, editors }: { tab: FileTab; editors: Editors }) {
   const [compare, show] = useState(false);
   const [discard, ask] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
   const {
     buffer,
     external,
@@ -58,39 +61,43 @@ function ExternalChange({ tab, editors }: { tab: FileTab; editors: Editors }) {
   }, [compare, buffer, external, path]);
   return (
     <>
-      <div role="alert" className={styles.banner}>
-        {discard ? (
+      <ManagementNotice tone="warning" className={styles.banner}
+        actions={
           <>
-            <span>放弃当前修改并使用磁盘版本？</span>
-            <button onClick={() => ask(false)}>取消</button>
-            <button
-              disabled={tab.loading}
-              onClick={() => editors.resolve(tab, false)}
-            >
-              放弃并载入
-            </button>
-          </>
-        ) : (
-          <>
-            <span>磁盘文件已更改，草稿已保留。</span>
-            <button onClick={() => show(!compare)}>
+            <Button type="button" variant="outline" aria-expanded={compare} onClick={() => show(!compare)}>
               {compare ? "收起差异" : "查看磁盘变更"}
-            </button>
+            </Button>
             {compare && (
-              <button
+              <Button type="button" variant="outline"
                 disabled={tab.loading}
                 title="保留当前文本，下次保存前将与最新磁盘内容比较"
-                onClick={() => editors.resolve(tab, true)}
-              >
+                onClick={() => editors.resolve(tab, true)}>
                 以新版本为基准
-              </button>
+              </Button>
             )}
-            <button disabled={tab.loading} onClick={() => ask(true)}>
+            <Button type="button" variant="outline" disabled={tab.loading} onClick={() => ask(true)}>
               载入磁盘版本
-            </button>
+            </Button>
           </>
-        )}
-      </div>
+        }
+      >
+        磁盘文件已更改，草稿已保留。
+      </ManagementNotice>
+      {discard && (
+        <Dialog title="放弃当前修改并使用磁盘版本？" size="sm"
+          description={display(path)} showClose={false} initialFocus={cancel}
+          onClose={() => ask(false)}
+          footer={
+            <>
+              <Button type="button" variant="outline" ref={cancel} onClick={() => ask(false)}>取消</Button>
+              <Button type="button" variant="destructive" disabled={tab.loading}
+                onClick={() => editors.resolve(tab, false)}>
+                放弃并载入
+              </Button>
+            </>
+          }
+        />
+      )}
       {compare && (
         <div className={styles.compare}>
           {patch && patch.length <= 524288 && /^@@ /m.test(patch) ? (
@@ -121,85 +128,27 @@ export function Editor({
   quote?: ReviewContext["quote"];
   reveal: FileTarget;
 }) {
-  const {
-    request: { projectId, path },
-    buffer,
-    saving,
-    loading,
-    dirty,
-    external,
-    error,
-  } = tab;
+  const { request: { projectId, path }, buffer, loading, external, error } = tab;
   useEffect(() => {
     void editors.refresh(tab);
   }, [editors, tab, fileVersion]);
-  const blocked = saving || loading;
   return (
-    <section className={review.preview} aria-label="项目预览">
-      <header className={review.previewHeader}>
-        <FileCode2 size={15} aria-hidden />
-        <bdi title={display(path)}>{display(path)}</bdi>
-        <span role="status">
-          {saving
-            ? "正在保存…"
-            : dirty
-              ? "未保存"
-              : loading
-                ? "读取中…"
-                : buffer
-                  ? "已同步"
-                  : ""}
-        </span>
-        <button
-          disabled={blocked || dirty}
-          title={dirty ? "请先保存或关闭标签" : "返回只读预览"}
-          onClick={() => editors.close(projectId, path)}
-        >
-          预览
-        </button>
-        <button
-          disabled={blocked}
-          title="检查磁盘变更"
-          aria-label="检查磁盘变更"
-          onClick={() => void editors.refresh(tab)}
-        >
-          <RefreshCw size={15} aria-hidden />
-        </button>
-        <button
-          className={styles.save}
-          title="保存文件 (⌘S / Ctrl+S)"
-          aria-label="保存"
-          disabled={blocked || !dirty || !!external}
-          onClick={() => void editors.save(tab)}
-        >
-          <Save size={14} aria-hidden />
-          保存
-        </button>
-      </header>
-      {error && (
-        <div className={styles.banner} role="alert">
-          {error}
-        </div>
-      )}
-      {external && (
-        <ExternalChange key={external.version} tab={tab} editors={editors} />
-      )}
-      {buffer && (
-        <Suspense
-          fallback={
-            <p className={review.note} role="status">
-              正在打开编辑器…
-            </p>
-          }
-        >
-          <Surface
-            editors={editors}
-            tab={tab}
-            buffer={buffer}
-            quote={quote}
-            reveal={reveal}
-          />
+    <section className={styles.editor} aria-label="项目预览" data-density="compact">
+      {buffer ? (
+        <Suspense fallback={<ManagementNotice tone="progress">正在打开编辑器…</ManagementNotice>}>
+          <Surface editors={editors} tab={tab} buffer={buffer} quote={quote} reveal={reveal}>
+            {error && <ManagementNotice tone="danger" className={styles.banner}>{error}</ManagementNotice>}
+            {external && <ExternalChange key={external.version} tab={tab} editors={editors} />}
+          </Surface>
         </Suspense>
+      ) : (
+        <ManagementNotice tone={error ? "danger" : "progress"} className={styles.banner}
+          actions={error && <>
+            <Button variant="outline" disabled={loading} onClick={() => editors.close(projectId, path)}>预览</Button>
+            <Button variant="outline" loading={loading} onClick={() => void editors.refresh(tab)}>重试</Button>
+          </>}>
+          {error ?? "正在读取文件…"}
+        </ManagementNotice>
       )}
     </section>
   );

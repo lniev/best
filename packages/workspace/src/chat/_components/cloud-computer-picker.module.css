@@ -1,218 +1,82 @@
 .anchor {
-  position: relative;
   display: inline-flex;
   flex: none;
 }
-
-.trigger {
-  color: var(--label);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: normal;
-  gap: 5px;
-  padding: 0 8px;
-  min-height: 35px;
-  min-width: 28px;
-}
-
-.trigger:hover,
-.trigger[aria-expanded="true"],
-.anchor:has(.popover) .trigger {
-  background: var(--select);
-  color: var(--text);
-}
-
-.trigger svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-
 .popover {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 30;
-  width: min(300px, calc(100vw - 28px));
-  max-height: min(360px, 60dvh);
+  width: min(340px, var(--available-width));
+  max-height: min(420px, var(--available-height));
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--label);
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  box-shadow: var(--depth);
+  padding: 0;
+  font: var(--ev-type-control);
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ev-space-1);
+  align-items: center;
+  flex: none;
+  padding: var(--ev-space-2);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.head h2 {
+  margin: 0;
+  padding-inline-start: var(--ev-space-1);
+  font: var(--ev-type-control);
+  font-weight: 600;
+}
+.content {
+  padding: var(--ev-space-2) var(--ev-space-3);
   overflow: auto;
   scrollbar-width: thin;
   overscroll-behavior: contain;
-  outline: none;
+  min-height: min(90px, 22dvh);
 }
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.head h2 {
-  margin: 0;
-  margin-right: auto;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.head button {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--faint);
-}
-
-.head button:hover {
-  background: var(--select);
-  color: var(--text);
-}
-
-.head button svg {
-  width: 15px;
-  height: 15px;
-}
-
-.note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--faint);
-}
-
-.status {
-  margin: 0;
-  padding: 6px 2px;
-  color: var(--faint);
+.note, .list small {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  white-space: normal;
   overflow-wrap: anywhere;
 }
-
-.status button {
-  margin-left: 6px;
-  padding: 0 6px;
-  min-height: 24px;
-  font-size: 12px;
-  color: var(--text);
-  background: var(--hover);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.status button:hover {
-  background: var(--select);
-}
-
-.status button svg {
-  width: 12px;
-  height: 12px;
-}
-
+.note { margin: 0 0 var(--ev-space-2); }
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ev-space-1);
   list-style: none;
+  padding: 0;
+  margin: 0;
 }
-
 .list button {
   justify-content: flex-start;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  gap: 8px;
-  text-align: left;
-  color: var(--text);
-  font-weight: 450;
-}
-
-.list button:hover {
-  background: var(--hover);
-}
-
-.list button[aria-pressed="true"] {
-  background: var(--select);
-  font-weight: 550;
-}
-
-.list button bdi {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: start;
+  gap: var(--ev-space-2);
+  padding: var(--ev-space-1) var(--ev-space-2);
+  border-radius: var(--ev-radius-row);
 }
-
-.list button svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--faint);
-}
-
-.list button[aria-pressed="true"] svg {
-  color: var(--text);
-}
-
-.selected {
-  color: var(--label);
-  font-size: 13px;
-  font-weight: 500;
-  gap: 5px;
-  padding: 0 8px;
-  min-height: 32px;
-  align-self: flex-start;
-  margin-bottom: 9px;
-  max-width: 100%;
-  min-width: 0;
-  background: var(--hover);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  white-space: nowrap;
-}
-
-.selected:hover {
-  background: var(--select);
-  color: var(--text);
-}
-
-.selected svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-
-.selected bdi {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (max-width: 520px) {
-  .popover {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
-    width: auto;
-    max-width: none;
-    max-height: min(320px, 50dvh);
-  }
-}
-
-.list button bdi {
+.list button > span {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
+}
+.list bdi {
+  color: var(--ev-text-primary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+button.selected {
+  min-width: 0;
+  align-self: flex-start;
+  margin-bottom: var(--ev-space-2);
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+}
+.selected bdi {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

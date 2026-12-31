@@ -153,7 +153,7 @@ it("scopes steering and queued turns to the selected conversation while preservi
   expect(resolveSelection(snapshot, restoreSelection(snapshot)).running).toBe(main);
 });
 
-it.each(["codex", "kimi"] as const)("steers only plain text intended for this live %s turn and keeps staged changes for the queue", (agentId) => {
+it.each(["codex", "kimi", "claude"] as const)("steers only plain text intended for this live %s turn and keeps staged changes for the queue", (agentId) => {
   const live = task({ agentId, status: "running", steerable: true });
   const draft = {
     agentId: live.agentId,

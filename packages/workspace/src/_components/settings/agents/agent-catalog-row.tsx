@@ -1,7 +1,15 @@
 // Adapted from Orca 1.4.214 settings/agents/launch/AgentCatalogRow.tsx.
 // MIT, see desktop/third-party/orca-LICENSE.txt.
 import { useId, useLayoutEffect, useRef } from "react";
-import { ChevronRight, Cloud, RefreshCw, SquarePen } from "lucide-react";
+import { Cloud, RefreshCw, SquarePen } from "lucide-react";
+import { Button } from "@best/ui/button";
+import {
+  ManagementBadge,
+  ManagementNotice,
+  ManagementRow,
+  ManagementSelect,
+  ManagementSwitch,
+} from "../../management";
 import type { AgentCommand, AgentManagementProps, Entry } from "./index";
 import styles from "./management.module.css";
 
@@ -14,7 +22,8 @@ type RowProps = Pick<
   isDefault: boolean;
   expanded: boolean;
   disabled: boolean;
-  pending?: AgentCommand["op"];
+  loginRequired: boolean;
+  pending?: AgentCommand;
   toggle(): void;
   request(command: AgentCommand): Promise<void>;
 };
@@ -64,26 +73,29 @@ function ProgramSettings({ agent, disabled, request, pending }: RowProps) {
         </div>
         <div className={styles.controls}>
           {customPath && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              loading={pending?.op === "agentPath" && pending.reset}
               disabled={disabled}
               onClick={() =>
                 void request({ op: "agentPath", agentId: id, reset: true })
               }
             >
               恢复自动检测
-            </button>
+            </Button>
           )}
-          <button
-            className={styles.secondary}
+          <Button
+            variant="outline"
+            loading={pending?.op === "agentPath" && !pending.reset}
             type="button"
             disabled={disabled}
             onClick={() =>
               void request({ op: "agentPath", agentId: id, reset: false })
             }
           >
-            {pending === "agentPath" ? "正在选择…" : "选择程序"}
-          </button>
+            选择程序
+          </Button>
         </div>
       </div>
       {supportsProbe ? (
@@ -105,20 +117,19 @@ function ProgramSettings({ agent, disabled, request, pending }: RowProps) {
               <p>上次检查于 {new Date(checkedAt).toLocaleString("zh-CN")}</p>
             )}
             {diagnostic && (
-              <p role="status">
-                <bdi>{diagnostic}</bdi>
-              </p>
+              <ManagementNotice><bdi>{diagnostic}</bdi></ManagementNotice>
             )}
           </div>
-          <button
+          <Button
             type="button"
-            className={styles.secondary}
+            variant="outline"
+            loading={pending?.op === "probe"}
             title={"运行 " + name + " 检查版本和登录状态"}
             disabled={disabled || !available || agent.enabled === false}
             onClick={() => void request({ op: "probe", agentId: id })}
           >
-            {pending === "probe" ? "检查中…" : "检查版本与登录"}
-          </button>
+            检查版本与登录
+          </Button>
         </div>
       ) : (
         <p className={styles.unsupported}>
@@ -143,33 +154,34 @@ function PlatformModels({
     >
       <header>
         <h3>平台模型</h3>
-        <button
+        <Button
           type="button"
-          className={styles.secondary}
-          disabled={disabled || checkingModels}
+          variant="outline"
+          loading={checkingModels}
+          disabled={disabled}
           onClick={reloadModels}
         >
           <RefreshCw size={14} aria-hidden />
-          {checkingModels ? "刷新中…" : "刷新模型"}
-        </button>
+          刷新模型
+        </Button>
       </header>
       {models?.length ? (
         <ul>
           {models.map((model) => (
             <li key={model.id}>
               <bdi>{model.name}</bdi>
-              {model.isDefault && <span>平台默认</span>}
+              {model.isDefault && <ManagementBadge>平台默认</ManagementBadge>}
             </li>
           ))}
         </ul>
       ) : (
-        <p role="status">
+        <ManagementNotice tone={checkingModels ? "progress" : models ? "neutral" : "danger"}>
           {checkingModels
             ? "正在读取模型…"
             : models
               ? "暂无可用的平台模型。"
               : "未能读取模型，请刷新重试。"}
-        </p>
+        </ManagementNotice>
       )}
     </section>
   );
@@ -180,7 +192,7 @@ function ModelSettings(props: RowProps) {
   const { id, models, defaultModelId = "default" } = agent;
   if (id === "cloud") return <PlatformModels {...props} />;
   const refreshable = agent.canListModels ?? id === "codex";
-  const checking = pending === "models";
+  const checking = pending?.op === "models" || !!agent.modelsRefreshing;
   const choices = models.filter((m) => m.id !== "default");
 
   const missing =
@@ -216,10 +228,14 @@ function ModelSettings(props: RowProps) {
               : "确认刷新后，所有项目和会话共用这份列表。"}
           </p>
         )}
-        {missing && <p>原默认模型不在当前列表中，请刷新或重新选择。</p>}
+        {missing && !checking && (
+          <ManagementNotice tone="warning">
+            原默认模型不在当前列表中，请刷新或重新选择。
+          </ManagementNotice>
+        )}
       </div>
       <div className={styles.controls}>
-        <select
+        <ManagementSelect
           aria-label={agent.name + " 默认模型"}
           disabled={blocked || (!choices.length && !missing)}
           value={defaultModelId}
@@ -243,19 +259,20 @@ function ModelSettings(props: RowProps) {
               {item.name}
             </option>
           ))}
-        </select>
+        </ManagementSelect>
         {refreshable && (
-          <button
+          <Button
             type="button"
-            className={styles.secondary}
+            variant="outline"
+            loading={checking}
             disabled={blocked}
             onClick={() => {
               void request({ op: "models", agentId: id });
             }}
           >
             <RefreshCw size={14} aria-hidden />
-            {checking ? "刷新中…" : "刷新模型"}
-          </button>
+            刷新模型
+          </Button>
         )}
       </div>
     </div>
@@ -269,12 +286,14 @@ export function AgentCatalogRow(props: RowProps) {
     disabled,
     expanded,
     isDefault,
+    loginRequired,
     onChat,
     toggle,
     request,
   } = props;
   const { id, name, available } = agent;
-  const row = useRef<HTMLElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const wasExpanded = useRef(expanded);
   const panelId = useId();
   const enabled = agent.enabled !== false;
@@ -288,6 +307,7 @@ export function AgentCatalogRow(props: RowProps) {
           ? "未检测到"
           : "不可用";
   const summary = description(agent);
+  const chatLabel = "用 " + name + " 新建会话";
   useLayoutEffect(() => {
     if (expanded && !wasExpanded.current)
       row.current?.scrollIntoView({ block: "nearest" });
@@ -295,83 +315,74 @@ export function AgentCatalogRow(props: RowProps) {
   }, [expanded]);
 
   return (
-    <article className={styles.row} ref={row} data-agent={id}>
-      <div className={styles.bar}>
-        <button
-          type="button"
-          className={styles.disclosure}
-          aria-label={name + " 设置"}
-          aria-expanded={expanded}
-          aria-controls={expanded ? panelId : undefined}
-          onClick={toggle}
-        >
-          <ChevronRight size={14} className={styles.caret} aria-hidden />
-          <span className={styles.icon}>
-            {Icon ? (
-              <Icon agent={id} size={21} />
-            ) : (
-              <Cloud size={21} aria-hidden />
-            )}
-          </span>
-          <span className={styles.label}>
-            <span>
-              <bdi>{name}</bdi>
-              {isDefault && <small>默认</small>}
-            </span>
-            <span title={summary}>
-              <bdi>{summary}</bdi>
-            </span>
-          </span>
-        </button>
-        <span className={styles.status} data-active={status === "可用"}>
-          {status}
-        </span>
-        <div className={styles.rowActions}>
-          <button
+    <ManagementRow
+      role="article"
+      className={styles.row}
+      ref={row}
+      data-agent={id}
+      onKeyDown={event => {
+        if (!expanded || event.key !== "Escape" || event.defaultPrevented ||
+            event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggle();
+        trigger.current?.focus({ preventScroll: true });
+      }}
+      icon={Icon ? <Icon agent={id} size={20} /> : <Cloud aria-hidden />}
+      title={name}
+      description={<bdi className={styles.summary} title={summary}>{summary}</bdi>}
+      badges={
+        <>
+          {isDefault && <ManagementBadge>默认</ManagementBadge>}
+          <ManagementBadge tone={status === "可用" ? "success" : status === "未登录" ? "warning" : "neutral"}>
+            {status}
+          </ManagementBadge>
+        </>
+      }
+      trigger={{
+        ref: trigger,
+        "aria-label": name + " 设置",
+        "aria-expanded": loginRequired ? undefined : expanded,
+        "aria-controls": expanded ? panelId : undefined,
+        onClick: toggle,
+      }}
+      actions={
+        <>
+          <Button
             type="button"
-            className={styles.chat}
-            title={"用 " + name + " 新建会话"}
-            aria-label={"用 " + name + " 新建会话"}
+            variant="ghost"
+            title={chatLabel}
+            aria-label={chatLabel}
             onClick={() => onChat(id)}
             disabled={disabled || !enabled || !available}
           >
-            <SquarePen size={15} aria-hidden />
-            <span>新建会话</span>
-          </button>
-          {id === "cloud" ? (
-            Icon && <span className={styles.reserved} />
-          ) : (
-            <button
-              type="button"
-              role="switch"
-              aria-label={name + " 启用状态"}
+            <SquarePen aria-hidden />
+            新建会话
+          </Button>
+          {id !== "cloud" && (
+            <ManagementSwitch
+              label={name + " 启用状态"}
               title={(enabled ? "禁用 " : "启用 ") + name}
-              aria-checked={enabled}
-              className={styles.switch}
+              checked={enabled}
               disabled={disabled}
-              onClick={() =>
-                void request({
-                  op: "agentEnabled",
-                  agentId: id,
-                  enabled: !enabled,
-                })
-              }
+              onCheckedChange={next => void request({ op: "agentEnabled", agentId: id, enabled: next })}
             />
           )}
-        </div>
-      </div>
+        </>
+      }
+    >
       {expanded && (
         <div className={styles.details} id={panelId}>
           <p>
             {agent.reason ||
               (id === "cloud"
-                ? "使用当前 Best 账号和平台模型，记录保存在服务端。"
+                ? "使用当前 Everon 账号和平台模型，记录保存在服务端。"
                 : "使用程序自身的登录、权限和数据策略。更换启动程序可能影响旧会话的续接。")}
           </p>
           <ProgramSettings {...props} />
           <ModelSettings {...props} />
         </div>
       )}
-    </article>
+    </ManagementRow>
   );
 }

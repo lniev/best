@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Database } from "lucide-react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { ManagementNotice, ManagementRow } from "../management";
 import ui from "./mcp-directory.module.css";
 
 export function McpAppData({
@@ -14,124 +18,85 @@ export function McpAppData({
   disabled: boolean;
   clear(): Promise<boolean>;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const actionRef = useRef<HTMLButtonElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const pendingRef = useRef(false);
-  const mountedRef = useRef(true);
+  const [phase, setPhase] = useState<"idle" | "confirm" | "clearing" | "done" | "failed">("idle");
+  const action = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const pending = useRef(false);
+  const busy = phase === "clearing";
+  const confirming = phase === "confirm" || busy || phase === "failed";
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  useLayoutEffect(() => {
+    // Dialog cleanup can run before React re-enables the original button.
+    if (phase === "done" && document.activeElement === document.body)
+      action.current?.focus({ preventScroll: true });
+  }, [phase]);
 
-  useEffect(() => {
-    if (!confirming) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !pendingRef.current) {
-        setConfirming(false);
-        setMessage("");
-        requestAnimationFrame(() => actionRef.current?.focus());
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    const frame = requestAnimationFrame(() => cancelRef.current?.focus());
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [confirming]);
-
-  const toggle = () => {
-    const next = !confirming;
-    setConfirming(next);
-    setMessage("");
-    if (!next) requestAnimationFrame(() => actionRef.current?.focus());
-  };
-
-  const cancel = () => {
-    if (pendingRef.current) return;
-    setConfirming(false);
-    setMessage("");
-    requestAnimationFrame(() => actionRef.current?.focus());
-  };
-
-  const confirm = () => {
-    if (pendingRef.current || disabled) return;
-    pendingRef.current = true;
-    setBusy(true);
-    setMessage("");
-    let task: Promise<boolean>;
+  async function confirm() {
+    if (pending.current || disabled) return;
+    pending.current = true;
+    setPhase("clearing");
     try {
-      task = clear();
+      setPhase((await clear()) ? "done" : "failed");
     } catch {
-      task = Promise.resolve(false);
+      setPhase("failed");
+    } finally {
+      pending.current = false;
     }
-    void Promise.resolve(task)
-      .catch(() => false)
-      .then((ok) => {
-        pendingRef.current = false;
-        if (!mountedRef.current) return;
-        setBusy(false);
-        setConfirming(false);
-        setMessage(ok ? "已清除应用数据" : "清除失败，请重试");
-        requestAnimationFrame(() => actionRef.current?.focus());
-      });
-  };
+  }
 
-  const description =
-    desktop && count !== undefined && count > 0
-      ? `清除当前账号的 MCP 应用站点数据和临时工具缓存（含 ${count} 个隔离页面）`
-      : desktop
-        ? "清除当前账号的 MCP 应用站点数据和临时工具缓存"
-        : "清除当前页的 MCP 应用数据和工具详情";
+  const description = desktop
+    ? "当前账号的 MCP 应用站点数据和临时工具缓存" +
+      (count ? `（含 ${count} 个隔离页面）` : "")
+    : "当前页的 MCP 应用数据和工具详情";
   const effect = desktop
     ? "清除会关闭当前账号的 MCP 应用和临时连接，保留启用和授权，后续按需重连。"
     : "清除会关闭当前页的 MCP 应用，不影响其他页面。";
 
   return (
     <section className={ui.group} aria-label="MCP 应用">
-      <h2 className={ui.heading}>MCP 应用</h2>
-      <div className={ui.cacheRow}>
-        <div>
-          <strong>应用数据</strong>
-          <p>{description}</p>
-        </div>
-        <button
-          type="button"
-          ref={actionRef}
-          className={ui.clearData}
-          disabled={disabled || busy}
-          aria-expanded={confirming}
-          onClick={toggle}
-        >
-          清除所有应用数据
-        </button>
-      </div>
-      {confirming ? (
-        <div className={ui.cacheActions} role="group" aria-label="确认清除应用数据">
-          <p>{effect}</p>
-          <button type="button" ref={cancelRef} disabled={busy || disabled} onClick={cancel}>
-            取消
-          </button>
-          <button
+      <div className={ui.heading}><h2>MCP 应用</h2></div>
+      <ManagementRow
+        title="应用数据"
+        icon={<Database aria-hidden />}
+        description={description}
+        actions={
+          <Button
             type="button"
-            className={ui.dangerAction}
-            disabled={busy || disabled}
-            aria-busy={busy}
-            onClick={confirm}
+            ref={action}
+            variant="outline"
+            disabled={disabled || busy}
+            aria-haspopup="dialog"
+            onClick={() => setPhase("confirm")}
           >
-            {busy ? "正在清除" : "确认清除"}
-          </button>
-        </div>
-      ) : null}
-      <p className={ui.cacheStatus} role="status" aria-live="polite">
-        {message}
-      </p>
+            清除所有应用数据
+          </Button>
+        }
+      />
+      {phase === "done" && <ManagementNotice tone="success">已清除应用数据</ManagementNotice>}
+      {confirming && (
+        <Dialog
+          title="确认清除应用数据？"
+          description={effect}
+          initialFocus={cancel}
+          returnFocus={action}
+          busy={busy}
+          size="sm"
+          showClose={false}
+          onClose={() => setPhase("idle")}
+          footer={
+            <>
+              <Button type="button" ref={cancel} variant="outline" disabled={busy} onClick={() => setPhase("idle")}>
+                取消
+              </Button>
+              <Button type="button" variant="destructive" disabled={disabled} loading={busy} onClick={confirm}>
+                {busy ? "正在清除" : "确认清除"}
+              </Button>
+            </>
+          }
+        >
+          {phase === "failed" && <ManagementNotice tone="danger">清除失败，请核对状态后重试。</ManagementNotice>}
+        </Dialog>
+      )}
     </section>
   );
 }

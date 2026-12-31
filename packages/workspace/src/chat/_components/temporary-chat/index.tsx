@@ -1,15 +1,13 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { Button } from "@best/ui/button";
+import { FeedbackState } from "../../../_components/feedback";
+import { useRef } from "react";
 import {
-  CircleAlert,
-  CircleStop,
-  LoaderCircle,
   LogOut,
   MessageCircleDashed,
   RefreshCw,
 } from "lucide-react";
-import { Message, MessageContent, MessageHeader } from "@best/ui/message";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -19,12 +17,12 @@ import {
   MessageScrollerViewport,
 } from "@best/ui/message-scroller";
 import { ChatInput, ChatTextArea } from "../chat-input";
-import { ChatQuestion, CopyReply } from "../chat-messages";
-import { Reply } from "../markdown";
+import { ChatQuestion, CloudReply, CopyReply, ReplyBody } from "../message-view";
 import { ChatModelControl } from "../chat-model";
 import { usageCommand, useCloudContext } from "../cloud-context";
 import { ContextUsagePopover } from "../context-usage";
 import { ScrollerTurnRail } from "../scroller-turn-rail";
+import { MessageFind } from "../message-find";
 import styles from "../chat.module.css";
 import own from "./temporary.module.css";
 import { useTemporaryChat } from "./use-temporary-chat";
@@ -47,60 +45,19 @@ function railAnswer(turn: TemporaryTurn): string {
   return "";
 }
 
-function Answer({ turn }: { turn: TemporaryTurn }) {
+function Answer({ turn, latest }: { turn: TemporaryTurn; latest: boolean }) {
   const status = turn.status;
   const streaming = status === "generating";
   return (
-    <Message role="group" aria-label="Best">
-      <MessageContent className={styles.answer}>
-        {(turn.modelName || streaming) && (
-          <MessageHeader className={styles.byline}>
-            {turn.modelName && (
-              <bdi className={styles.replyModel} title={turn.modelName}>
-                {turn.modelName}
-              </bdi>
-            )}
-            {streaming && (
-              <span role="status" className={styles.generating}>
-                <LoaderCircle aria-hidden className={styles.spin} />
-                正在生成…
-              </span>
-            )}
-          </MessageHeader>
-        )}
-        {turn.answer && (
-          <Reply
-            className={styles.reply}
-            content={turn.answer}
-            status={streaming ? "generating" : "completed"}
-            allowLinks={false}
-          />
-        )}
-        {!turn.answer && status === "completed" && (
-          <p className={styles.status}>未返回内容</p>
-        )}
-        {(status === "failed" || status === "stopped") && (
-          <div
-            className={styles.state}
-            role="status"
-            data-failed={status === "failed"}
-          >
-            {status === "failed" ? (
-              <>
-                <CircleAlert aria-hidden />
-                生成失败
-              </>
-            ) : (
-              <>
-                <CircleStop aria-hidden />
-                已停止生成
-              </>
-            )}
-          </div>
-        )}
-        {turn.answer && !streaming && <CopyReply content={turn.answer} />}
-      </MessageContent>
-    </Message>
+    <CloudReply
+      model={turn.modelName}
+      status={status}
+      generating={streaming}
+      actions={turn.answer && !streaming && <CopyReply content={turn.answer} latest={latest} />}
+    >
+      {turn.answer && <ReplyBody content={turn.answer} status={status} allowLinks={false} />}
+      {!turn.answer && status === "completed" && <p className={styles.status}>未返回内容</p>}
+    </CloudReply>
   );
 }
 
@@ -131,6 +88,7 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
     !chat.model.revoked &&
     (!!chat.draft.trim() || chat.items.length > 0);
   const empty = chat.turns.length === 0;
+  const latestReply = chat.turns.findLast((turn) => turn.answer && turn.status !== "generating");
   const railTurns =
     chat.turns.length >= 2
       ? chat.turns.map((turn) => ({
@@ -146,21 +104,6 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
     field.current?.focus({ preventScroll: true });
   }
 
-  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (
-      event.nativeEvent.isComposing ||
-      event.keyCode === 229 ||
-      composing.current
-    )
-      return;
-    if (context.onKeyDown(event)) return;
-    if (event.shiftKey) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      if (!event.repeat) submit();
-    }
-  }
-
   return (
     <div className={own.root} data-model-pane="">
       {!desktopHeader && <header className={styles.header}>
@@ -168,7 +111,7 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
           <MessageCircleDashed aria-hidden className={own.titleIcon} />
           临时聊天
         </div>
-        <button
+        <Button variant="outline"
           type="button"
           className={own.exit}
           onClick={chat.close}
@@ -176,7 +119,7 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
         >
           <LogOut aria-hidden />
           退出
-        </button>
+        </Button>
       </header>}
       {empty ? (
         <div className={own.empty} role="group" aria-label="临时聊天">
@@ -201,17 +144,34 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
                     data-role="assistant"
                     data-turn-id={turn.id}
                   >
-                    <ChatQuestion
-                      content={turn.content}
-                      attachmentNames={turn.names}
-                    />
-                    <div className={own.answer}>
-                      <Answer turn={turn} />
+                    <div data-message-container={turn.id}>
+                      <ChatQuestion
+                        content={turn.content}
+                        attachmentNames={turn.names}
+                      />
+                    </div>
+                    <div className={own.answer} data-message-container={turn.id + ":answer"}>
+                      <Answer turn={turn} latest={turn === latestReply} />
                     </div>
                   </MessageScrollerItem>
                 ))}
               </MessageScrollerContent>
             </MessageScrollerViewport>
+            <MessageFind
+              viewport={viewport}
+              active
+              read={() => chat.turns.flatMap(turn => [
+                {
+                  id: turn.id,
+                  role: "user",
+                  parts: [
+                    { type: "markdown", id: "prompt", text: turn.content },
+                    ...turn.names.map((name, i) => ({ type: "file" as const, id: "file:" + i, name })),
+                  ],
+                },
+                { id: turn.id + ":answer", role: "assistant", parts: [{ type: "markdown", id: "reply", text: turn.answer }] },
+              ])}
+            />
             <ScrollerTurnRail
               turns={railTurns}
               viewport={viewport}
@@ -234,17 +194,11 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
             </p>
           )}
           {chat.error && (
-            <div role="alert" className={styles.alert}>
-              <span>{chat.error}</span>
-              <button
-                type="button"
-                onClick={chat.reload}
-                disabled={chat.sending}
-              >
-                <RefreshCw aria-hidden />
-                重新加载
-              </button>
-            </div>
+            <FeedbackState compact tone="error" title={chat.error} actions={
+              <Button type="button" variant="outline" onClick={chat.reload} disabled={chat.sending}>
+                <RefreshCw aria-hidden />重新加载
+              </Button>
+            } />
           )}
           <form
             ref={form}
@@ -289,9 +243,7 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
               <ChatTextArea
                 {...context.textareaProps}
                 ref={field}
-                rows={1}
                 value={chat.draft}
-                autoComplete="off"
                 aria-label="消息内容"
                 readOnly={chat.model?.kind === "empty"}
                 placeholder={
@@ -299,9 +251,9 @@ export function TemporaryChat({ onClose, desktopHeader }: { onClose: () => void;
                     ? "暂无可用模型"
                     : "输入消息，按 Enter 发送"
                 }
-                enterKeyHint="enter"
                 onChange={(event) => chat.edit(event.target.value)}
-                onKeyDown={keyDown}
+                onShortcut={context.onKeyDown}
+                onSend={submit}
               />
             </ChatInput>
           </form>

@@ -1,18 +1,31 @@
 import { ArrowRight, CirclePlus, Sparkles, X } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  automationMcpSchema,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Input } from "@best/ui/input";
+import { Textarea } from "@best/ui/textarea";
+import {
   automationSpecSchema,
   type AutomationProposal,
   type AutomationSpec,
   type ActionItem,
 } from "@best/contracts";
+import { ManagementNotice, ManagementRow, ManagementSelect, ManagementSwitch } from "../management";
 import {
   actions,
   blank,
   days,
   dayTime,
-  IconButton,
   kinds,
   storage,
   SymbolBox,
@@ -21,135 +34,200 @@ import {
   type Modal,
   type Kind,
 } from "./model";
-import css from "./automation.module.css";
+import css from "./forms.module.css";
 import { McpSource } from "./mcp-source";
 
-function Dialog({ children, title }: { children: ReactNode; title: string }) {
-  const { api, modal } = useBoard();
-  const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
+type Issue = { message: string; name?: string };
+
+function useFormIssue() {
+  const formId = useId();
+  const ref = useRef<HTMLFormElement>(null);
+  const issueId = useId();
+  const [issue, setIssue] = useState<Issue>();
+
+  // The first invalid control may be in the collapsed MCP section.
   useLayoutEffect(() => {
-    const element = ref.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  return (
-    <dialog
-      className={css.dialog}
-      ref={ref}
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!api.busy) modal(null);
-      }}
-    >
-      <header className={css.spread}>
-        <h2 id={heading}>{title}</h2>
-        <IconButton label="关闭" Icon={X} disabled={api.busy} onClick={() => modal(null)} />
-      </header>
-      {api.error && (
-        <p className={css.error} role="alert">
-          {api.error}
-        </p>
-      )}
-      {children}
-    </dialog>
-  );
+    if (!issue?.name) return;
+    const input = ref.current?.elements.namedItem(issue.name);
+    if (!(input instanceof HTMLElement)) return;
+    const details = input.closest("details");
+    if (details) details.open = true;
+    input.focus();
+  }, [issue]);
+
+  function field(name: string) {
+    const invalid = issue?.name === name;
+    return {
+      name,
+      "aria-invalid": invalid || undefined,
+      "aria-describedby": invalid ? issueId : undefined,
+    };
+  }
+  return { ref, formId, issueId, issue, setIssue, field };
 }
-function Footer({
+
+function Editor({
+  title,
   label,
-  danger = false,
+  form,
+  initialFocus,
+  submit,
+  drawer,
+  extra,
   children,
 }: {
+  title: string;
   label: string;
-  danger?: boolean;
-  children?: ReactNode;
+  form: ReturnType<typeof useFormIssue>;
+  initialFocus: RefObject<HTMLInputElement | null>;
+  submit(event: FormEvent<HTMLFormElement>): void;
+  drawer?: boolean;
+  extra?: ReactNode;
+  children: ReactNode;
 }) {
   const { api, modal } = useBoard();
+  const error = form.issue?.message || api.error;
   return (
-    <footer className={css.tools}>
-      {children}
-      <span className={css.spacer} />
-      <button
-        type="button"
-        className={css.small}
-        disabled={api.busy}
-        onClick={() => modal(null)}
-      >
-        取消
-      </button>
-      <button type="submit" className={danger ? css.danger : css.primary} disabled={api.busy}>
-        {label}
-      </button>
-    </footer>
+    <Dialog
+      title={title}
+      className={css.dialog}
+      size={drawer ? "drawer" : "default"}
+      busy={api.busy}
+      onClose={() => modal(null)}
+      initialFocus={initialFocus}
+      footer={
+        <>
+          {error && (
+            <ManagementNotice id={form.issueId} tone="danger">
+              {error}
+            </ManagementNotice>
+          )}
+          {extra}
+          <div className={css.actions}>
+            <Button type="button" variant="outline" disabled={api.busy} onClick={() => modal(null)}>
+              取消
+            </Button>
+            <Button type="submit" form={form.formId} loading={api.busy}>
+              {label}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <form ref={form.ref} id={form.formId} noValidate onSubmit={submit}>
+        <fieldset disabled={api.busy} className={css.fields}>
+          {children}
+        </fieldset>
+      </form>
+    </Dialog>
   );
 }
 
-export function Templates({ limit }: { limit?: number }) {
-  const { data, modal } = useBoard();
+export function TemplateList({
+  templates,
+  disabled,
+  onSelect,
+}: {
+  templates: readonly AutomationSpec[];
+  disabled?: boolean;
+  onSelect(spec: AutomationSpec): void;
+}) {
+  if (!templates.length) return <ManagementNotice>暂无可用模板</ManagementNotice>;
   return (
-    <div className={css.templates}>
-      {data.templates.slice(0, limit).map((template) => (
-        <button
-          key={template.kind}
-          type="button"
-          className={css.template}
-          onClick={() =>
-            modal({ type: "editor", proposal: { spec: { ...template, timezone: zone() } } })
-          }
-        >
-          <SymbolBox kind={template.kind} />
-          <span>
-            <strong>{template.name}</strong>
-            <span className={css.truncate}>{template.prompt}</span>
-          </span>
-        </button>
+    <div role="group" aria-label="订阅模板">
+      {templates.map((template) => (
+        <ManagementRow
+          key={template.kind + ":" + template.name}
+          icon={<SymbolBox plain kind={template.kind} />}
+          title={template.name}
+          description={<span className={css.excerpt}>{template.prompt}</span>}
+          trigger={{
+            "aria-label": template.name,
+            "aria-haspopup": "dialog",
+            disabled,
+            onClick: () => onSelect({ ...template, timezone: zone() }),
+          }}
+        />
       ))}
     </div>
   );
 }
-function NewSubscription() {
-  const { modal, ask } = useBoard();
+
+export function Templates({ limit }: { limit?: number }) {
+  const { data, api, modal } = useBoard();
   return (
-    <Dialog title="新建订阅">
-      <div className={css.body}>
-        <button className={css.aiStart} onClick={() => ask()}>
-          <Sparkles />
-          告诉 AI 你想订阅什么
-          <span className={css.spacer} />
-          <ArrowRight />
-        </button>
-        <h3>从模板开始</h3>
-        <Templates />
-        <button
+    <TemplateList
+      templates={data.templates.slice(0, limit)}
+      disabled={api.busy}
+      onSelect={(spec) => modal({ type: "editor", proposal: { spec } })}
+    />
+  );
+}
+
+function NewSubscription() {
+  const { api, modal, ask } = useBoard();
+  const first = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      title="新建订阅"
+      size="lg"
+      onClose={() => modal(null)}
+      initialFocus={first}
+      footer={
+        <Button
           type="button"
-          className={css.small}
+          variant="outline"
+          disabled={api.busy}
           onClick={() => modal({ type: "editor", proposal: { spec: blank() } })}
         >
-          <CirclePlus />
+          <CirclePlus aria-hidden />
           空白订阅
-        </button>
-      </div>
+        </Button>
+      }
+    >
+      <Button
+        ref={first}
+        variant="secondary"
+        type="button"
+        className={css.aiStart}
+        disabled={api.busy}
+        onClick={() => ask()}
+      >
+        <Sparkles aria-hidden />
+        告诉 AI 你想订阅什么
+        <ArrowRight aria-hidden />
+      </Button>
+      <h3 className={css.heading}>从模板开始</h3>
+      <Templates />
     </Dialog>
   );
 }
+
 function TaskEditor({ item }: { item?: ActionItem }) {
   const { send, modal } = useBoard();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [error, setError] = useState("");
+  const form = useFormIssue();
+  const first = useRef<HTMLInputElement>(null);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const raw = String(form.get("dueAt") || "");
-    const draft = {
-      title: String(form.get("title") || "").trim(),
-      detail: String(form.get("detail") || "").trim(),
-      dueAt: raw ? new Date(raw).toISOString() : null,
-    };
-    if (!draft.title) {
-      setError("请填写待办名称");
+    const data = new FormData(e.currentTarget);
+    const title = String(data.get("title") ?? "").trim();
+    if (!title) {
+      form.setIssue({ name: "title", message: "请填写待办名称。" });
       return;
     }
+    const raw = String(data.get("dueAt") ?? "");
+    const date = raw ? new Date(raw) : null;
+    if (!e.currentTarget.checkValidity() || (date && !Number.isFinite(date.getTime()))) {
+      form.setIssue({ name: "dueAt", message: "请填写完整的截止时间，或留空。" });
+      return;
+    }
+    const draft = {
+      title,
+      detail: String(data.get("detail") ?? "").trim(),
+      dueAt: date?.toISOString() ?? null,
+    };
+    form.setIssue(undefined);
     const ok = await send(
       item
         ? { op: "editItem", id: item.id, version: item.version, item: draft }
@@ -159,42 +237,52 @@ function TaskEditor({ item }: { item?: ActionItem }) {
     if (ok) modal(null);
   }
   return (
-    <Dialog title={item ? "编辑待办" : "新建待办"}>
-      <form onSubmit={save}>
-        <div className={css.body}>
-          <label>
-            待办名称
-            <input
-              name="title"
-              placeholder="例如，核对今天的经营日报"
-              maxLength={160}
-              required
-              defaultValue={item?.title}
-            />
-          </label>
-          <label>
-            说明
-            <textarea rows={4} name="detail" maxLength={2000} defaultValue={item?.detail} />
-          </label>
-          <label>
-            截止时间
-            <input
-              type="datetime-local"
-              name="dueAt"
-              defaultValue={item?.dueAt ? dayTime(item.dueAt) : ""}
-            />
-          </label>
-          {error && (
-            <p className={css.error} role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-        <Footer label={item ? "保存修改" : "添加待办"} />
-      </form>
-    </Dialog>
+    <Editor
+      form={form}
+      title={item ? "编辑待办" : "新建待办"}
+      label={item ? "保存修改" : "添加待办"}
+      initialFocus={first}
+      submit={save}
+    >
+      <label>
+        待办名称
+        <Input
+          {...form.field("title")}
+          ref={first}
+          placeholder="例如，核对今天的经营日报"
+          maxLength={160}
+          required
+          defaultValue={item?.title}
+          onChange={() => form.setIssue(undefined)}
+        />
+      </label>
+      <label>
+        说明
+        <Textarea rows={4} name="detail" maxLength={2000} defaultValue={item?.detail} />
+      </label>
+      <label>
+        截止时间
+        <Input
+          {...form.field("dueAt")}
+          type="datetime-local"
+          defaultValue={item?.dueAt ? dayTime(item.dueAt) : ""}
+          onChange={() => form.setIssue(undefined)}
+        />
+      </label>
+    </Editor>
   );
 }
+
+function Choice({ label, ...props }: ComponentProps<"select"> & { label: string }) {
+  const id = useId();
+  return (
+    <div className={css.choice}>
+      <label htmlFor={id}>{label}</label>
+      <ManagementSelect id={id} {...props} />
+    </div>
+  );
+}
+
 type Named = { id: string; name: string };
 function Options({ selected, options }: { selected?: string; options: Named[] }) {
   return (
@@ -211,11 +299,30 @@ function Options({ selected, options }: { selected?: string; options: Named[] })
   );
 }
 
+const subscriptionMessages: Partial<Record<keyof AutomationSpec, string>> = {
+  name: "请填写订阅名称。",
+  prompt: "请填写任务内容。",
+  time: "请选择推送时间。",
+  timezone: "请填写有效的时区，例如 Asia/Shanghai。",
+  projectId: "请选择已授权的本机项目。",
+  agentId: "请选择可用的 Agent。",
+  mcp: "请检查 MCP 工具及固定参数，参数须为无凭证的 JSON 对象。",
+};
+
 function SubscriptionEditor({ proposal }: { proposal: AutomationProposal }) {
   const { data, api, send, modal, ask, go } = useBoard();
   const [spec, setSpec] = useState(proposal.spec);
   const [requestId] = useState(() => crypto.randomUUID());
-  const [error, setError] = useState("");
+  const form = useFormIssue();
+  const first = useRef<HTMLInputElement>(null);
+  const zones = useId();
+  const zoneOptions = useMemo(
+    () =>
+      ["UTC", ...Intl.supportedValuesOf("timeZone")].map((value) => (
+        <option key={value} value={value} />
+      )),
+    [],
+  );
   const edit = proposal.subscriptionId;
   const current = edit ? data.subscriptions.find((s) => s.id === edit) : null;
   const local = spec.executor === "desktop";
@@ -223,40 +330,48 @@ function SubscriptionEditor({ proposal }: { proposal: AutomationProposal }) {
   const remote = local && !!edit && device?.deviceId !== spec.deviceId;
   const patch = (change: Partial<AutomationSpec>) => {
     setSpec((v) => ({ ...v, ...change }));
-    setError("");
+    form.setIssue(undefined);
   };
-  const binding = () => {
-    if (!local) return;
-    if (remote) return;
-    if (!device || device.deviceId !== spec.deviceId) return "请在运行任务的桌面端选择本机项目";
-    if (!device.projects.some((p) => p.id === spec.projectId)) return "请选择已授权的本机项目";
-    if (!device.agents.some((a) => a.id === spec.agentId)) return "请选择可用的 Agent";
+  const validate = () => {
+    const mcp = spec.mcp && { ...spec.mcp, args: spec.mcp.args.trim() || "{}" };
+    const parsed = automationSpecSchema.safeParse({ ...spec, mcp });
+    if (!parsed.success) {
+      const key = parsed.error.issues[0]?.path[0] as keyof AutomationSpec | undefined;
+      const message = key && subscriptionMessages[key];
+      form.setIssue(
+        message && key ? { name: key, message } : { message: "请检查订阅信息和执行方式。" },
+      );
+      return;
+    }
+    return parsed.data;
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (edit && (!current || proposal.version !== current.version)) {
-      setError("订阅已变化，请关闭后重新打开。");
+      form.setIssue({ message: "订阅已变化，请关闭后重新打开。" });
       return;
     }
-    const reason = binding();
-    if (reason) {
-      setError(reason);
-      return;
+    if (local && !remote) {
+      if (!device || device.deviceId !== spec.deviceId) {
+        form.setIssue({ name: "executor", message: "请在运行任务的桌面端选择本机项目。" });
+        return;
+      }
+      if (!device.projects.some((p) => p.id === spec.projectId)) {
+        form.setIssue({ name: "projectId", message: "请选择已授权的本机项目。" });
+        return;
+      }
+      if (!device.agents.some((a) => a.id === spec.agentId)) {
+        form.setIssue({ name: "agentId", message: "请选择可用的 Agent。" });
+        return;
+      }
     }
-    const mcp = spec.mcp && { ...spec.mcp, args: spec.mcp.args.trim() || "{}" };
-    if (mcp && !automationMcpSchema.safeParse(mcp).success) {
-      setError("请检查 MCP 工具及固定参数，参数须为无凭证的 JSON 对象。");
-      return;
-    }
-    const parsed = automationSpecSchema.safeParse({ ...spec, mcp });
-    if (!parsed.success) {
-      setError("请检查订阅名称、任务内容、推送时间、时区和执行方式。");
-      return;
-    }
+    const parsed = validate();
+    if (!parsed) return;
+    form.setIssue(undefined);
     const ok = await send(
       edit
-        ? { op: "update", id: edit, version: proposal.version!, spec: parsed.data }
-        : { op: "create", requestId, spec: parsed.data },
+        ? { op: "update", id: edit, version: proposal.version!, spec: parsed }
+        : { op: "create", requestId, spec: parsed },
       edit ? "已保存，下一期生效" : "订阅已创建",
     );
     if (ok) {
@@ -292,312 +407,300 @@ function SubscriptionEditor({ proposal }: { proposal: AutomationProposal }) {
     if (id && !files.includes(id) && files.length < 5) patch({ fileIds: [...files, id] });
   };
   return (
-    <Dialog title={edit ? "编辑订阅" : "创建订阅"}>
-      <form onSubmit={submit}>
-        <div className={css.body}>
-          <div className={css.two}>
-            <label>
-              订阅名称
-              <input
-                required
-                name="name"
-                maxLength={80}
-                placeholder="例如，每日认知拓展"
-                value={spec.name}
-                onChange={(e) => patch({ name: e.target.value })}
-              />
-            </label>
-            <label>
-              内容类型
-              <select
-                value={spec.kind}
-                onChange={(e) => patch({ kind: e.target.value as Kind })}
-              >
-                {(Object.keys(kinds) as Kind[]).map((k) => (
-                  <option key={k} value={k}>
-                    {kinds[k].name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+    <Editor
+      drawer
+      form={form}
+      initialFocus={first}
+      title={edit ? "编辑订阅" : "创建订阅"}
+      label={edit ? "保存设置" : "创建订阅"}
+      submit={submit}
+      extra={
+        <Button
+          variant="ghost"
+          disabled={api.busy}
+          type="button"
+          onClick={() => {
+            const parsed = validate();
+            if (parsed) ask("", { ...proposal, spec: parsed });
+          }}
+        >
+          <Sparkles aria-hidden />让 AI 调整
+        </Button>
+      }
+    >
+      <div className={css.two}>
+        <label>
+          订阅名称
+          <Input
+            required
+            {...form.field("name")}
+            ref={first}
+            maxLength={80}
+            placeholder="例如，每日认知拓展"
+            value={spec.name}
+            onChange={(e) => patch({ name: e.target.value })}
+          />
+        </label>
+        <Choice
+          label="内容类型"
+          {...form.field("kind")}
+          value={spec.kind}
+          onChange={(e) => patch({ kind: e.target.value as Kind })}
+        >
+          {(Object.keys(kinds) as Kind[]).map((k) => (
+            <option key={k} value={k}>
+              {kinds[k].name}
+            </option>
+          ))}
+        </Choice>
+      </div>
+      <label>
+        任务内容
+        <Textarea
+          {...form.field("prompt")}
+          required
+          maxLength={6000}
+          placeholder="希望 AI 做什么，如何判断结果？"
+          value={spec.prompt}
+          onChange={(e) => patch({ prompt: e.target.value })}
+          rows={4}
+        />
+      </label>
+      <section className={css.section}>
+        <h3 className={css.heading}>推送计划</h3>
+        <div className={css.two}>
+          <Choice
+            label="执行频率"
+            {...form.field("cycle")}
+            value={spec.cycle}
+            onChange={(e) => patch({ cycle: e.target.value as AutomationSpec["cycle"] })}
+          >
+            <option value="daily">每天</option>
+            <option value="weekdays">工作日（周一至周五）</option>
+            <option value="weekly">每周</option>
+          </Choice>
           <label>
-            任务内容
-            <textarea
-              name="prompt"
+            推送时间
+            <Input
+              type="time"
               required
-              maxLength={6000}
-              placeholder="希望 AI 做什么，如何判断结果？"
-              value={spec.prompt}
-              onChange={(e) => patch({ prompt: e.target.value })}
-              rows={4}
+              {...form.field("time")}
+              value={spec.time}
+              onChange={(e) => patch({ time: e.target.value })}
             />
           </label>
-          <div className={css.two}>
-            <label>
-              执行频率
-              <select
-                value={spec.cycle}
-                onChange={(e) => patch({ cycle: e.target.value as AutomationSpec["cycle"] })}
-              >
-                <option value="daily">每天</option>
-                <option value="weekdays">工作日（周一至周五）</option>
-                <option value="weekly">每周</option>
-              </select>
-            </label>
-            <label>
-              推送时间
-              <input
-                type="time"
-                required
-                name="time"
-                value={spec.time}
-                onChange={(e) => patch({ time: e.target.value })}
-              />
-            </label>
-            {spec.cycle === "weekly" && (
-              <label>
-                星期
-                <select
-                  value={spec.weekday}
-                  onChange={(e) => patch({ weekday: Number(e.target.value) })}
-                >
-                  {days.map((name, i) => (
-                    <option key={i} value={i + 1}>
-                      星期{name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label>
-              时区
-              <input
-                list="automation-zones"
-                value={spec.timezone}
-                required
-                onChange={(e) => patch({ timezone: e.target.value })}
-              />
-              <datalist id="automation-zones">
-                {["UTC", ...Intl.supportedValuesOf("timeZone")].map((k) => (
-                  <option key={k} value={k} />
-                ))}
-              </datalist>
-            </label>
-            <label>
-              执行方式
-              <select
-                value={spec.executor}
-                onChange={(e) => pickExecutor(e.target.value as AutomationSpec["executor"])}
-              >
-                <option value="cloud">Best Cloud</option>
-                <option value="desktop" disabled={!device && !local}>
-                  {remote
-                    ? "已绑定的桌面设备"
-                    : device
-                      ? "本机 Agent"
-                      : "本机 Agent（请在桌面端设置）"}
+          {spec.cycle === "weekly" && (
+            <Choice
+              label="星期"
+              {...form.field("weekday")}
+              value={spec.weekday}
+              onChange={(e) => patch({ weekday: Number(e.target.value) })}
+            >
+              {days.map((name, i) => (
+                <option key={i} value={i + 1}>
+                  星期{name}
                 </option>
-              </select>
-            </label>
-            {local && !remote && (
-              <>
-                <label>
-                  本机项目
-                  <select
-                    value={spec.projectId ?? ""}
-                    required
-                    onChange={(e) =>
-                      patch({ projectId: e.target.value, deviceId: device?.deviceId })
-                    }
-                  >
-                    <option value="">选择已授权的项目</option>
-                    <Options selected={spec.projectId} options={device?.projects ?? []} />
-                  </select>
-                </label>
-                <label>
-                  执行 Agent
-                  <select
-                    value={spec.agentId ?? ""}
-                    required
-                    onChange={(e) =>
-                      patch({ agentId: e.target.value, deviceId: device?.deviceId })
-                    }
-                  >
-                    <option value="">选择 Agent</option>
-                    <Options selected={spec.agentId} options={device?.agents ?? []} />
-                  </select>
-                </label>
-              </>
-            )}
-            {!local && (
-              <>
-                <label>
-                  模型
-                  <select
-                    value={spec.modelId ?? ""}
-                    onChange={(e) => patch({ modelId: e.target.value || undefined })}
-                  >
-                    <option value="">默认模型</option>
-                    <Options selected={spec.modelId} options={api.models} />
-                  </select>
-                </label>
-                <label>
-                  技能
-                  <select
-                    value={spec.skillId ?? ""}
-                    onChange={(e) => patch({ skillId: e.target.value || undefined })}
-                  >
-                    <option value="">不指定技能</option>
-                    <Options selected={spec.skillId} options={api.skills} />
-                  </select>
-                </label>
-              </>
-            )}
-          </div>
-          {local ? (
-            <p className={css.notice}>
-              {remote
-                ? "此订阅绑定其他设备。修改后需在原设备上重新保存授权。"
-                : "保存时授权此设备在所选项目中按计划只读执行。请保持桌面端运行并登录。结果正文会同步到当前账号云端工作台，工具日志留在本机。"}
-            </p>
-          ) : spec.kind !== "learn" && spec.kind !== "review" ? (
-            <p className={css.notice}>
-              请填写实际数据、引用云端文件，或选择已启用的 MCP
-              搜索工具。仅提供网址无法获取网页内容。
-            </p>
-          ) : null}
-          <label>
-            数据来源与要求
-            <textarea
-              value={spec.sources ?? ""}
-              rows={2}
-              maxLength={2000}
-              onChange={(e) => patch({ sources: e.target.value || undefined })}
-              placeholder="补充参考资料或关注指标，请勿粘贴密码和密钥"
-            />
-          </label>
-          {local && (spec.kind === "learn" || spec.kind === "review") && (
-            <p className={css.meta}>
-              单独一行输入 @知识地图 可引用个人知识点，复习时优先选到期内容。
-            </p>
+              ))}
+            </Choice>
           )}
-          {!local && spec.kind === "learn" && !spec.mcp && (
-            <p className={css.meta}>
-              第一行单独填写 @知识地图，桌面端会按掌握情况更新下一行的学习起点。仅向云端同步讲解难度和通用主题，不含评分、路径和源码。离线时沿用上次提示。
-            </p>
+          <label>
+            时区
+            <Input
+              list={zones}
+              {...form.field("timezone")}
+              value={spec.timezone}
+              required
+              onChange={(e) => patch({ timezone: e.target.value })}
+            />
+            <datalist id={zones}>{zoneOptions}</datalist>
+          </label>
+        </div>
+      </section>
+      <section className={css.section}>
+        <h3 className={css.heading}>执行与来源</h3>
+        <div className={css.two}>
+          <Choice
+            label="执行方式"
+            {...form.field("executor")}
+            value={spec.executor}
+            onChange={(e) => pickExecutor(e.target.value as AutomationSpec["executor"])}
+          >
+            <option value="cloud">Everon Cloud</option>
+            <option value="desktop" disabled={!device && !local}>
+              {remote ? "已绑定的桌面设备" : device ? "本机 Agent" : "本机 Agent（请在桌面端设置）"}
+            </option>
+          </Choice>
+          {local && !remote && (
+            <>
+              <Choice
+                label="本机项目"
+                {...form.field("projectId")}
+                value={spec.projectId ?? ""}
+                required
+                onChange={(e) => patch({ projectId: e.target.value, deviceId: device?.deviceId })}
+              >
+                <option value="">选择已授权的项目</option>
+                <Options selected={spec.projectId} options={device?.projects ?? []} />
+              </Choice>
+              <Choice
+                label="执行 Agent"
+                {...form.field("agentId")}
+                value={spec.agentId ?? ""}
+                required
+                onChange={(e) => patch({ agentId: e.target.value, deviceId: device?.deviceId })}
+              >
+                <option value="">选择 Agent</option>
+                <Options selected={spec.agentId} options={device?.agents ?? []} />
+              </Choice>
+            </>
           )}
           {!local && (
             <>
-              <McpSource value={spec.mcp} change={(mcp) => patch({ mcp })} disabled={api.busy} />
-              <label>
-                引用云端文件
-                <select
-                  disabled={files.length >= 5}
-                  value=""
-                  onChange={(e) => addFile(e.target.value)}
-                >
-                  <option value="">选择文件（最多 5 份）</option>
-                  <Options options={api.files.filter((f) => !files.includes(f.id))} />
-                </select>
-              </label>
-              {files.length > 0 && (
-                <div className={css.tools}>
-                  {files.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      title="移除文件"
-                      className={css.small}
-                      onClick={() => patch({ fileIds: files.filter((f) => f !== id) })}
-                    >
-                      <span className={css.cut}>
-                        {api.files.find((f) => f.id === id)?.name ?? "文件已不可用"}
-                      </span>
-                      <X size={14} />
-                    </button>
-                  ))}
-                </div>
-              )}
+              <Choice
+                label="模型"
+                {...form.field("modelId")}
+                value={spec.modelId ?? ""}
+                onChange={(e) => patch({ modelId: e.target.value || undefined })}
+              >
+                <option value="">默认模型</option>
+                <Options selected={spec.modelId} options={api.models} />
+              </Choice>
+              <Choice
+                label="技能"
+                {...form.field("skillId")}
+                value={spec.skillId ?? ""}
+                onChange={(e) => patch({ skillId: e.target.value || undefined })}
+              >
+                <option value="">不指定技能</option>
+                <Options selected={spec.skillId} options={api.skills} />
+              </Choice>
             </>
           )}
-          <div className={css.two}>
-            <label>
-              资料归档
-              <select
-                value={spec.storage}
-                onChange={(e) => patch({ storage: e.target.value as AutomationSpec["storage"] })}
-              >
-                {(
-                  (local
-                    ? ["none", "local", "project"]
-                    : ["none", "cloud"]) as AutomationSpec["storage"][]
-                ).map((key) => (
-                  <option value={key} key={key}>
-                    {storage[key]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              待办规则
-              <select
-                value={spec.action}
-                onChange={(e) => patch({ action: e.target.value as AutomationSpec["action"] })}
-              >
-                {(Object.keys(actions) as AutomationSpec["action"][]).map((key) => (
-                  <option key={key} value={key}>
-                    {actions[key]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label className={css.check}>
-            <input
-              type="checkbox"
-              checked={spec.catchUp}
-              onChange={(e) => patch({ catchUp: e.target.checked })}
-            />
-            错过执行时间后补跑
-          </label>
-          {error && (
-            <p className={css.error} role="alert">
-              {error}
-            </p>
-          )}
         </div>
-        <Footer label={edit ? "保存设置" : "创建订阅"}>
-          <button
-            className={css.link}
-            disabled={api.busy}
-            type="button"
-            onClick={() => {
-              if (!automationSpecSchema.safeParse(spec).success) {
-                setError("请先填写完整的订阅信息，或通过新建订阅向 AI 描述需求。");
-                return;
-              }
-              ask("", { ...proposal, spec });
-            }}
+        {local ? (
+          <ManagementNotice>
+            {remote
+              ? "此订阅绑定其他设备。修改后需在原设备上重新保存授权。"
+              : "保存时授权此设备在所选项目中按计划只读执行。请保持桌面端运行并登录。结果正文会同步到当前账号云端工作台，工具日志留在本机。"}
+          </ManagementNotice>
+        ) : spec.kind !== "learn" && spec.kind !== "review" ? (
+          <ManagementNotice>
+            请填写实际数据、引用云端文件，或选择已启用的 MCP 搜索工具。仅提供网址无法获取网页内容。
+          </ManagementNotice>
+        ) : null}
+        <label>
+          数据来源与要求
+          <Textarea
+            {...form.field("sources")}
+            value={spec.sources ?? ""}
+            rows={2}
+            maxLength={2000}
+            onChange={(e) => patch({ sources: e.target.value || undefined })}
+            placeholder="补充参考资料或关注指标，请勿粘贴密码和密钥"
+          />
+        </label>
+        {local && (spec.kind === "learn" || spec.kind === "review") && (
+          <p className={css.hint}>
+            单独一行输入 @知识地图 可引用个人知识点，复习时优先选到期内容。
+          </p>
+        )}
+        {!local && spec.kind === "learn" && !spec.mcp && (
+          <p className={css.hint}>
+            第一行单独填写
+            @知识地图，桌面端会按掌握情况更新下一行的学习起点。仅向云端同步讲解难度和通用主题，不含评分、路径和源码。离线时沿用上次提示。
+          </p>
+        )}
+        {!local && (
+          <>
+            <McpSource value={spec.mcp} change={(mcp) => patch({ mcp })} disabled={api.busy} />
+            <Choice
+              label="引用云端文件"
+              disabled={files.length >= 5}
+              value=""
+              onChange={(e) => addFile(e.target.value)}
+            >
+              <option value="">选择文件（最多 5 份）</option>
+              <Options options={api.files.filter((f) => !files.includes(f.id))} />
+            </Choice>
+            {files.length > 0 && (
+              <div className={css.files}>
+                {files.map((id) => {
+                  const name = api.files.find((file) => file.id === id)?.name ?? "文件已不可用";
+                  return (
+                    <Button
+                      key={id}
+                      variant="secondary"
+                      aria-label={`移除文件：${name}`}
+                      type="button"
+                      title={`移除文件：${name}`}
+                      onClick={() => patch({ fileIds: files.filter((fileId) => fileId !== id) })}
+                    >
+                      <span className={css.cut}>{name}</span>
+                      <X aria-hidden />
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+      <section className={css.section}>
+        <h3 className={css.heading}>结果处理</h3>
+        <div className={css.two}>
+          <Choice
+            label="资料归档"
+            {...form.field("storage")}
+            value={spec.storage}
+            onChange={(e) => patch({ storage: e.target.value as AutomationSpec["storage"] })}
           >
-            <Sparkles />让 AI 调整
-          </button>
-        </Footer>
-      </form>
-    </Dialog>
+            {(
+              (local
+                ? ["none", "local", "project"]
+                : ["none", "cloud"]) as AutomationSpec["storage"][]
+            ).map((key) => (
+              <option value={key} key={key}>
+                {storage[key]}
+              </option>
+            ))}
+          </Choice>
+          <Choice
+            label="待办规则"
+            {...form.field("action")}
+            value={spec.action}
+            onChange={(e) => patch({ action: e.target.value as AutomationSpec["action"] })}
+          >
+            {(Object.keys(actions) as AutomationSpec["action"][]).map((key) => (
+              <option key={key} value={key}>
+                {actions[key]}
+              </option>
+            ))}
+          </Choice>
+        </div>
+        <label className={css.check}>
+          错过执行时间后补跑
+          <ManagementSwitch
+            checked={spec.catchUp}
+            label="错过执行时间后补跑"
+            disabled={api.busy}
+            onCheckedChange={(catchUp) => patch({ catchUp })}
+          />
+        </label>
+      </section>
+    </Editor>
   );
 }
 
-export function Dialogs({ state }: { state: Modal }) {
-  const { send, modal, go, page } = useBoard();
-  if (state.type === "new") return <NewSubscription />;
-  if (state.type === "editor") return <SubscriptionEditor proposal={state.proposal} />;
-  if (state.type === "item") return <TaskEditor item={state.item} />;
+function ConfirmRemoval({
+  state,
+}: {
+  state: Extract<Modal, { type: "removeItem" | "removeSub" }>;
+}) {
+  const { api, send, modal, go, page } = useBoard();
+  const cancel = useRef<HTMLButtonElement>(null);
   const sub = state.type === "removeSub";
   const target = sub ? state.subscription : state.item;
-  async function remove(e: FormEvent) {
-    e.preventDefault();
-
+  async function remove() {
     const ok = await send(
       { op: sub ? "delete" : "deleteItem", id: target.id, version: target.version },
       sub ? "订阅已删除" : "待办已删除",
@@ -608,17 +711,43 @@ export function Dialogs({ state }: { state: Modal }) {
     }
   }
   return (
-    <Dialog title={sub ? "删除订阅？" : "删除待办？"}>
-      <form onSubmit={remove}>
-        <div className={css.body}>
-          <p>
-            {sub
-              ? "「" + state.subscription.name + "」将停止推送，已有记录和归档资料会保留。"
-              : "「" + state.item.title + "」将从待办中删除。相关订阅和执行记录会保留。"}
-          </p>
-        </div>
-        <Footer label="确认删除" danger />
-      </form>
+    <Dialog
+      title={sub ? "删除订阅？" : "删除待办？"}
+      size="sm"
+      initialFocus={cancel}
+      busy={api.busy}
+      showClose={false}
+      onClose={() => modal(null)}
+      description={
+        sub
+          ? "「" + state.subscription.name + "」将停止推送，已有记录和归档资料会保留。"
+          : "「" + state.item.title + "」将从待办中删除。相关订阅和执行记录会保留。"
+      }
+      footer={
+        <>
+          <Button
+            ref={cancel}
+            type="button"
+            variant="outline"
+            disabled={api.busy}
+            onClick={() => modal(null)}
+          >
+            取消
+          </Button>
+          <Button type="button" variant="destructive" loading={api.busy} onClick={remove}>
+            确认删除
+          </Button>
+        </>
+      }
+    >
+      {api.error && <ManagementNotice tone="danger">{api.error}</ManagementNotice>}
     </Dialog>
   );
+}
+
+export function Dialogs({ state }: { state: Modal }) {
+  if (state.type === "new") return <NewSubscription />;
+  if (state.type === "editor") return <SubscriptionEditor proposal={state.proposal} />;
+  if (state.type === "item") return <TaskEditor item={state.item} />;
+  return <ConfirmRemoval state={state} />;
 }

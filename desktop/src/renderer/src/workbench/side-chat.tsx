@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { BookOpen, ImagePlus, MessageCircle } from "lucide-react";
+import { BookOpen, MessageCircle } from "lucide-react";
 import {
   canStart,
   defaultChat,
@@ -9,7 +9,7 @@ import {
   modelLabel,
 } from "../agent/engine-options";
 import { useDraftSkills } from "../agent/chat-skills";
-import { ChatModelPicker } from "../agent/chat-model-picker";
+import { ChatModelPicker, useModelLabels } from "../agent/chat-model-picker";
 import { contextControls } from "../agent/context-usage";
 import { CodexThreadNotice, useCodexThread } from "../agent/codex-thread";
 import { manualGuideCommand, useAutoGuide } from "../agent/auto-guide";
@@ -37,6 +37,8 @@ import {
 import type { LocalContext } from "@best/contracts";
 import type { Action, OnThreadBlocked } from "../agent/client";
 import type { Open, ReviewTarget } from "../review/review";
+import { FeedbackState } from "@best/workspace/feedback";
+import { AgentChooser } from "@best/workspace/agent-picker";
 import { AgentIcon } from "../agent/management/agent-icon";
 import {
   resolveSelection,
@@ -44,7 +46,7 @@ import {
   steerTarget,
   type Selection,
 } from "../agent/selection";
-import { TaskTurn } from "../agent/transcript";
+import { hasReplyActions, TaskTurn } from "../agent/transcript";
 import { useGeneratedDraft } from "../agent/use-generated-draft";
 import { MessageFind } from "@best/workspace/message-parts";
 import { taskMessages } from "../../../shared/task-parts";
@@ -52,7 +54,7 @@ import { LocalTurnRail } from "../agent/local-turn-rail";
 import { branchHead } from "../agent/branch-state";
 import { BranchHistory } from "../agent/branch-history";
 import { TaskApproval } from "../agent/task-approval";
-import { PermissionMenu } from "../agent/permission-menu";
+import { ComposerTools } from "../agent/composer-tools";
 import {
   conversationPermissions,
   effectivePermission,
@@ -157,7 +159,8 @@ function Chat({
   const focusComposer = useStableAction(() => field.current?.focus());
   const usageTrigger = useRef<HTMLButtonElement>(null);
   const showUsage = useStableAction(() => usageTrigger.current?.click());
-  const resolved = resolveSelection(snapshot, selection);
+  const labels = useModelLabels();
+  const resolved = resolveSelection(snapshot, selection, labels);
   const scope = snapshot.userId + ":" + project.id;
   const {
     agent,
@@ -177,6 +180,7 @@ function Chat({
     historyOnly,
   } = resolved;
   const turns = chatTurns(resolved.turns);
+  const latestReply = turns.findLast(hasReplyActions);
   const authorized =
     project.authorized &&
     snapshot.projects.some((p) => p.id === project.id && p.authorized);
@@ -187,6 +191,7 @@ function Chat({
   useArtifactRecovery(turns, active && authorized);
   if (selection.projectId !== project.id)
     select((prev) => ({ ...prev, projectId: project.id }));
+  else if (resolved.pinnedDraft) select(resolved.pinnedDraft);
   const imageAgent =
     agent?.id === "kimi" || agent?.id === "claude" || agent?.id === "codex";
   const images =
@@ -280,7 +285,7 @@ function Chat({
   );
   const reason = !authorized
     ? "请先重新授权项目目录。"
-    : unavailable || (!model && !pending ? "请选择可用模型。" : undefined);
+    : unavailable || (!model && !pending && !agent?.modelsRefreshing ? "请选择可用模型。" : undefined);
   const prompt = draft.trim();
   const mismatch = attachmentIssue(att, images);
   const skills = useDraftSkills(
@@ -558,40 +563,31 @@ function Chat({
       className={panel.panel + " " + styles.chat}
     >
       <header className={styles.header}>
-        {agent && <AgentIcon agent={agent.id} size={15} />}
         {first && agent ? (
-          <strong>{agentLabel(agent.id, agent.name)}</strong>
+          <>
+            <AgentIcon agent={agent.id} size={15} />
+            <strong>{agentLabel(agent.id, agent.name)}</strong>
+          </>
         ) : retired ? (
           <strong>{agentLabel("best-local")}</strong>
         ) : (
-          <select
-            aria-label="侧边聊天 Agent"
-            disabled={
-              disabled || !active || !authorized || reading
-            }
-            value={agentId ?? ""}
-            onChange={(event) => {
-              if (event.target.value === "cloud") {
+          <AgentChooser
+            intent="side"
+            current={available.find(item => item.id === agentId)?.id}
+            label={agent && agentAvailable ? agentLabel(agent.id, agent.name) : "请选择 Agent"}
+            agents={[{ id: "cloud", name: "Everon Cloud" }, ...available]}
+            disabled={disabled || !active || !authorized || reading}
+            renderIcon={(id, size) => <AgentIcon agent={id} size={size} />}
+            onChoose={id => {
+              if (id === "cloud") {
                 if (requestLogin) requestLogin();
                 else setCloud(true);
                 return;
               }
-              const next = available.find(
-                (item) => item.id === event.target.value,
-              );
+              const next = available.find(item => item.id === id);
               if (next) void chooseAgent(next.id);
             }}
-          >
-            {!available.some((item) => item.id === agentId) && (
-              <option value={agentId ?? ""}>请选择 Agent</option>
-            )}
-            <option value="cloud">Best Cloud</option>
-            {available.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+          />
         )}
         <bdi>{project.alias || project.name}</bdi>
         {onComputer && <ComputerButton open={onComputer} side />}
@@ -645,11 +641,13 @@ function Chat({
               key={task.id}
               {...generatedDraft}
               task={task}
+              latest={task === latestReply}
               agentName={agentLabel(task.agentId, rowAgent?.name)}
               modelName={modelLabel(
                 task.agentId,
                 task.modelId,
                 rowAgent?.models,
+                labels,
               )}
               disabled={blocked}
               authorized={authorized}
@@ -702,7 +700,7 @@ function Chat({
           cancel={(taskId) => void send({ op: "cancel", taskId, expectedStatus: "queued" })}
         />
         {current?.status === "waiting" && !approval && (
-          <p role="status">此任务正在排队等待确认。</p>
+          <FeedbackState compact tone="info" title="此任务正在排队等待确认。" />
         )}
         {approval && current && active && authorized && (
           <TaskApproval
@@ -712,20 +710,10 @@ function Chat({
           />
         )}
         {autoGuide.notice && <p role="status">{autoGuide.notice}</p>}
-        {(reason || error) && !codexThread.occupied && <p role="status">{reason || error}</p>}
-        {codexThread.occupied && <CodexThreadNotice state={codexThread.occupied} />}
-        {picker.menu}
-        {skills.bar}
-        {beforeInput}
-        {att.length > 0 && (
-          <ContextChips
-            key={owner}
-            projectId={project.id}
-            items={att}
-            disabled={blocked}
-            remove={(index) => updateItems(att.filter((_, i) => i !== index))}
-          />
+        {(reason || error) && !codexThread.occupied && (
+          <FeedbackState compact tone={reason ? "warning" : "error"} title={reason || error || ""} />
         )}
+        {codexThread.occupied && <CodexThreadNotice state={codexThread.occupied} />}
         <ChatInput
           sending={false}
           canSend={!codexThread.occupied && (contextAction || canSend)}
@@ -736,79 +724,69 @@ function Chat({
           }
           submitLabel={queueable && !steerId && !contextAction ? "加入队列" : "发送侧边消息"}
           controls={
-            <>
-              <button
-                type="button"
-                className={styles.attach}
-                title="添加图片"
-                aria-label="添加图片"
-                disabled={blocked || reading}
-                onClick={() => pickFiles()}
-              >
-                <ImagePlus aria-hidden size={15} />
-              </button>
-              <button
-                type="button"
-                className={styles.attach}
-                title="添加技能"
-                aria-label="侧边聊天添加技能"
-                disabled={blocked || reading || !agentAvailable}
-                onClick={() => setSkillOwner(pickerKey)}
-              >
-                <BookOpen aria-hidden size={15} />
-              </button>
-              <PermissionMenu
-                side
-                grant={grant}
-                value={mode}
-                select={selectPermission}
-                disabled={blocked || !agentAvailable}
-                busy={pending || projectBusy}
-                projectBusy={projectPermissionBusy(
-                  snapshot.tasks,
-                  project.id,
-                )}
-                clear={() => {
+            <ComposerTools
+              key={pickerKey}
+              side
+              project={project}
+              options={{ permission: mode }}
+              disabled={blocked}
+              reading={reading}
+              agentAvailable={agentAvailable}
+              attach={pickFiles}
+              skills={() => setSkillOwner(pickerKey)}
+              selectPermission={selectPermission}
+              permissions={{
+                grant,
+                busy: pending || projectBusy,
+                projectBusy: projectPermissionBusy(snapshot.tasks, project.id),
+                clear: () => {
                   if (!grant || pending || projectBusy) return;
-                  // Clearing session tools must not change the mode.
-                  void send({
-                    op: "clearPermissions",
-                    conversationId: grant.conversationId,
-                  });
-                }}
-                projectPermissions={remembered}
-                forget={(id) => {
+                  void send({ op: "clearPermissions", conversationId: grant.conversationId });
+                },
+                projectPermissions: remembered,
+                forget: (id) => {
                   if (pending || projectBusy) return;
                   void send({ op: "forgetPermission", id });
-                }}
-              />
-              <ContextUsagePopover
-                key={pickerKey}
-                {...contextUsage.popover}
-                triggerRef={usageTrigger}
-              />
-              <ChatModelPicker
-                side
-                agent={agent}
-                model={model}
-                models={models}
-                disabled={blocked || reading}
-                options={options}
-                configure={configure}
-                choose={(modelId) =>
-                  select({ ...selection, agentId: agent?.id, modelId })
-                }
-                chooseAgent={chooseAgent}
-              />
-            </>
+                },
+              }}
+              contextUsage={
+                <ContextUsagePopover {...contextUsage.popover} triggerRef={usageTrigger} />
+              }
+              modelPicker={
+                <ChatModelPicker
+                  side
+                  agent={agent}
+                  model={model}
+                  displayName={resolved.displayName}
+                  models={models}
+                  disabled={blocked || reading}
+                  options={options}
+                  configure={configure}
+                  choose={(modelId) =>
+                    select({ ...selection, agentId: agent?.id, modelId })
+                  }
+                  chooseAgent={chooseAgent}
+                />
+              }
+            />
           }
         >
+          {picker.menu}
+          {skills.bar}
+          {beforeInput}
+          {att.length > 0 && (
+            <ContextChips
+              key={owner}
+              projectId={project.id}
+              items={att}
+              disabled={blocked}
+              remove={(index) => updateItems(att.filter((_, i) => i !== index))}
+            />
+          )}
           <ChatTextArea
             {...picker.textareaProps}
             ref={field}
-            rows={2}
             aria-label="侧边聊天草稿"
-            autoComplete="off"
             maxLength={8000}
             {...prediction.attributes}
             placeholder={
@@ -821,19 +799,8 @@ function Chat({
               warn("");
             }}
             onPaste={onPaste}
-            onKeyDown={(event) => {
-              if (picker.onKeyDown(event) || prediction.onKeyDown(event))
-                return;
-              if (
-                event.key !== "Enter" ||
-                event.shiftKey ||
-                event.nativeEvent.isComposing ||
-                event.keyCode === 229
-              )
-                return;
-              event.preventDefault();
-              if (!event.repeat) void submit();
-            }}
+            onShortcut={event => picker.onKeyDown(event) || prediction.onKeyDown(event)}
+            onSend={submit}
           />
         </ChatInput>
       </form>

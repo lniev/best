@@ -24,7 +24,9 @@ import {
   Monitor,
   ListTree,
 } from "lucide-react";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "@best/ui/menu";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
 import { useExtensionSlots } from "@best/workspace/session";
 import { GuideContext, resolveGuideSource } from "./guide-context";
 import { useLearning } from "./code-guide/use-learning";
@@ -81,7 +83,6 @@ import {
 } from "./project-sessions";
 import { useEditors } from "../editor";
 import { ProjectTools } from "./tools";
-import tools from "./tools.module.css";
 import {
   keyOf,
   openTab,
@@ -473,7 +474,9 @@ export function Workbench({
   function closeSide() {
     update(scope, (g) => ({ ...g, open: false }));
     maximize(false);
-    toggle.current?.focus();
+    // In full-width mode the chat caption is hidden until the next render.
+    if (full) requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
+    else toggle.current?.focus({ preventScroll: true });
   }
   function revealTool(key: string, tab: ToolTab, replace?: string) {
     update(key, (g) => addTool(g, tab, replace));
@@ -1265,7 +1268,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
           event.defaultPrevented ||
           event.isComposing ||
           event.repeat ||
-          document.querySelector(":modal,[role=menu]")
+          document.querySelector(":modal,[role=menu],[data-ev-popup=popover]")
         )
           return;
         event.preventDefault();
@@ -1279,7 +1282,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
         event.defaultPrevented ||
         event.isComposing ||
         event.repeat ||
-        document.querySelector(":modal,[role=menu]")
+        document.querySelector(":modal,[role=menu],[data-ev-popup=popover]")
       )
         return;
       const key = event.key.toLowerCase();
@@ -1546,7 +1549,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
     ? approvalLocation(snapshot, current, group, full)
     : undefined;
   const approvalHint = approval && !approval.visible && (
-    <button
+    <Button variant="ghost" size="sm"
       type="button"
       className={styles.approvalHint}
       aria-label="前往待确认的会话"
@@ -1558,7 +1561,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
       <bdi>{display(approval.request.source)}</bdi>
       <span>前往</span>
       <ArrowRight size={14} aria-hidden />
-    </button>
+    </Button>
   );
   const textQuote = (text: string) => {
     if (!active || pending) return;
@@ -1581,10 +1584,9 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
             {heading}
             <Menu.Root>
               <Menu.Trigger
-                type="button"
+                render={<IconButton aria-label="会话操作" />}
                 className={styles.sessionTrigger}
                 data-due={canOpenGuide && dueBadge ? true : undefined}
-                aria-label="会话操作"
                 title="会话操作"
               >
                 <Ellipsis />
@@ -1612,7 +1614,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                     )}
                     {toolItems.length > 0 && (
                       <>
-                        <Menu.Separator className={styles.menuSeparator} />
+                        <Menu.Separator />
                         <Menu.Group>
                           <Menu.GroupLabel className={styles.menuGroupLabel}>
                             工具
@@ -1623,7 +1625,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                     )}
                     {projectItems.length > 0 && (
                       <>
-                        <Menu.Separator className={styles.menuSeparator} />
+                        <Menu.Separator />
                         <Menu.Group>
                           <Menu.GroupLabel className={styles.menuGroupLabel}>
                             项目
@@ -1637,7 +1639,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               </Menu.Portal>
             </Menu.Root>
           </div>
-          <div className={styles.tools}>
+          <div className={styles.tools} data-density="compact">
             {active && (
               <ProjectTools
                 frame={frame}
@@ -1662,17 +1664,18 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                 onSelect={showTask}
               />
             )}
-            <button
+            <IconButton
+              type="button"
               aria-pressed={terminal}
               aria-label="切换内置终端"
               title={"终端 · " + toolTitle}
               disabled={blocked}
               onClick={toggleTerminal}
             >
-              <SquareTerminal />
+              <SquareTerminal aria-hidden />
               {running.length > 0 && <i />}
-            </button>
-            <button
+            </IconButton>
+            <IconButton
               type="button"
               aria-label="摘要"
               aria-pressed={infoOpen}
@@ -1681,7 +1684,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               onClick={() => (infoOpen ? closeSide() : void launch("info"))}
             >
               <ListTree aria-hidden />
-            </button>
+            </IconButton>
 
             <ComputerButton
               open={() =>
@@ -1693,7 +1696,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               cloudOnly={current.kind === "cloud"}
             />
             <span className={styles.toolsDivider} aria-hidden="true" />
-            <button
+            <IconButton
               type="button"
               ref={toggle}
               aria-label="切换工具区"
@@ -1701,8 +1704,8 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               aria-expanded={right}
               onClick={right ? closeSide : openSide}
             >
-              <PanelRight />
-            </button>
+              <PanelRight aria-hidden />
+            </IconButton>
           </div>
         </header>
         {!full && approvalHint}
@@ -1853,20 +1856,16 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                 className={styles.pane}
                 data-column={column}
                 data-kind={tab.kind}
-                aria-label={
-                  tab.kind === "info" && current.kind === "cloud"
-                    ? "摘要"
-                    : toolTitleForPanel(tab)
-                }
-                role="tabpanel"
+                aria-label={tab.kind === "info" || tab.kind === "progress" ? undefined : toolTitleForPanel(tab)}
+                role={tab.kind === "info" || tab.kind === "progress" ? undefined : "tabpanel"}
               >
                 {shown && needsGrant && focused && !focused.authorized && (
-                  <button
+                  <Button variant="outline" size="sm"
                     className={styles.unlock}
                     onClick={() => authorize(focused.id)}
                   >
                     重新授权 · {toolTitle}
-                  </button>
+                  </Button>
                 )}
                 <LiveApproval.Provider
                   value={
@@ -1950,87 +1949,76 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
         </div>
       </aside>
       {chooser && (
-        <dialog
-          className={tools.confirm}
-          aria-label="选择工具项目"
-          ref={showDiscard}
-          onCancel={() => chooseProject(undefined)}
+        <Dialog
+          size="sm"
+          title="选择工具项目"
+          description="工具在所选目录中运行，主对话仍在 Everon Cloud。"
+          onClose={() => chooseProject(undefined)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => chooseProject(undefined)}>取消</Button>
+              <Button disabled={blocked} onClick={() => void chooseToolProject()}>
+                选择文件夹
+              </Button>
+            </>
+          }
         >
-          <strong>选择工具项目</strong>
-          <p>工具在所选目录中运行，主对话仍在 Best Cloud。</p>
           {snapshot.projects.map((p) => (
-            <button
+            <Button
               key={p.id}
-              type="button"
+              className={styles.toolProject}
+              variant="ghost"
               disabled={blocked}
               onClick={() => void chooseToolProject(p)}
             >
-              <FolderTree size={15} />
+              <FolderTree aria-hidden />
               <bdi>{p.alias || p.name}</bdi>
               {!p.authorized && " · 需授权"}
-            </button>
+            </Button>
           ))}
-          <footer>
-            <button type="button" onClick={() => chooseProject(undefined)}>
-              取消
-            </button>
-            <button
-              type="button"
-              disabled={blocked}
-              onClick={() => void chooseToolProject()}
-            >
-              选择文件夹
-            </button>
-          </footer>
-        </dialog>
+        </Dialog>
       )}
       {warning && (
-        <button
+        <Button variant="ghost" size="sm"
           className={styles.warning}
           onClick={() => warn("")}
           role="alert"
         >
           {warning}
-        </button>
+        </Button>
       )}
       {confirmation && (
-        <dialog
-          ref={showDiscard}
-          className={tools.confirm}
-          aria-label={title}
-          onCancel={() => confirmClose(undefined)}
+        <Dialog
+          size="sm"
+          title={title}
+          onClose={() => confirmClose(undefined)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => confirmClose(undefined)}>取消</Button>
+              <Button
+                variant="destructive"
+                disabled={blocked}
+                onClick={() => {
+                  confirmClose(undefined);
+                  void close(confirmation.ids, true);
+                }}
+              >
+                {modalTerminal ? "终止并关闭" : modalDirty ? "放弃并关闭" : "确认关闭"}
+              </Button>
+            </>
+          }
         >
-          <strong>{title}？</strong>
           {modalTerminal && <p>正在运行的终端命令将停止。</p>}
           {modalDirty && <p>以下文件的未保存修改将丢失。</p>}
           {modalSide && (
             <p>关闭后会丢弃未发送的侧边草稿，已发送的对话保留在项目历史中。</p>
           )}
           <p>{modalItems.map(toolTitleForPanel).join("、")}</p>
-          <footer>
-            <button onClick={() => confirmClose(undefined)}>取消</button>
-            <button
-              disabled={blocked}
-              onClick={() => {
-                confirmClose(undefined);
-                void close(confirmation.ids, true);
-              }}
-            >
-              {modalTerminal
-                ? "终止并关闭"
-                : modalDirty
-                  ? "放弃并关闭"
-                  : "确认关闭"}
-            </button>
-          </footer>
-        </dialog>
+        </Dialog>
       )}
       </div>
     </GuideContext.Provider>
   );
-}
-function showDiscard(dialog: HTMLDialogElement | null) {
-  if (dialog && !dialog.open) dialog.showModal();
 }
 
 function Divider({

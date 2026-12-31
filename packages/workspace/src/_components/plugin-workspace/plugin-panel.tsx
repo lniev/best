@@ -12,6 +12,8 @@ import type {
 } from "../../_hooks/use-workspace-plugin-view";
 import { canOpenExternal } from "../../_hooks/use-workspace-plugin-view";
 import type { PluginHostStatus } from "../../_lib/plugin-host";
+import { Button, IconButton } from "@best/ui/button";
+import { FeedbackState } from "../feedback";
 import styles from "./plugins.module.css";
 
 const messages: Record<PluginHostStatus, string> = {
@@ -88,35 +90,38 @@ export function PluginPanel({
   const outside = "binding" in item && canOpenExternal(status);
   const FullIcon = full ? Shrink : Expand;
   const fullLabel = full ? "退出全屏" : "全屏";
+  const message = checking
+    ? "正在核对原会话…"
+    : ("binding" in item ? messages : active.intent ? taskMessages : packageMessages)[status];
   const actions = (
     <div className={styles.actions}>
-      <button type="button" ref={returnButton} onClick={back}>
-        <ArrowLeft />
+      <Button type="button" variant="ghost" ref={returnButton} onClick={back}>
+        <ArrowLeft aria-hidden />
         {hasChat ? "返回聊天" : "返回插件"}
-      </button>
-      <h2>
+      </Button>
+      <h2 title={item.name}>
         <bdi>{item.name}</bdi>
       </h2>
       {available && !checking && status !== "loading" && (
-        <button
+        <IconButton
           type="button"
           disabled={taskOpen}
           onClick={retry}
           title="重新加载"
           aria-label="重新加载应用"
         >
-          <RefreshCw />
-        </button>
+          <RefreshCw aria-hidden />
+        </IconButton>
       )}
-      <button
+      <IconButton
         type="button"
         disabled={taskOpen}
         onClick={toggle}
         aria-label={fullLabel}
         title={fullLabel}
       >
-        <FullIcon />
-      </button>
+        <FullIcon aria-hidden />
+      </IconButton>
     </div>
   );
   const details = (
@@ -131,34 +136,28 @@ export function PluginPanel({
         </bdi>
       )}
       <div className={styles.status}>
-        <span role="status">
-          {checking
-            ? "正在核对原会话…"
-            : ("binding" in item
-                ? messages
-                : active.intent
-                  ? taskMessages
-                  : packageMessages)[status]}
-        </span>
-        {outside && (
-          <button
-            type="button"
-            data-plugin-external=""
-            disabled={external === "pending"}
-            onClick={() => void view.external()}
-          >
-            <ExternalLink />
-            {external === "pending" ? "核验中…" : "独立打开"}
-          </button>
-        )}
+        <FeedbackState compact
+          tone={checking || status === "loading" ? "loading" :
+            status === "displayed" ? "info" :
+            status === "blocked" || status === "failed" ? "error" : "warning"}
+          title={message}
+          actions={outside && (
+            <Button type="button" variant="outline"
+              data-plugin-external="" loading={external === "pending"}
+              onClick={() => void view.external()}>
+              <ExternalLink aria-hidden />
+              {external === "pending" ? "核验中…" : "独立打开"}
+            </Button>
+          )}
+        />
       </div>
       {outside && (
-        <p>独立打开后，Best 无法限制后续跳转、网站登录或关闭外部页面。</p>
+        <p>独立打开后，Everon 无法限制后续跳转、网站登录或关闭外部页面。</p>
       )}
       {external === "failed" && (
-        <p role="alert">未能打开，请检查弹窗权限后再次点击。</p>
+        <FeedbackState compact tone="error" title="未能打开，请检查弹窗权限后再次点击。" />
       )}
-      {external === "sent" && <p role="status">已交给浏览器处理。</p>}
+      {external === "sent" && <FeedbackState compact tone="success" title="已交给浏览器处理。" />}
     </>
   );
   return (
@@ -166,6 +165,7 @@ export function PluginPanel({
       className={styles.panel}
       inert={covered}
       data-plugin-workspace=""
+      data-density="compact"
       data-full={full}
       aria-label="应用工作区"
     >
@@ -175,11 +175,7 @@ export function PluginPanel({
         className={styles.tools}
       >
         {renderCaption ? renderCaption(actions) : actions}
-        {renderCaption ? (
-          <div className={styles.details}>{details}</div>
-        ) : (
-          details
-        )}
+        <div className={styles.details}>{details}</div>
       </header>
       {"source" in item &&
         item.enabled &&
@@ -212,30 +208,32 @@ export function LeavePlugin({
   cancel(): void;
   leave(): void;
 }) {
+  // The preload validates this exact modal, its accessible name and both
+  // choices. Keep it a direct workspace child and share the Dialog slots.
   const dialog = useRef<HTMLDialogElement>(null);
+  const negative = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    dialog.current?.showModal();
+    const node = dialog.current!;
+    node.showModal();
+    negative.current?.focus({ preventScroll: true });
+    return () => node.close();
   }, []);
   return (
     <dialog
       ref={dialog}
       aria-label="离开应用"
-      className={styles.drawer}
-      onCancel={(event) => {
-        event.preventDefault();
-        cancel();
-      }}
+      data-slot="dialog"
+      data-size="sm"
+      onCancel={(event) => { event.preventDefault(); cancel(); }}
     >
-      <h2>离开当前应用？</h2>
-      <p>离开会关闭页面，未保存的编辑可能丢失。请先在应用中保存。</p>
-      <div className={styles.actions}>
-        <button type="button" onClick={cancel}>
-          继续使用
-        </button>
-        <button type="button" onClick={leave}>
-          放弃并离开
-        </button>
+      <header data-slot="dialog-header"><h2>离开当前应用？</h2></header>
+      <div data-slot="dialog-body">
+        <p data-slot="dialog-description">离开会关闭页面，未保存的编辑可能丢失。请先在应用中保存。</p>
       </div>
+      <footer data-slot="dialog-footer">
+        <Button type="button" variant="outline" ref={negative} onClick={cancel}>继续使用</Button>
+        <Button type="button" variant="destructive" onClick={leave}>放弃并离开</Button>
+      </footer>
     </dialog>
   );
 }

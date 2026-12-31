@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   CalendarClock,
@@ -15,12 +15,18 @@ import {
   Table2,
   ZoomIn,
 } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { sourceKind } from "../../../_components/tools/source-kind";
+import { ManagementRow } from "../../../_components/management";
+import { CopyTextContext } from "../../_lib/copy-text";
 import { Streamdown } from "streamdown";
 import type { CloudAttachment } from "@best/contracts";
 import { categoryLabels, parseTable, slides as splitSlides } from "./model";
 import type { Category, Resource } from "./model";
 import { sources } from "./model";
 import styles from "./space.module.css";
+
+const SourceView = lazy(() => import("../../../_components/tools/source-view"));
 
 const catIcon: Record<Category, LucideIcon> = {
   page: FileText,
@@ -81,45 +87,42 @@ export function ResourceCards({
   if (rows) {
     return (
       <ul className={styles.rows} aria-label="资源列表">
-        {items.map((it) => {
-          const Icon = catIcon[it.type];
-          const starred = stars.includes(it.id);
+        {items.map((item) => {
+          const Icon = catIcon[item.type];
           return (
-            <li
-              key={it.id}
-              className={styles.row}
-              tabIndex={0}
-              onClick={() => open(it.id)}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  open(it.id);
+            <li key={item.id}>
+              <ManagementRow
+                title={<span className={styles.rowName}>{item.name}</span>}
+                icon={<Icon aria-hidden />}
+                description={
+                  <span className={styles.path} title={item.path}>
+                    {sources[item.source]} · {categoryLabels[item.type]}
+                    {item.source !== "cloud" && (
+                      <>
+                        {" "}
+                        · <bdi>{item.path}</bdi>
+                      </>
+                    )}
+                  </span>
                 }
-              }}
-            >
-              <Icon className={styles.rowIcon} aria-hidden />
-              <span className={styles.rowName}>{it.name}</span>
-              <span className={styles.rowLoc}>
-                {sources[it.source]} · {categoryLabels[it.type]} · {it.path}
-              </span>
-              <span className={styles.rowTime}>{fmtTime(it.updated)}</span>
-              <button
-                type="button"
-                className={styles.star}
-                aria-pressed={starred}
-                aria-label={starred ? "取消收藏" : "收藏"}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  star(it.id);
+                trigger={{
+                  "aria-label": item.name,
+                  title: item.name,
+                  onClick: () => open(item.id),
                 }}
-              >
-                <Star
-                  size={16}
-                  fill={starred ? "currentColor" : "none"}
-                  aria-hidden
-                />
-              </button>
+                actions={
+                  <>
+                    <span className={styles.rowTime}>
+                      {fmtTime(item.updated)}
+                    </span>
+                    <Favorite
+                      name={item.name}
+                      starred={stars.includes(item.id)}
+                      toggle={() => star(item.id)}
+                    />
+                  </>
+                }
+              />
             </li>
           );
         })}
@@ -141,6 +144,30 @@ export function ResourceCards({
   );
 }
 
+function Favorite({
+  name,
+  starred,
+  toggle,
+}: {
+  name: string;
+  starred: boolean;
+  toggle(): void;
+}) {
+  const label = starred ? "取消收藏" : "收藏";
+  return (
+    <IconButton
+      type="button"
+      className={styles.star}
+      aria-pressed={starred}
+      aria-label={label + " " + name}
+      title={label}
+      onClick={toggle}
+    >
+      <Star fill={starred ? "currentColor" : "none"} aria-hidden />
+    </IconButton>
+  );
+}
+
 function GridCard({
   item,
   starred,
@@ -152,7 +179,7 @@ function GridCard({
   open: (id: string) => void;
   star: (id: string) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLSpanElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -183,48 +210,41 @@ function GridCard({
   }, [item]);
   const Icon = catIcon[item.type];
   return (
-    <article
-      className={styles.card}
-      tabIndex={0}
-      onClick={() => open(item.id)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          open(item.id);
-        }
-      }}
-    >
-      <div className={styles.thumb} ref={ref} data-cat={item.type}>
-        {item.type === "image" && item.source !== "project" ? (
-          url ? (
-            <img src={url} alt={item.name} loading="lazy" />
-          ) : (
-            <span className={styles.thumbHint}>
-              {failed ? "加载失败" : "加载中…"}
-            </span>
-          )
-        ) : (
-          <Icon className={styles.thumbIcon} aria-hidden />
-        )}
-        <span className={styles.badge}>{ext(item.name)}</span>
-        <span className={styles.srcTag}>{sources[item.source]}</span>
-      </div>
-      <h3 className={styles.cardName} title={item.name}>
-        {item.name}
-      </h3>
-      <button
+    <article className={styles.card}>
+      <Button
         type="button"
-        className={styles.star}
-        aria-pressed={starred}
-        aria-label={starred ? "取消收藏" : "收藏"}
-        onClick={(e) => {
-          e.stopPropagation();
-          star(item.id);
-        }}
+        variant="ghost"
+        className={styles.cardOpen}
+        title={item.name}
+        aria-label={item.name}
+        onClick={() => open(item.id)}
       >
-        <Star size={16} fill={starred ? "currentColor" : "none"} aria-hidden />
-      </button>
+        <span className={styles.thumb} ref={ref} data-cat={item.type}>
+          {item.type === "image" && item.source !== "project" ? (
+            url ? (
+              <img src={url} alt="" loading="lazy" />
+            ) : (
+              <span className={styles.thumbHint}>
+                {failed ? "加载失败" : "加载中…"}
+              </span>
+            )
+          ) : (
+            <Icon className={styles.thumbIcon} aria-hidden />
+          )}
+          <span className={styles.badge}>{ext(item.name)}</span>
+        </span>
+        <span className={styles.cardInfo}>
+          <bdi className={styles.cardName}>{item.name}</bdi>
+          <span>
+            {sources[item.source]} · {categoryLabels[item.type]}
+          </span>
+        </span>
+      </Button>
+      <Favorite
+        name={item.name}
+        starred={starred}
+        toggle={() => star(item.id)}
+      />
     </article>
   );
 }
@@ -246,11 +266,14 @@ export function ResourcePreview({
   const cached = useRef("");
   const [sel, setSel] = useState<{ x: number; y: number } | null>(null);
   const [zoom, setZoom] = useState(false);
+  const copyText = useContext(CopyTextContext);
+  const [copyError, setCopyError] = useState(false);
 
   function onSelect() {
+    setCopyError(false);
     const node = boxRef.current;
     const s = window.getSelection();
-    if (!node || !s || s.isCollapsed) {
+    if (!node || !s || s.isCollapsed || node.querySelector("[data-guide-document]")) {
       setSel(null);
       return;
     }
@@ -263,7 +286,7 @@ export function ResourcePreview({
     const r = s.getRangeAt(0).getBoundingClientRect();
     const host = node.getBoundingClientRect();
     setSel({
-      x: Math.max(0, Math.min(r.left - host.left, host.width - 146)),
+      x: Math.max(0, Math.min(r.left - host.left, host.width - 184)),
       y: r.bottom - host.top + 6,
     });
   }
@@ -274,11 +297,15 @@ export function ResourcePreview({
     setSel(null);
   }
   function doCopy() {
-    void navigator.clipboard?.writeText(cached.current);
+    const text = cached.current;
+    void Promise.resolve()
+      .then(() => copyText(text))
+      .catch(() => setCopyError(true));
     window.getSelection()?.removeAllRanges();
     setSel(null);
   }
 
+  const source = value.kind === "text" && sourceKind(item.name);
   let body: React.ReactNode;
   if (value.kind === "image") {
     body = (
@@ -288,20 +315,27 @@ export function ResourcePreview({
           src={value.data}
           alt={value.name}
         />
-        <button
+        <Button
+          variant="ghost"
           type="button"
           className={styles.zoomBtn}
           aria-pressed={zoom}
           onClick={() => setZoom((z) => !z)}
         >
           <ZoomIn size={16} aria-hidden /> {zoom ? "缩小" : "放大"}
-        </button>
+        </Button>
       </figure>
     );
   } else {
     const name = item.name.toLowerCase();
     const text = value.text;
-    if (item.type === "deck")
+    if (source)
+      body = (
+        <Suspense fallback={<pre className={styles.plain}>{text || "内容为空"}</pre>}>
+          <SourceView key={item.id} name={item.name} text={text} onQuote={quote} />
+        </Suspense>
+      );
+    else if (item.type === "deck")
       body = (
         <SlideView text={text} slide={slide} onSlide={onSlide} quote={quote} />
       );
@@ -323,10 +357,14 @@ export function ResourcePreview({
   return (
     <div
       ref={boxRef}
-      className={styles.preview}
+      className={source ? styles.sourcePreview : styles.preview}
       onMouseUp={onSelect}
-      onKeyUp={onSelect}
+      onKeyUp={(event) => {
+        if (event.key === "Escape") setSel(null);
+        else if (event.shiftKey) onSelect();
+      }}
     >
+      {copyError && <p role="status">复制失败，请手动复制所选文字。</p>}
       {body}
       {sel && (
         <span
@@ -334,12 +372,12 @@ export function ResourcePreview({
           style={{ left: sel.x, top: sel.y }}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <button type="button" onClick={doCopy}>
+          <Button variant="ghost" size="sm" type="button" onClick={doCopy}>
             复制
-          </button>
-          <button type="button" onClick={doQuote}>
+          </Button>
+          <Button variant="ghost" size="sm" type="button" onClick={doQuote}>
             <Quote size={14} aria-hidden /> 引用追问
-          </button>
+          </Button>
         </span>
       )}
     </div>
@@ -373,28 +411,30 @@ function SlideView({
         </Streamdown>
       </div>
       <div className={styles.slideBar}>
-        <button
+        <Button
+          variant="ghost"
           type="button"
           disabled={i <= 0}
           onClick={() => onSlide(i - 1)}
           aria-label="上一页"
         >
           <ChevronLeft size={16} aria-hidden /> 上一页
-        </button>
+        </Button>
         <span aria-live="polite">
           {i + 1} / {list.length}
         </span>
-        <button
+        <Button
+          variant="ghost"
           type="button"
           disabled={i >= list.length - 1}
           onClick={() => onSlide(i + 1)}
           aria-label="下一页"
         >
           下一页 <ChevronRight size={16} aria-hidden />
-        </button>
-        <button type="button" onClick={() => quote(list[i])}>
+        </Button>
+        <Button variant="ghost" type="button" onClick={() => quote(list[i])}>
           <Quote size={14} aria-hidden /> 引用本页
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -425,7 +465,12 @@ function CsvView({
   const rawCols = raw.length > 0 ? raw[0].split(dl).length : 0;
   const head = rows[0].slice(0, 40);
   return (
-    <div className={styles.tableWrap}>
+    <div
+      className={styles.tableWrap}
+      tabIndex={0}
+      role="region"
+      aria-label="表格预览"
+    >
       {(rawRows > 200 || rawCols > 40) && (
         <p className={styles.limit} role="note">
           仅显示前 200 行、40 列
@@ -439,6 +484,7 @@ function CsvView({
                 {c || `列${j + 1}`}
               </th>
             ))}
+            <th scope="col">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -448,13 +494,14 @@ function CsvView({
                 <td key={j}>{c}</td>
               ))}
               <td>
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   className={styles.rowQuote}
                   onClick={() => quote(r.slice(0, 40).join("\t"))}
                 >
                   引用本行
-                </button>
+                </Button>
               </td>
             </tr>
           ))}
@@ -488,13 +535,14 @@ function MeetingView({
           <li key={i} className={hl ? styles.hl : ""}>
             {todo && <span className={styles.todo}>TODO</span>}
             <span>{clean}</span>
-            <button
+            <Button
+              variant="ghost"
               type="button"
               className={styles.rowQuote}
               onClick={() => quote(clean)}
             >
               引用
-            </button>
+            </Button>
           </li>
         );
       })}

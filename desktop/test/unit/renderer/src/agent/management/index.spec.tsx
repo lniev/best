@@ -16,7 +16,7 @@ it("shows cloud models and no local commands when no desktop host is connected",
   const html = renderToStaticMarkup(<SharedAgentManagement {...common} />);
   expect(html).toContain("平台模型甲");
   expect(html).toContain("平台默认");
-  expect(html).toContain("用 Best Cloud 新建会话");
+  expect(html).toContain("用 Everon Cloud 新建会话");
   expect(html).toContain("刷新模型");
   expect(html).not.toMatch(/重新检测|选择程序|默认 Agent|搜索 Agent|本机/);
 });
@@ -79,7 +79,8 @@ it("不显示已下线的默认引擎", () => {
 
   expect(html).not.toContain("best-local");
   expect(html).not.toContain("Best Local");
-  expect(html).toContain("Best Cloud");
+  expect(html).not.toContain("Everon Local");
+  expect(html).toContain("Everon Cloud");
   expect(html).toContain("请选择可用的 Agent");
   expect(html).not.toMatch(/<option[^>]*value="cloud"[^>]*selected/);
 });

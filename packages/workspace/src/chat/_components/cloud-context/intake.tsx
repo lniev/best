@@ -1,3 +1,4 @@
+import { IconButton } from "@best/ui/button";
 import {
   useLayoutEffect,
   useRef,
@@ -165,7 +166,7 @@ export function useFileIntake(props: IntakeProps) {
         />
         {dragging && (
           <div className={styles.drop}>
-            <Upload />
+            <Upload aria-hidden />
             松开以添加附件
           </div>
         )}
@@ -177,13 +178,13 @@ export function useFileIntake(props: IntakeProps) {
         {notice && (
           <div className={styles.notice} role="alert">
             {notice}
-            <button
+            <IconButton
               type="button"
               aria-label="关闭附件提示"
               onClick={() => warn("")}
             >
-              <X />
-            </button>
+              <X aria-hidden />
+            </IconButton>
           </div>
         )}
       </>

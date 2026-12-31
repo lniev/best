@@ -1,5 +1,8 @@
 "use client";
 import { useMemo, useState, useRef, useEffect, useLayoutEffect } from "react";
+import { ManagementSelect } from "../../_components/management";
+import { Button, IconButton } from "@best/ui/button";
+import { ArrowLeft } from "lucide-react";
 import type { CloudAttachment } from "@best/contracts";
 import { cloudAttachmentsSchema } from "@best/contracts";
 import { type ProjectFileAccess, useSession } from "../../session";
@@ -9,6 +12,7 @@ import { conversationRoute } from "../../routes";
 import { ChatMessages } from "./chat-messages";
 import { ChatComposer } from "./chat-composer";
 import styles from "./chat.module.css";
+import side from "./cloud-side-chat.module.css";
 
 export type ResourceChat = {
   name: string;
@@ -260,51 +264,30 @@ function Conversation({
     <section
       aria-label={
         resource
-          ? `Best Cloud 资料聊天：${resource.name}`
-          : "Best Cloud 侧边聊天"
+          ? `Everon Cloud 资料聊天：${resource.name}`
+          : "Everon Cloud 侧边聊天"
       }
       hidden={!active}
       data-model-pane=""
-      className={styles.main}
-      style={{
-        height: "100%",
-        minWidth: 0,
-        display: active ? "flex" : "none",
-        flexDirection: "column",
-      }}
+      className={styles.main + " " + side.pane}
     >
       {resource ? (
-        <header
-          style={{
-            display: "flex",
-            gap: 8,
-            padding: "8px 12px",
-            alignItems: "center",
-            borderBottom: "1px solid var(--line)",
-            fontSize: 12,
-            flexWrap: "wrap",
-          }}
-        >
-          {/* 资料模式下即使发送中也允许关闭，父组件折叠时保持挂载。 */}
-          <button type="button" onClick={back} title="返回">
-            ←
-          </button>
+        <header className={side.header}>
+          {/* 资料聊天收起时保持挂载，允许在生成过程中返回。 */}
+          <IconButton type="button" onClick={back} title="返回" aria-label="返回">
+            <ArrowLeft aria-hidden />
+          </IconButton>
           <strong>{resource.name}</strong>
           {resource.local && (
-            <span style={{ color: "var(--label)" }}>
+            <span>
               非云端资料，发送请留意内容
             </span>
           )}
           {attachOptions.length > 0 && (
-            <select
+            <ManagementSelect
               value=""
               aria-label="引用其他资料"
               title="引用其他资料"
-              style={{
-                maxWidth: "100%",
-                background: "var(--field)",
-                color: "var(--text)",
-              }}
               disabled={chat.loadingMessages || busy}
               onChange={(e) => {
                 const next = e.target.value;
@@ -320,54 +303,29 @@ function Conversation({
                   {o.name}
                 </option>
               ))}
-            </select>
+            </ManagementSelect>
           )}
-          <span style={{ color: "var(--label)", flexBasis: "100%" }}>
-            发送后，所选附件和引用将交给 Best Cloud 并随会话保存。
+          <span className={side.note}>
+            发送后，所选附件和引用将交给 Everon Cloud 并随会话保存。
           </span>
           {warning && (
-            <span
-              role="alert"
-              style={{ color: "var(--danger)", flexBasis: "100%" }}
-            >
+            <span role="alert" className={side.note}>
               {warning}
             </span>
           )}
         </header>
       ) : (
-        <header
-          style={{
-            display: "flex",
-            gap: 12,
-            padding: "10px 14px",
-            alignItems: "center",
-            borderBottom: "1px solid var(--line)",
-            fontSize: 13,
-          }}
-        >
-          <button
-            type="button"
-            disabled={chat.sending}
-            onClick={back}
-            title="返回本机 Agent"
-          >
-            ←
-          </button>
-          <strong>Best Cloud</strong>
-          <span style={{ color: "var(--label)" }}>侧边聊天</span>
+        <header className={side.header}>
+          <IconButton type="button" disabled={chat.sending} onClick={back}
+            title="返回本机 Agent" aria-label="返回本机 Agent">
+            <ArrowLeft aria-hidden />
+          </IconButton>
+          <strong>Everon Cloud</strong>
+          <span>侧边聊天</span>
         </header>
       )}
       {empty ? (
-        <div
-          style={{
-            flex: 1,
-            display: "grid",
-            placeItems: "center",
-            color: "var(--label)",
-            fontSize: 13,
-            padding: 20,
-          }}
-        >
+        <div className={side.empty}>
           {resource
             ? chat.error
               ? chat.error
@@ -382,28 +340,18 @@ function Conversation({
         />
       )}
       {resource && lastSaved && !chat.sending && (
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            padding: "6px 12px",
-            borderTop: "1px solid var(--line)",
-            fontSize: 12,
-          }}
-        >
-          <button
-            type="button"
+        <div className={side.actions}>
+          <Button type="button" variant="outline" size="sm"
             onClick={() => resource.save(lastSaved.content, false)}
           >
             存为页面
-          </button>
+          </Button>
           {resource.editable && (
-            <button
-              type="button"
+            <Button type="button" variant="outline" size="sm"
               onClick={() => resource.save(lastSaved.content, true)}
             >
               预览替换
-            </button>
+            </Button>
           )}
         </div>
       )}

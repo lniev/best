@@ -1,0 +1,57 @@
+.editor {
+  container: editor / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+  overflow: hidden;
+}
+.header bdi {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ev-text-primary);
+  font-weight: 550;
+}
+.file {
+  flex: none;
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+}
+.mount {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ev-space-1) var(--ev-space-3);
+  min-height: var(--ev-row-height);
+  padding: var(--ev-space-1) var(--ev-space-3);
+  border-top: 1px solid var(--ev-border-default);
+  background: var(--ev-surface-sidebar);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.footer .quote { margin-inline-end: auto; color: var(--ev-link); }
+.footer [data-dirty] { color: var(--ev-warning); }
+@container editor (width < 440px) {
+  .saveText { display: none; }
+  .header button[aria-label="保存"] { padding-inline: var(--ev-space-1); }
+}
+@container editor (width < 340px) {
+  .file, .encoding { display: none; }
+  .footer { gap: var(--ev-space-1) var(--ev-space-2); }
+}

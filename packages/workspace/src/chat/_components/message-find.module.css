@@ -1,53 +1,70 @@
 .find {
-  position: absolute;
-  z-index: 3;
-  inset: 7px 10px auto auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  max-width: calc(100% - 18px);
-  padding: 3px;
-  background: var(--panel, var(--surface, Canvas));
-  color: var(--mut, var(--label, CanvasText));
-  border: 1px solid var(--line, #8884);
-  border-radius: 10px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.find[data-open="false"] { opacity: .46; border-color: transparent; }
-.find[data-open="false"]:hover, .find:focus-within { opacity: 1; }
-.find[data-open="true"] {
   position: relative;
-  inset: auto;
   order: -1;
   align-self: flex-end;
   flex: none;
-  margin: 6px 9px;
-  padding-left: 10px;
-  box-shadow: 0 2px 12px #0001;
-}
-.find input {
-  width: 144px;
   min-width: 0;
+  max-width: calc(100% - 2 * var(--ev-space-2));
+  margin: var(--ev-space-1) var(--ev-space-2) 0;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  white-space: nowrap;
+  z-index: 3;
+}
+/* Float only if the 708px reading column leaves a gutter for the button. */
+@container (min-width: 820px) {
+  .find[data-open="false"] {
+    position: absolute;
+    inset: var(--ev-space-2) var(--ev-space-3) auto auto;
+    margin: 0;
+  }
+}
+.find[data-open="true"] {
+  width: 396px;
+  container: message-find / inline-size;
+}
+.field,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-1);
+}
+.field {
+  padding: var(--ev-space-1) var(--ev-space-1) var(--ev-space-1) var(--ev-space-2);
+  background: var(--ev-surface-field);
+  border: 1px solid var(--ev-border-input);
+  border-radius: var(--ev-radius-control);
+}
+.field > svg { flex: none; width: var(--ev-icon-size); height: var(--ev-icon-size); }
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: var(--ev-icon-button-size);
   background: transparent;
-  padding: 4px;
-  font: inherit;
-  color: var(--text, CanvasText);
-  outline: none;
+  padding: 0;
+  font: var(--ev-type-control);
+  color: var(--ev-text-primary);
   border: 0;
 }
-.find span { padding: 0 4px; font-variant-numeric: tabular-nums; }
-.find button {
-  border: 0;
-  border-radius: 6px;
-  color: inherit;
-  font: inherit;
-  padding: 5px;
-  background: transparent;
-  cursor: pointer;
+.field:has(input:focus-visible) {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: var(--ev-focus-offset);
 }
-.find button:hover { background: #8882; }
-.find button:disabled { opacity: .4; cursor: default; }
-.find input:focus-visible { outline: none; }
-.find:focus-within { border-color: var(--active, #8889); }
-.find svg { display: block; width: 15px; height: 15px; flex-shrink: 0; }
+.field input:focus-visible { outline: none; }
+.field [role="status"] { font-variant-numeric: tabular-nums; }
+@container message-find (width < 352px) {
+  .field > svg { display: none; }
+  .actions { gap: 0; }
+}
+@container message-find (width < 312px) {
+  .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .actions { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+}
+@container message-find (width < 218px) {
+  .actions [data-slot="button"] { padding-inline: var(--ev-space-1); }
+}
+.hit {
+  background-color: color-mix(in srgb, var(--ev-warning) 13%, transparent);
+  box-shadow: -3px 0 var(--ev-warning);
+  border-radius: var(--ev-radius-inline);
+}

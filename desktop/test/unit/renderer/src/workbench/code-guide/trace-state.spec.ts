@@ -4,7 +4,7 @@ import {
   traceHops,
   tracePosition,
   traceQuestion,
-} from "../../../../../../src/renderer/src/workbench/code-guide/trace-state";
+} from "@best/workspace/code-guide/trace-state";
 
 const guide = {
   id: "00000000-0000-4000-8000-000000000001",

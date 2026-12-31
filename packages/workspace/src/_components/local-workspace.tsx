@@ -1,20 +1,6 @@
 "use client";
 
-import {
-  CalendarDays,
-  FolderOpen,
-  LogIn,
-  MessageCircleDashed,
-  MessageCircleText,
-  Moon,
-  PanelLeft,
-  Puzzle,
-  Search,
-  Settings,
-  SquarePen,
-  Sun,
-  X,
-} from "lucide-react";
+import { LogIn } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -22,27 +8,27 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
+import { Button } from "@best/ui/button";
 import { useAppearance } from "../_hooks/use-appearance";
 import { useExtensionSlots, type AgentChatSlots } from "../session";
-import { BestMark } from "../chat/_components/best-brand";
-import { isConversationSearchKey } from "../chat/_components/conversation-search";
+import { EveronLogo } from "../brand";
+import {
+  ConversationHeading,
+  ConversationSidebar,
+  SidebarSearch,
+} from "../chat/_components/conversation-sidebar";
 import { SidebarDivider, useSidebarWidth } from "../chat/_components/sidebar-divider";
 import {
-  AppearanceSettings,
+  GeneralSettings,
   SettingsLayout,
   type SettingsSection,
 } from "./settings/settings-layout";
 import chat from "../chat/_components/chat.module.css";
-import settings from "./settings/settings.module.css";
 import styles from "./workspace.module.css";
 import { AccountMenu } from "./account-menu";
+import { WorkspaceRail } from "./workspace-rail";
 
 type Props = { userId: number; onLogin(): void };
-const cloudViews = [
-  { label: "今日工作台", icon: CalendarDays },
-  { label: "资料空间", icon: FolderOpen },
-  { label: "插件", icon: Puzzle },
-];
 const noCloudHistory = [] as const;
 const noCloudRows = () => null;
 
@@ -52,13 +38,11 @@ function overlayOpen() {
 
 function LocalConversation({
   slots,
-  platform,
   light,
   active,
   onLogin,
 }: {
   slots: AgentChatSlots;
-  platform: string;
   light: boolean;
   active: boolean;
   onLogin(): void;
@@ -71,26 +55,6 @@ function LocalConversation({
   const heading = useRef<HTMLDivElement>(null);
   const open = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!active) return;
-    let frame = 0;
-    function focusSearch(event: KeyboardEvent) {
-      if (!isConversationSearchKey(platform, event) || overlayOpen()) return;
-      event.preventDefault();
-      collapse(false);
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        field.current?.focus({ preventScroll: true });
-        field.current?.select();
-      });
-    }
-    window.addEventListener("keydown", focusSearch);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", focusSearch);
-    };
-  }, [active, platform]);
 
   function changeSearch(value: string) {
     search(value);
@@ -123,75 +87,48 @@ function LocalConversation({
   const title = slots.title || "新对话";
   const caption = (
     <div className={chat.desktopHeading}>
-      {collapsed && (
-        <button ref={open} type="button" className={chat.icon} aria-expanded={false}
-          aria-label="打开历史对话" title="打开历史对话" onClick={toggleSidebar}>
-          <PanelLeft aria-hidden />
-        </button>
-      )}
-      <div ref={heading} className={chat.heading} tabIndex={-1} title={title}>{title}</div>
-      {collapsed && (
-        <button type="button" className={chat.icon} onClick={newChat} aria-label="新对话" title={slots.newLabel}>
-          <SquarePen aria-hidden />
-        </button>
-      )}
+      <ConversationHeading
+        compact={collapsed}
+        title={title}
+        newTitle={slots.newLabel}
+        headingRef={heading}
+        openRef={open}
+        onExpand={toggleSidebar}
+        onNew={newChat}
+      />
     </div>
   );
   const content = <main className={chat.main} onClick={openLink}>{slots.thread}</main>;
   return (
     <div className={chat.chat} data-desktop data-light={light} data-compact={collapsed} data-unified
       style={{ "--history-width": sidebar.width + "px" } as CSSProperties}>
-      <aside className={chat.nav} aria-label="对话侧栏" hidden={collapsed}>
-        <header className={chat.captionSide}>
-          {slots.picker}
-          <button ref={close} type="button" className={chat.icon} aria-expanded
-            aria-label="收起侧栏" title="收起侧栏" onClick={toggleSidebar}>
-            <PanelLeft aria-hidden />
-          </button>
-        </header>
-        <button type="button" className={chat.newChat} title={slots.newLabel} onClick={newChat}>
-          <SquarePen aria-hidden />
-          新对话
-        </button>
-        <div className={chat.navItems}>
-          <button type="button" className={chat.navItem} onClick={onLogin} title="登录后使用临时聊天">
-            <MessageCircleDashed aria-hidden />
-            临时聊天
-          </button>
-        </div>
-        <div className={chat.search}>
-          <Search aria-hidden />
-          <input
-            ref={field}
-            type="search"
-            aria-keyshortcuts={platform === "darwin" ? "Meta+K" : "Control+K"}
-            aria-label="搜索项目和会话"
-            placeholder="搜索项目和会话"
-            autoComplete="off"
-            maxLength={200}
-            value={query}
-            onChange={(event) => changeSearch(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              event.preventDefault();
-              if (query) changeSearch("");
-              else heading.current?.focus({ preventScroll: true });
-            }}
-          />
-          {query ? (
-            <button type="button" className={chat.icon} aria-label="清空搜索"
-              onClick={() => { changeSearch(""); field.current?.focus(); }}>
-              <X aria-hidden />
-            </button>
-          ) : (
-            <kbd aria-hidden>{platform === "darwin" ? "⌘ K" : "Ctrl K"}</kbd>
-          )}
-        </div>
+      <ConversationSidebar
+        hidden={collapsed}
+        caption={slots.picker}
+        density="compact"
+        collapseRef={close}
+        onCollapse={toggleSidebar}
+        newTitle={slots.newLabel}
+        onNew={newChat}
+        temporaryTitle="登录后使用临时聊天"
+        onTemporary={onLogin}
+      >
+        <SidebarSearch
+          field={field}
+          query={query}
+          onChange={changeSearch}
+          projects
+          desktop={{
+            active,
+            reveal: () => collapse(false),
+            cancel: () => heading.current?.focus({ preventScroll: true }),
+          }}
+        />
         <nav ref={history} className={chat.history} aria-label="历史对话">
           {slots.projects?.(query, noCloudHistory, noCloudRows)}
         </nav>
         <SidebarDivider {...sidebar} />
-      </aside>
+      </ConversationSidebar>
       {slots.workbench ? slots.workbench(content, caption, !active) : (
         <div className={chat.standalone}>
           <header>{caption}</header>
@@ -241,7 +178,7 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
       <>
         <div className={styles.panel + " " + styles.chatPanel} inert={inSettings}>
           {slots && (
-            <LocalConversation slots={slots} platform={platform} light={appearance.light}
+            <LocalConversation slots={slots} light={appearance.light}
               active={!inSettings} onLogin={onLogin} />
           )}
         </div>
@@ -249,11 +186,12 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
           <div className={styles.panel + " " + styles.settingsPanel}>
             <div className={styles.caption}>
               <div className={styles.captionRow}>
-                <span className={styles.desktopBrand}><BestMark />Best</span>
+                <span className={styles.desktopBrand}><EveronLogo /></span>
                 设置
               </div>
             </div>
             <SettingsLayout
+              light={appearance.light}
               section={section}
               select={select}
               back={() => showSettings(false)}
@@ -261,22 +199,12 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
               browserSettings={slots?.browserSettings}
               computerSettings={slots?.computerSettings}
             >
-              <section className={settings.general} aria-label="通用设置">
-                <div className={settings.content}>
-                  <h1>通用</h1>
-                  <AppearanceSettings {...appearance} />
-                  <section className={settings.account}>
-                    <h2>账号</h2>
-                    <div className={settings.profile}>
-                      <div>
-                        <bdi>未登录</bdi>
-                        <p>登录后可使用 Best Cloud 和云端服务。</p>
-                      </div>
-                      <button type="button" onClick={onLogin}><LogIn size={15} aria-hidden />登录</button>
-                    </div>
-                  </section>
-                </div>
-              </section>
+              <GeneralSettings
+                {...appearance}
+                accountAction={
+                  <Button variant="outline" onClick={onLogin}><LogIn aria-hidden />登录</Button>
+                }
+              />
             </SettingsLayout>
           </div>
         )}
@@ -285,31 +213,21 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
   }
 
   return (
-    <div className={styles.workspace} data-light={appearance.light} data-caption={platform}>
-      <nav className={styles.rail} ref={rail} aria-label="工作区">
-        <button type="button" className={styles.action} title="会话"
-          aria-label={pending ? "会话，工具等待确认" : "会话"}
-          aria-current={inSettings ? undefined : "page"} onClick={() => showSettings(false)}>
-          <MessageCircleText size={19} aria-hidden />
-          {pending && <span aria-hidden className={styles.pending} />}
-        </button>
-        {cloudViews.map(({ label, icon: Icon }) => (
-          <button key={label} type="button" className={styles.action}
-            title={"登录后使用" + label} aria-label={label} onClick={onLogin}>
-            <Icon size={20} aria-hidden />
-          </button>
-        ))}
-        <button type="button" className={styles.action + " " + styles.settings} aria-label="设置"
-          aria-keyshortcuts="Meta+, Control+," aria-current={inSettings ? "page" : undefined}
-          onClick={() => showSettings(true)}>
-          <Settings size={19} aria-hidden />
-        </button>
-        <button type="button" className={styles.action} onClick={appearance.toggleTheme}
-          aria-label={appearance.light ? "切换深色主题" : "切换浅色主题"}>
-          {appearance.light ? <Moon size={17} aria-hidden /> : <Sun size={17} aria-hidden />}
-        </button>
-        <AccountMenu container={rail} onLogin={onLogin} />
-      </nav>
+    <div className={styles.workspace} data-ev-workspace="" data-light={appearance.light} data-caption={platform}>
+      <WorkspaceRail
+        ref={rail}
+        current={inSettings ? undefined : "chat"}
+        guest
+        pending={pending}
+        navigate={id => id === "chat" ? showSettings(false) : onLogin()}
+      >
+        <AccountMenu
+          container={rail}
+          onLogin={onLogin}
+          onSettings={() => settingsPage("general")}
+          inSettings={inSettings}
+        />
+      </WorkspaceRail>
       {agent?.({
         userId,
         requestLogin: onLogin,

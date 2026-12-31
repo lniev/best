@@ -1,448 +1,99 @@
-.root {
+.root, .reader, .map, .mapBody, .entry {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  min-height: 0;
+  flex: 1;
   min-width: 0;
-  overflow: auto;
+  min-height: 0;
+}
+.root, .reader, .map {
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+  font: var(--ev-type-body);
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  background: var(--paper);
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.5;
   -webkit-app-region: no-drag;
+  container: guide-pane / inline-size;
 }
-
-.reader {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-}
-
+.root { overflow: auto; scrollbar-width: thin; }
+.reader, .map { overflow: hidden; }
 .entry {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  max-width: 420px;
   margin-inline: auto;
-  padding: 20px 16px 24px;
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 2px;
-}
-
-.head svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  stroke-width: 1.65;
-  color: var(--label);
-}
-
-.head h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.desc {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--label);
-  font-size: 12.5px;
-}
-
-.modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 11px;
-  background: var(--shade);
-}
-
-.modes button {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--label);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.modes button:hover {
-  color: var(--text);
-}
-
-.modes button:focus-visible {
-  outline-offset: -2px;
-}
-
-.modes button[aria-pressed="true"] {
-  background: var(--paper);
-  color: var(--text);
-  box-shadow: 0 1px 3px #00000014;
-}
-
-.focus {
-  display: flex;
-}
-
-.focus select {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--field);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.focus select:focus-visible {
-  border-color: var(--ring);
-}
-
-.hint {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--faint);
-  font-size: 12px;
-}
-
-.form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 5px 5px 5px 12px;
-  background: var(--field);
-  box-shadow: 0 2px 10px #00000008;
-}
-
-.form:focus-within {
-  border-color: var(--ring);
-}
-
-.form input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.form input::placeholder {
-  color: var(--faint);
-}
-
-.form > button,
-.retry {
-  flex: none;
-  height: 32px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 10px;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--paper);
-  background: var(--text);
-  cursor: pointer;
-}
-
-.form > button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.form > button[aria-busy="true"] {
-  cursor: progress;
-}
-
-.notice {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--label);
-  font-size: 12px;
-}
-
-.error {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--danger, var(--label));
-  font-size: 12.5px;
-  overflow-wrap: anywhere;
-}
-
-.status {
-  margin: 24px 16px;
-  color: var(--label);
-  font-size: 12.5px;
-}
-
-.retry {
-  align-self: flex-start;
-  margin: 4px 2px 0;
-  color: var(--text);
-  background: var(--shade);
-}
-
-.retry:enabled:hover {
-  background: var(--select);
-}
-
-.history {
-  margin-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.history h3 {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--label);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.empty {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--faint);
-  font-size: 12.5px;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.list button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   width: 100%;
-  min-height: 46px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 11px;
-  background: var(--shade);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.list button:enabled:hover {
-  background: var(--select);
-}
-
-.list button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.list button svg {
-  width: 16px;
-  height: 16px;
+  max-width: 680px;
   flex: none;
-  stroke-width: 1.65;
-  color: var(--label);
+  gap: var(--ev-space-3);
+  padding: var(--ev-space-4);
 }
-
+.head, .mapHead, .mapTitle, .form {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--ev-space-2);
+  flex-wrap: wrap;
+}
+.head h2, .mapTitle h2 { font: var(--ev-type-section); }
+.head > svg { color: var(--ev-text-secondary); }
+.mapButton { margin-inline-start: auto; }
+.mapBadge {
+  padding-inline: var(--ev-space-1);
+  border-radius: var(--ev-radius-inline);
+  font: var(--ev-type-caption);
+  background: var(--ev-surface-selected);
+}
+.desc, .hint, .empty, .status, .itemText small, .mapScope {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.desc { font: var(--ev-type-body); }
+.form input { flex: 1 1 160px; min-width: 0; }
+.focus select { width: 100%; }
+.history { margin-block-start: var(--ev-space-3); }
+.history h3 {
+  font: var(--ev-type-control);
+  padding-block-end: var(--ev-space-2);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { border-bottom: 1px solid var(--ev-border-default); }
+.list button {
+  width: 100%;
+  min-height: var(--ev-row-height);
+  padding: var(--ev-space-2);
+  height: auto;
+  justify-content: flex-start;
+  gap: var(--ev-space-2);
+}
 .itemText {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 1px;
-}
-
-.itemTitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.itemText small {
-  color: var(--label);
-  font-size: 11.5px;
-}
-
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.root button:focus-visible,
-.root input:focus-visible,
-.root select:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-.root :global(.cm-editor) button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
-
-.mapButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--accent, var(--ring)) 45%, var(--border));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, var(--ring)) 10%, var(--paper));
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.mapButton:hover {
-  background: color-mix(in srgb, var(--accent, var(--ring)) 18%, var(--paper));
-}
-
-.mapBadge {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, var(--ring)) 16%, transparent);
-  color: var(--label);
-  font-size: 11px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.map {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-  background: var(--paper);
-  color: var(--text);
-}
-
-.mapHead {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--paper);
-}
-
-.back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--shade);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.back:hover {
-  background: var(--select);
-}
-
-.mapTitle {
-  display: flex;
-  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.mapTitle h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.mapScope {
-  flex: none;
-  color: var(--faint);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.mapBody {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  min-height: 0;
+  gap: var(--ev-space-1);
+  text-align: start;
   min-width: 0;
-  overflow: hidden;
 }
-
-.mapState {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 16px 12px;
+.itemTitle { flex: 1 1 160px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.notice, .error, .empty, .status {
+  padding-block: var(--ev-space-2);
+  overflow-wrap: anywhere;
 }
-
-.map .status {
-  margin: 16px 12px;
+.notice, .error { font: var(--ev-type-control); }
+.notice { color: var(--ev-progress); }
+.error { color: var(--ev-danger); }
+.root > :is(.error,.status,.retry), .map > :is(.notice,.error),
+.reader > :is(.notice,.error) { margin-inline: var(--ev-space-3); }
+.reader > :is(.notice,.error) { flex: none; overflow: auto; max-height: 25%; }
+.mapHead {
+  padding: var(--ev-space-2);
+  justify-content: space-between;
+  border-bottom: 1px solid var(--ev-border-default);
 }
-
-.map .notice,
-.map .error {
-  padding: 6px 12px 0;
+.mapTitle { padding-inline: var(--ev-space-1); }
+.mapHead .back { color: var(--ev-text-secondary); }
+.mapState { padding: var(--ev-space-4); overflow: auto; }
+.retry { align-self: flex-start; }
+.sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+@container guide-pane (width < 380px) {
+  .entry { padding: var(--ev-space-3); gap: var(--ev-space-2); }
+  .mapScope, .head > svg { display: none; }
+  .form button { margin-inline-start: auto; }
 }

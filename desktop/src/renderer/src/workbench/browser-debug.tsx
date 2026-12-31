@@ -25,6 +25,9 @@ import type {
   LocalAgentBridge,
   SidebarBrowserState,
 } from "@best/desktop-sdk";
+import { Button, IconButton } from "@best/ui/button";
+import { InputGroup, InputGroupInput } from "@best/ui/input-group";
+import { ToolTabButton, ToolTabs, ToolToolbar } from "@best/workspace/tool-panel";
 import styles from "./browser-debug.module.css";
 
 type Diagnostics = NonNullable<SidebarBrowserState["diagnostics"]>;
@@ -60,13 +63,14 @@ export function BrowserDebug({
   pageId,
   onClose,
 }: {
-  bridge: LocalAgentBridge;
+  bridge: Pick<LocalAgentBridge, "browser">;
   pageId: string;
   onClose: () => void;
 }) {
   const [logs, setLogs] = useState<Logs>([]);
   const [requests, setRequests] = useState<Requests>([]);
   const [failed, setFailed] = useState(false);
+  const panelId = useId();
   const [tab, setTab] = useState<"console" | "network">("console");
   const [query, setQuery] = useState("");
   const [onlyErrors, setOnlyErrors] = useState(false);
@@ -199,6 +203,7 @@ export function BrowserDebug({
     <section
       className={`${styles.panel} ${dragging ? styles.dragging : ""}`}
       aria-label="页面调试"
+      data-density="compact"
       style={{ flex: "0 0 auto", height: height ?? "33%", minHeight: MIN_HEIGHT }}
     >
       <div
@@ -212,71 +217,39 @@ export function BrowserDebug({
       >
         <span className={styles.grip} />
       </div>
-      <div className={styles.toolbar}>
-        <div className={styles.tabs} role="tablist" aria-label="调试类型">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "console"}
-            className={`${styles.tab} ${tab === "console" ? styles.tabActive : ""}`}
-            onClick={() => setTab("console")}
-          >
+      <ToolToolbar className={styles.toolbar}>
+        <ToolTabs label="调试类型">
+          <ToolTabButton selected={tab === "console"} aria-controls={panelId}
+            onClick={() => setTab("console")}>
             Console
             <span className={styles.tabCount}>{logs.length}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "network"}
-            className={`${styles.tab} ${tab === "network" ? styles.tabActive : ""}`}
-            onClick={() => setTab("network")}
-          >
+          </ToolTabButton>
+          <ToolTabButton selected={tab === "network"} aria-controls={panelId}
+            onClick={() => setTab("network")}>
             Network
             <span className={styles.tabCount}>{requests.length}</span>
-          </button>
-        </div>
+          </ToolTabButton>
+        </ToolTabs>
         <div className={styles.actions}>
-          <label className={styles.search}>
-            <Search size={13} aria-hidden />
-            <input
-              type="text"
-              value={query}
-              placeholder="检索…"
-              aria-label="检索调试内容"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className={`${styles.textBtn} ${onlyErrors ? styles.textBtnActive : ""}`}
-            title="只看错误与警告"
-            aria-label="只看错误"
-            aria-pressed={onlyErrors}
-            onClick={() => setOnlyErrors((v) => !v)}
-          >
-            <AlertTriangle size={13} aria-hidden />
-            仅错误
-          </button>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            title="清空"
-            aria-label="清空调试内容"
-            onClick={() => void clear()}
-          >
-            <Trash2 size={14} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            title="关闭"
-            aria-label="关闭调试面板"
-            onClick={onClose}
-          >
-            <X size={14} aria-hidden />
-          </button>
+          <InputGroup className={styles.search}>
+            <Search aria-hidden />
+            <InputGroupInput value={query} placeholder="检索…" aria-label="检索调试内容"
+              onChange={(e) => setQuery(e.target.value)} />
+          </InputGroup>
+          <Button type="button" variant="ghost" title="只看错误与警告" aria-label="只看错误"
+            aria-pressed={onlyErrors} onClick={() => setOnlyErrors((v) => !v)}>
+            <AlertTriangle aria-hidden />
+            <span>仅错误</span>
+          </Button>
+          <IconButton type="button" title="清空" aria-label="清空调试内容"
+            onClick={() => void clear()}>
+            <Trash2 aria-hidden />
+          </IconButton>
+          <IconButton type="button" title="关闭" aria-label="关闭调试面板" onClick={onClose}>
+            <X aria-hidden />
+          </IconButton>
         </div>
-      </div>
+      </ToolToolbar>
 
       {failed && (
         <div className={styles.notice} role="alert">
@@ -284,7 +257,7 @@ export function BrowserDebug({
         </div>
       )}
 
-      <div className={styles.list} role="tabpanel" ref={listRef}>
+      <div id={panelId} className={styles.list} role="tabpanel" aria-label={tab === "console" ? "Console" : "Network"} ref={listRef}>
         {count === 0 ? (
           <div className={styles.empty}>
             {total === 0
@@ -341,9 +314,9 @@ export function BrowserDebug({
         <span className={styles.footerCount}>
           {count} / {total}
         </span>
-        <button
+        <Button
           type="button"
-          className={styles.footerBtn}
+          variant="ghost" size="xs"
           disabled={count === 0}
           onClick={() => {
             const text =
@@ -365,7 +338,7 @@ export function BrowserDebug({
         >
           {copied === tab ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
           {copied === tab ? "已复制" : "复制当前内容"}
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -376,7 +349,7 @@ export function DevServices({
   projectId,
   onOpen,
 }: {
-  bridge: LocalAgentBridge;
+  bridge: Pick<LocalAgentBridge, "browser">;
   projectId: string;
   onOpen: (url: string) => void;
 }) {
@@ -444,22 +417,22 @@ export function DevServices({
   }, [load, projectId, mountedId]);
 
   return (
-    <section className={styles.services} aria-label="本地服务">
+    <section data-density="compact" className={styles.services} aria-label="本地服务">
       <header className={styles.servicesHeader}>
         <span className={styles.servicesTitle}>
           <Server size={14} aria-hidden />
           本地服务
         </span>
-        <button
+        <IconButton
           type="button"
-          className={styles.iconBtn}
+          loading={loading}
           title="刷新"
           aria-label="刷新本地服务"
-          disabled={loading || !projectId}
+          disabled={!projectId}
           onClick={() => void load(true)}
         >
           <RefreshCw size={14} aria-hidden />
-        </button>
+        </IconButton>
       </header>
       {failed && (
         <div className={styles.notice} role="alert">
@@ -489,14 +462,14 @@ export function DevServices({
               <span className={styles.serviceUrl} title={svc.url}>
                 {svc.url}
               </span>
-              <button
+              <Button
                 type="button"
-                className={styles.openBtn}
+                variant="outline" size="sm"
                 onClick={() => onOpen(svc.url)}
               >
                 <ExternalLink size={13} aria-hidden />
                 打开
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

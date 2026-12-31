@@ -1,5 +1,19 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { browserAddress } from "../../../../../src/renderer/src/workbench/sidebar-browser";
+import type { LocalAgentBridge } from "@best/desktop-sdk";
+import { browserAddress, SidebarBrowser } from "../../../../../src/renderer/src/workbench/sidebar-browser";
+
+it.each([false, true])("keeps the idle address bar compact (private=%s)", (privateMode) => {
+  const html = renderToStaticMarkup(createElement(SidebarBrowser, {
+    active: true, privateMode, pageId: "example", bridge: {} as LocalAgentBridge,
+    onReview: async () => true, onQuote: () => {},
+  }));
+  const bar = html.match(/<form[^>]*aria-label="浏览器导航".*?<\/form>/s)?.[0] ?? "";
+  expect([...bar.matchAll(/<(?:button|input)\b[^>]*aria-label="([^"]+)"/g)].map((match) => match[1]))
+    .toEqual(["后退", "前进", "刷新网页", "浏览器地址", ...(privateMode ? [] : ["收藏当前页"]), "更多"]);
+  expect(html).not.toContain("网页控制状态");
+});
 
 it("opens local development addresses over HTTP and ordinary domains over HTTPS", () => {
   expect(browserAddress("localhost:3000")).toBe("http://localhost:3000/");

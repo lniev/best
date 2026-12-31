@@ -9,14 +9,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ContextMenu } from "@base-ui/react/context-menu";
+import { Button } from "@best/ui/button";
+import { ContextMenu } from "@best/ui/menu";
 import {
   ArrowRightLeft,
   ArrowUpRight,
   BookOpenText,
   Copy,
-  FileText,
-  GitBranch,
+  GitFork,
   Quote,
 } from "lucide-react";
 import { display as visible } from "../review/review";
@@ -30,17 +30,21 @@ import { localAttachmentNameSchema, type ContextBadge } from "@best/contracts";
 import { getLocalAgent, type LocalTask } from "@best/desktop-sdk";
 import {
   ChatAnswer,
+  ChatAttachments,
   ChatQuestion,
+  ChatReplyMeta,
   CopyReply,
   CopyTextContext,
+  ReplyProgress,
 } from "@best/workspace";
 import { ExecutionImageGallery } from "@best/workspace/execution-images";
 import { effortLabel } from "./model-picker/effort-levels";
 import { TaskImages } from "../workbench/task-images";
 import { GeneratedImages } from "./generated-images";
-import { imageResults } from "./image-results";
+import { SubagentActivity } from "@best/workspace/subagents";
+import { timelineReplies } from "./subagents";
 import { Preview } from "./visualization";
-import { MessageParts } from "@best/workspace/message-parts";
+import { MessageNotice, MessageParts } from "@best/workspace/message-parts";
 import { hasTaskAnswer, taskMessages } from "../../../shared/task-parts";
 import { localAnswerText } from "./part-text";
 import type { ReviewTarget } from "../review";
@@ -59,6 +63,26 @@ export const statusLabels = {
   failed: "失败",
   interrupted: "已中断",
 } satisfies Record<LocalTask["status"], string>;
+
+const statusTones = {
+  queued: "muted",
+  scheduled: "active",
+  running: "active",
+  waiting: "warning",
+  completed: "muted",
+  cancelled: "muted",
+  failed: "danger",
+  interrupted: "danger",
+} satisfies Record<LocalTask["status"], ComponentProps<typeof ChatReplyMeta>["tone"]>;
+
+export function taskStatusLabel(task: LocalTask) {
+  if (task.status === "running") {
+    const phase = task.events.findLast((e) => e.activity?.action === "background")?.activity?.state;
+    if (phase === "pending") return "等待后台回复";
+    if (phase === "running") return "正在接收后台回复";
+  }
+  return statusLabels[task.status];
+}
 
 type Controls = {
   disabled: boolean;
@@ -84,6 +108,8 @@ function referencedFile({ kind, label }: ContextBadge) {
   if (match && Number(match[2]) <= Number(match[3]) && previewPath(match[1]))
     return match[1];
 }
+
+const forkLabel = "从此处创建分支";
 
 function ReplyMenu({
   children,
@@ -182,8 +208,8 @@ function ReplyMenu({
               )}
               {fork && (
                 <ContextMenu.Item disabled={disabled} onClick={fork}>
-                  <GitBranch aria-hidden />
-                  从这里创建分支
+                  <GitFork aria-hidden />
+                  {forkLabel}
                 </ContextMenu.Item>
               )}
             </ContextMenu.Popup>
@@ -224,7 +250,7 @@ function GuideCards({
           ? guide.title.replace(/^本轮变更 · (.+) 等 \d+ 个文件$/, "$1")
           : guide.title);
         return (
-          <button
+          <Button variant="outline" size="sm"
             key={guide.id}
             type="button"
             className={styles.guide}
@@ -240,11 +266,15 @@ function GuideCards({
               {scope}
             </small>
             <ArrowUpRight aria-hidden />
-          </button>
+          </Button>
         );
       })}
     </div>
   );
+}
+
+export function hasReplyActions(task: LocalTask) {
+  return !task.compact && task.status === "completed" && hasTaskAnswer(task);
 }
 
 export const TaskTurn = memo(function TaskTurn(props: Parameters<typeof MessageTurn>[0]) {
@@ -267,6 +297,7 @@ const LiveAnswer = memo(function LiveAnswer({
 
 function MessageTurn({
   task,
+  latest: latestReply,
   agentName,
   modelName,
   disabled,
@@ -283,6 +314,7 @@ function MessageTurn({
   onReveal,
 }: Controls & {
   task: LocalTask;
+  latest?: boolean;
   agentName: string;
   modelName: string;
   busy: boolean;
@@ -298,8 +330,12 @@ function MessageTurn({
 }) {
   const scheduled = task.status === "scheduled";
   const messages = useMemo(() => taskMessages(task), [task]);
-  const parts = useMemo(() => messages.slice(1).flatMap((message) => message.parts), [messages]);
-  const replies = useMemo(() => imageResults(task, messages.slice(1)), [task, messages]);
+  const responses = useMemo(() => task.backgroundOf ? messages : messages.slice(1), [messages, task.backgroundOf]);
+  const parts = useMemo(() => responses.flatMap((message) => message.parts), [responses]);
+  const replies = useMemo(
+    () => timelineReplies(task, responses, authorized),
+    [task, responses, authorized],
+  );
   const userParts = useMemo(() => new Set(messages.slice(1)
     .filter((message) => message.role === "user")
     .flatMap((message) => message.parts.map((part) => part.id))), [messages]);
@@ -312,16 +348,15 @@ function MessageTurn({
     [steps],
   );
   const answer = useMemo(() => localAnswerText(task), [task]);
-  const hasAnswer = task.status === "completed" && hasTaskAnswer(task);
+  const hasAnswer = hasReplyActions(task);
   const canFork =
     !!onFork &&
     hasAnswer &&
-    task.status === "completed" &&
     task.agentId !== "best-local" &&
-    !task.compact &&
     authorized === true;
   const fork = canFork ? () => onFork(task) : undefined;
-  const tail = parts.at(-1);
+  const latest = replies.at(-1);
+  const tail = latest?.delegation ? latest.content.at(-1) : parts.at(-1);
   const load: ComponentProps<typeof GeneratedImages>["load"] = async (id, variant, signal) => {
     signal.throwIfAborted();
     const agent = getLocalAgent();
@@ -344,7 +379,7 @@ function MessageTurn({
         <ChatAnswer
           content={visible(part.text)}
           streaming={task.status === "running"}
-          allowLinks={task.status === "completed"}
+          allowLinks={task.status === "completed" && !task.relocated}
         />
       );
       return hasAnswer ? (
@@ -354,8 +389,8 @@ function MessageTurn({
       ) : reply;
     },
     visualization(part) {
-      if (!authorized || task.status !== "completed")
-        return <p className={styles.notice}>{task.status === "running" ? "正在生成交互预览…" : "无法预览"} · {visible(part.name)}</p>;
+      if (!authorized || task.status !== "completed" || (task.relocated && task.partsVersion !== 1))
+        return <MessageNotice>{task.status === "running" ? "正在生成交互预览…" : "无法预览"} · {visible(part.name)}</MessageNotice>;
       return <Preview taskId={task.id} index={part.index} name={visible(part.name)} />;
     },
     activity(items) {
@@ -368,7 +403,7 @@ function MessageTurn({
           steps={rows}
           status={task.status}
           active={active}
-          authorized={authorized}
+          authorized={authorized && !task.relocated}
           latestCommand={latestCommand}
           tailSeq={tail?.type === "reasoning" ? tail.sourceSeq : undefined}
           compactRows={task.agentId === "kimi" || task.agentId === "codex"}
@@ -383,62 +418,46 @@ function MessageTurn({
         load={load}
       />;
     },
-    file: () => task.status === "completed" && authorized ? <TaskImages task={task} /> : null,
+    file: () => task.status === "completed" && authorized && !task.relocated ? <TaskImages task={task} /> : null,
     file_changes: () => (
       <TurnChangeCard
         task={task}
         disabled={disabled}
         busy={busy}
-        authorized={authorized}
+        authorized={authorized && !task.relocated}
         onPreview={onPreview}
         onUndo={() => send({ op: "undoTurn", taskId: task.id })}
       />
     ),
-    notice: (part) => <p className={part.level === "error" ? styles.error : styles.notice}>{visible(part.text)}</p>,
-    approval: (part) => <p className={styles.notice}>{visible(part.title)}</p>,
+    notice: (part) => <MessageNotice level={part.level}>{visible(part.text)}</MessageNotice>,
+    approval: (part) => <MessageNotice>{visible(part.title)}</MessageNotice>,
   };
   return (
-    <article className={styles.turn} data-turn-id={task.id}>
-      <div data-message-part={messages[0]?.parts[0]?.id}>
+    <article className={styles.turn} data-turn-id={task.id} data-reply-turn="">
+      {!task.backgroundOf && <div data-message-part={messages[0]?.parts[0]?.id}>
         <ChatQuestion content={visible(messages[0]?.parts.find((part) => part.type === "markdown")?.text ?? task.prompt)} />
-      </div>
+      </div>}
       <SkillUses task={task} />
       {!!task.context?.length && (
-        <div className={step.references}>
-          {task.context.map((item, i) => {
-            const path = authorized && referencedFile(item);
-            const label = visible(item.label);
-            return path ? (
-              <button
-                key={i}
-                type="button"
-                data-message-part={messages[0]?.parts[i + 1]?.id}
-                className={step.preview}
-                disabled={disabled}
-                title={"打开当前文件 " + label}
-                aria-label={"预览文件 " + label}
-                onClick={() => onPreview({ kind: "file", path })}
-              >
-                <FileText aria-hidden />
-                <bdi>{label}</bdi>
-              </button>
-            ) : (
-              <bdi key={i} data-message-part={messages[0]?.parts[i + 1]?.id} title={label}>
-                {label}
-              </bdi>
-            );
+        <ChatAttachments
+          items={task.context.map((item, i) => {
+            const path = authorized && !task.relocated && referencedFile(item);
+            return {
+              name: visible(item.label),
+              partId: messages[0]?.parts[i + 1]?.id,
+              disabled,
+              onOpen: path ? () => onPreview({ kind: "file", path }) : undefined,
+            };
           })}
-        </div>
+        />
       )}
-      <header className={styles.activity}>
-        <AgentIcon agent={task.agentId} size={15} />
-        <strong>{agentName}</strong>
-        <bdi title={modelName} className={step.model}>
-          {modelName}
-        </bdi>
-        <span className={styles.status} data-status={task.status} role="status">
-          {statusLabels[task.status]}
-        </span>
+      <ChatReplyMeta
+        agent={agentName}
+        icon={<AgentIcon agent={task.agentId} size={16} />}
+        model={modelName}
+        status={taskStatusLabel(task)}
+        tone={statusTones[task.status]}
+      >
         {task.permission === "read-only" && <span>只读</span>}
         {task.permission === "full-access" &&
           task.events.some(
@@ -455,19 +474,30 @@ function MessageTurn({
               })}
         </time>
         {scheduled && (
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="xs"
             disabled={disabled}
             onClick={() => send({ op: "cancel", taskId: task.id, expectedStatus: "scheduled" })}
           >
             取消预约
-          </button>
+          </Button>
         )}
-      </header>
-      {replies.map(({ id, content, files, generation }) => {
+      </ChatReplyMeta>
+      {replies.map(({ id, content, files, generation, delegation }) => {
         const body = <MessageParts parts={content} renderers={renderers} />;
         return (
           <Fragment key={id}>
+            {delegation && (
+              <>
+                <MessageParts parts={delegation.before} renderers={renderers} />
+                <SubagentActivity
+                  key={authorized ? "authorized" : "restricted"}
+                  items={delegation.items}
+                  active={active}
+                />
+              </>
+            )}
             {generation && active && authorized ? (
               <GeneratedImages
                 {...generation}
@@ -480,37 +510,39 @@ function MessageTurn({
                 {body}
               </GeneratedImages>
             ) : body}
-            {id === replies.at(-1)?.id && task.status === "completed" && authorized &&
+            {id === replies.at(-1)?.id && task.status === "completed" && authorized && !task.relocated &&
               !parts.some(part => part.type === "file") && <TaskImages task={task} />}
             <MessageParts parts={files} renderers={renderers} />
           </Fragment>
         );
       })}
-      <GuideCards task={task} authorized={authorized} />
+      <GuideCards task={task} authorized={authorized && !task.relocated} />
       {task.status === "interrupted" && (
-        <p className={styles.notice}>
+        <MessageNotice>
           任务已中断。请核对文件和命令结果，系统不会自动重试。
-        </p>
+        </MessageNotice>
       )}
       {!task.changes.length && task.changeNotice && (
         <TurnChangeCard
           task={task}
           disabled={disabled}
           busy={busy}
-          authorized={authorized}
+          authorized={authorized && !task.relocated}
           onPreview={onPreview}
           onUndo={() => send({ op: "undoTurn", taskId: task.id })}
         />
       )}
-      {task.status === "completed" && authorized && replies.length === 0 &&
+      {task.status === "completed" && authorized && !task.relocated && replies.length === 0 &&
         <TaskImages task={task} />}
+      {task.status === "running" && <ReplyProgress />}
       {hasAnswer && (
         <CopyReply
           content={answer}
+          latest={latestReply}
           actions={[
             fork && {
-              label: "从这里创建分支",
-              icon: <GitBranch aria-hidden />,
+              label: forkLabel,
+              icon: <GitFork aria-hidden />,
               disabled,
               onClick: fork,
             },

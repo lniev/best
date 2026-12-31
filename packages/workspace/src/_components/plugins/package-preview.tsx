@@ -10,6 +10,7 @@ import {
 } from "@best/contracts";
 import type { PluginImportPreview } from "../../_lib/plugin-import";
 import type { PluginManagement } from "./plugin-management";
+import { ManagementBadge } from "../management";
 import styles from "./plugins.module.css";
 
 export const kinds = {
@@ -431,12 +432,12 @@ export function PackagePreview({
         <h2>
           <bdi>{manifest.name}</bdi>　{manifest.packageVersion}
         </h2>
-        <p>{kinds[preview.kind]} · 本地目录 · 来源未经认证</p>
+        <p>{kinds[preview.kind]} · 本地目录 · <ManagementBadge tone="warning">来源未经认证</ManagementBadge></p>
         <p className={styles.help}>
           插件 ID　<bdi>{manifest.id}</bdi>
         </p>
         {manifest.minHostVersion && (
-          <p>需要 Best 插件宿主 {manifest.minHostVersion} 或更高版本。</p>
+          <p>需要 Everon 插件宿主 {manifest.minHostVersion} 或更高版本。</p>
         )}
         {manifest.hostedOperations && !sdk && (
           <p>清单声明了平方计算，当前版本的宿主无法使用此任务。</p>

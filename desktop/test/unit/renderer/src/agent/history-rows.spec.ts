@@ -179,7 +179,7 @@ it("keeps stable keys through folds, preserving status without materializing a c
   );
   expect(searched).toMatchObject([
     { key: "project:p" },
-    { key: "chat:b", size: 43, entry: { path: "Parent" } },
+    { key: "chat:b", size: 28 + 18, entry: { path: "Parent" } },
   ]);
 });
 it("tracks the active three-level branch window and scopes collapse to the right worktree", () => {
@@ -214,7 +214,7 @@ it("tracks the active three-level branch window and scopes collapse to the right
     "session:two",
   ]);
   expect(rows.find((r) => r.key === "chat:c")).toMatchObject({
-    size: 26,
+    size: 28,
     entry: { enter: true },
   });
   expect(

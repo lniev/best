@@ -128,7 +128,7 @@ function userMessage(error: unknown): string {
   const text =
     error instanceof Error ? error.message.replace(/^Error: /, "") : "";
   return text.length <= 160 &&
-    /^[\u3400-\u9fff](?:[\u3400-\u9fff ，。、]|Best|Agent|docs)+$/u.test(text)
+    /^[\u3400-\u9fff](?:[\u3400-\u9fff ，。、]|Everon|Agent|docs)+$/u.test(text)
     ? text
     : "本机任务未完成，请检查项目、Agent 和本机授权";
 }

@@ -17,6 +17,7 @@ export const actionLabels = {
   compact: "压缩上下文",
   diff: "文件差异",
   summary: "思考摘要",
+  background: "后台回复",
 } satisfies Record<Action, string>;
 
 export type ExecutionStep = {

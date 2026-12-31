@@ -1,7 +1,14 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Button, IconButton } from "@best/ui/button";
+import {
+  ManagementBadge,
+  ManagementNotice,
+  ManagementRow,
+} from "../management";
+import { FeedbackState } from "../feedback";
+import { Menu } from "@best/ui/menu";
 import {
   Ellipsis,
   Upload,
@@ -87,8 +94,8 @@ function Entries({
     if (item.enabled) {
       notify(
         data.pinnedIds.includes(item.installationId)
-          ? "已停用，Best 内视图已关闭。原有固定入口会在重新启用后恢复。"
-          : "已停用，Best 内视图已关闭。",
+          ? "已停用，Everon 内视图已关闭。原有固定入口会在重新启用后恢复。"
+          : "已停用，Everon 内视图已关闭。",
       );
     } else if ("source" in item && !management.packageSupported) {
       notify("已启用，请在支持插件包的设备上使用。");
@@ -114,7 +121,7 @@ function Entries({
   return (
     <>
       <ul
-        className={directory.grid}
+        className={directory.list}
         data-plugin-section={section}
         aria-label={isApp ? "我的应用" : "我的插件"}
       >
@@ -153,65 +160,62 @@ function Entries({
                   : "查看";
           const label = `${action}${noun}：${item.name} · ${description}`;
           return (
-            <li key={item.installationId} className={directory.row}>
-              <button
-                type="button"
-                className={directory.entry}
-                title={label}
-                aria-label={label}
-                aria-haspopup={direct ? undefined : "dialog"}
-                disabled={busy}
-                onClick={({ currentTarget }) => {
-                  const ref = installationRef(item);
-                  if ("binding" in item) {
-                    if (direct) management.open(ref, currentTarget);
-                    else show({ mode: "edit", item }, currentTarget);
-                  } else if (direct)
-                    management.open(ref, currentTarget, mainViews[0]);
-                  else
-                    show(
-                      { mode: item.removing ? "uninstall" : "details", item },
-                      currentTarget,
-                    );
-                }}
-              >
-                <span
-                  className={directory.icon}
-                  data-tone={item.enabled ? "sky" : "violet"}
-                >
-                  <PluginIcon icon={item.icon} />
-                </span>
-                <span className={directory.detail}>
-                  <span className={directory.name}>
-                    <bdi>{item.name}</bdi>
+            <li key={item.installationId}>
+              <ManagementRow
+                title={item.name}
+                icon={<PluginIcon icon={item.icon} />}
+                badges={
+                  <>
                     {uses.apps && uses.plugins && (
-                      <small title="在插件和应用中共用一份安装与授权">
+                      <ManagementBadge title="在插件和应用中共用一份安装与授权">
                         双用途
-                      </small>
+                      </ManagementBadge>
                     )}
                     {pack?.removing ? (
-                      <small>清理中</small>
+                      <ManagementBadge tone="progress">清理中</ManagementBadge>
                     ) : !item.enabled ? (
-                      <small>已停用</small>
+                      <ManagementBadge>已停用</ManagementBadge>
                     ) : pinned ? (
-                      <small>已固定</small>
+                      <ManagementBadge>已固定</ManagementBadge>
                     ) : null}
-                  </span>
-                  <bdi className={directory.description} dir="ltr">
-                    {description}
-                  </bdi>
-                </span>
-              </button>
-              <Menu.Trigger
-                className={directory.manage}
-                handle={menu}
-                disabled={busy}
-                payload={{ item, pinned, pinsVersion: data.pinsVersion }}
-                aria-label={`管理${noun}：${item.name} · ${description}`}
-                title="更多操作"
-              >
-                <Ellipsis size={21} aria-hidden />
-              </Menu.Trigger>
+                  </>
+                }
+                description={<bdi dir="ltr">{description}</bdi>}
+                trigger={{
+                  title: label,
+                  "aria-label": label,
+                  "aria-haspopup": direct ? undefined : "dialog",
+                  disabled: busy,
+                  onClick: ({ currentTarget }) => {
+                    const ref = installationRef(item);
+                    if ("binding" in item) {
+                      if (direct) management.open(ref, currentTarget);
+                      else show({ mode: "edit", item }, currentTarget);
+                    } else if (direct)
+                      management.open(ref, currentTarget, mainViews[0]);
+                    else
+                      show(
+                        { mode: item.removing ? "uninstall" : "details", item },
+                        currentTarget,
+                      );
+                  },
+                }}
+                actions={
+                  <Menu.Trigger
+                    render={
+                      <IconButton
+                        aria-label={`管理${noun}：${item.name} · ${description}`}
+                      />
+                    }
+                    handle={menu}
+                    disabled={busy}
+                    payload={{ item, pinned, pinsVersion: data.pinsVersion }}
+                    title="更多操作"
+                  >
+                    <Ellipsis aria-hidden />
+                  </Menu.Trigger>
+                }
+              />
             </li>
           );
         })}
@@ -303,7 +307,7 @@ function Entries({
                   )}
                   <Menu.Item
                     disabled={disabled}
-                    className={directory.danger}
+                    tone="danger"
                     onClick={() =>
                       present(
                         "binding" in item
@@ -331,7 +335,6 @@ function Entries({
 
 export function usePluginDirectory(
   userId: string,
-  mobile: boolean,
   main: RefObject<HTMLElement | null>,
   management?: PluginManagement,
 ): SkillDirectoryProps["plugins"] {
@@ -472,7 +475,7 @@ export function usePluginDirectory(
           <h2>
             我的{label}
             {items && search.trim() ? <span>{items.length} 项匹配</span> : null}
-            <button
+            <IconButton
               className={styles.refresh}
               type="button"
               disabled={busy || loading}
@@ -480,32 +483,41 @@ export function usePluginDirectory(
               aria-label={`刷新${label}`}
               title={`刷新${label}`}
             >
-              <RefreshCw size={16} aria-hidden />
-            </button>
+              <RefreshCw aria-hidden />
+            </IconButton>
           </h2>
           {!isApp && data && !managementCatalog(management) && !error && (
-            <p role="status" className={styles.notice}>
+            <ManagementNotice>
               {loading
                 ? "正在核对插件声明…"
                 : "暂时无法核对插件声明，请刷新应用目录后再导入或升级。"}
-            </p>
+            </ManagementNotice>
           )}
           {!isApp && !management.packageSupported && (
-            <p className={styles.notice} role="status">
+            <ManagementNotice>
               当前环境仅支持预览插件包，不能安装、升级或打开。HTTPS
               应用不受影响。
-            </p>
+            </ManagementNotice>
           )}
           {(!panel || !data) && error && (
-            <div className={directory.status} role="alert">
-              <p className={directory.danger}>{error}</p>
-              <button disabled={busy || loading} onClick={retry}>
-                {management.packageIssue ? "刷新目录" : "重试"}
-              </button>
-            </div>
+            <ManagementNotice
+              tone="danger"
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || loading}
+                  onClick={retry}
+                >
+                  {management.packageIssue ? "刷新目录" : "重试"}
+                </Button>
+              }
+            >
+              {error}
+            </ManagementNotice>
           )}
           {!error && notice && (
-            <p className={styles.notice} role="status">
+            <ManagementNotice>
               {typeof notice === "string"
                 ? notice
                 : !data
@@ -515,7 +527,7 @@ export function usePluginDirectory(
                       )
                     ? "已受理清理请求。若仍显示「清理中」，可刷新查看或重试清理。"
                     : "已卸载插件，本机目录不受影响。"}
-            </p>
+            </ManagementNotice>
           )}
           {data && items ? (
             items.length ? (
@@ -529,34 +541,24 @@ export function usePluginDirectory(
               />
             ) : (
               !error && (
-                <div className={directory.empty} role="status">
-                  {search.trim() ? (
-                    <>
-                      <SearchX size={32} aria-hidden />
-                      <strong>未找到匹配的{label}</strong>
-                      <button type="button" onClick={() => setSearch("")}>
-                        清空搜索条件
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <Puzzle size={32} aria-hidden />
-                      <strong>还没有{label}</strong>
-                      <p>
-                        {isApp
-                          ? "添加 HTTPS 网址，或导入能独立打开的应用包。"
-                          : "导入带有聊天面板或 Agent 工具的插件包。"}
-                      </p>
-                    </>
+                <FeedbackState
+                  tone="empty"
+                  icon={search.trim() ? SearchX : Puzzle}
+                  title={search.trim() ? "未找到匹配的" + label : "还没有" + label}
+                  description={!search.trim() && (isApp
+                    ? "添加 HTTPS 网址，或导入能独立打开的应用包。"
+                    : "导入带有聊天面板或 Agent 工具的插件包。")}
+                  actions={!!search.trim() && (
+                    <Button type="button" variant="outline" onClick={() => setSearch("")}>
+                      清空搜索条件
+                    </Button>
                   )}
-                </div>
+                />
               )
             )
           ) : (
             !error && (
-              <div className={directory.empty} role="status">
-                正在加载{label}…
-              </div>
+              <FeedbackState tone="loading" title={"正在加载" + label + "…"} />
             )
           )}
           {panel &&
@@ -567,7 +569,6 @@ export function usePluginDirectory(
               <PackageDialog
                 panel={panel}
                 data={data}
-                mobile={mobile}
                 management={management}
                 close={(focus) => {
                   focusTasks.current = focus === "tasks";
@@ -594,7 +595,6 @@ export function usePluginDirectory(
               <PluginDialog
                 panel={panel}
                 management={management}
-                mobile={mobile}
                 data={data}
                 close={() => setPanel(undefined)}
                 saved={() => {

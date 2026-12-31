@@ -11,6 +11,7 @@
     "dev:web": "pnpm --filter web run dev",
     "build": "pnpm -r run build",
     "build:web": "pnpm --filter web run build",
+    "design:check": "pnpm --filter @best/workspace run design:check",
     "lint": "pnpm -r run lint",
     "test": "pnpm -r run test"
   },

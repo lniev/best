@@ -277,9 +277,6 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.352
         version: 0.3.352(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)
-      '@base-ui/react':
-        specifier: 1.10.0
-        version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@best/agent-core':
         specifier: workspace:*
         version: link:../packages/agent-core
@@ -298,30 +295,15 @@ importers:
       '@best/message-core':
         specifier: workspace:*
         version: link:../packages/message-core
+      '@best/ui':
+        specifier: workspace:*
+        version: link:../packages/ui
       '@best/workspace':
         specifier: workspace:*
         version: link:../packages/workspace
-      '@codemirror/commands':
-        specifier: 6.11.2
-        version: 6.11.2
-      '@codemirror/lang-css':
-        specifier: 6.3.1
-        version: 6.3.1
-      '@codemirror/lang-html':
-        specifier: 6.4.12
-        version: 6.4.12
       '@codemirror/lang-javascript':
         specifier: 6.2.5
         version: 6.2.5
-      '@codemirror/lang-json':
-        specifier: 6.0.2
-        version: 6.0.2
-      '@codemirror/lang-markdown':
-        specifier: 6.5.3
-        version: 6.5.3
-      '@codemirror/language':
-        specifier: 6.13.1
-        version: 6.13.1
       '@codemirror/state':
         specifier: 6.7.6
         version: 6.7.6
@@ -331,9 +313,6 @@ importers:
       '@huggingface/tokenizers':
         specifier: 0.3.0
         version: 0.3.0
-      '@lezer/highlight':
-        specifier: 1.2.5
-        version: 1.2.5
       '@loancrate/prisma-schema-parser':
         specifier: 3.0.0
         version: 3.0.0
@@ -367,12 +346,6 @@ importers:
       '@xterm/xterm':
         specifier: 6.0.0
         version: 6.0.0
-      '@xyflow/react':
-        specifier: 12.12.1
-        version: 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      codemirror:
-        specifier: 6.0.2
-        version: 6.0.2
       diff:
         specifier: 9.0.0
         version: 9.0.0
@@ -385,9 +358,6 @@ importers:
       electron-vite:
         specifier: 6.0.0
         version: 6.0.0(supports-color@7.2.0)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      elkjs:
-        specifier: 0.11.1
-        version: 0.11.1
       fast-glob:
         specifier: 3.3.3
         version: 3.3.3
@@ -665,15 +635,60 @@ importers:
       '@best/ui':
         specifier: workspace:*
         version: link:../ui
+      '@codemirror/commands':
+        specifier: 6.11.2
+        version: 6.11.2
+      '@codemirror/lang-css':
+        specifier: 6.3.1
+        version: 6.3.1
+      '@codemirror/lang-html':
+        specifier: 6.4.12
+        version: 6.4.12
+      '@codemirror/lang-javascript':
+        specifier: 6.2.5
+        version: 6.2.5
+      '@codemirror/lang-json':
+        specifier: 6.0.2
+        version: 6.0.2
+      '@codemirror/lang-markdown':
+        specifier: 6.5.3
+        version: 6.5.3
+      '@codemirror/language':
+        specifier: 6.13.1
+        version: 6.13.1
+      '@codemirror/search':
+        specifier: 6.7.3
+        version: 6.7.3
+      '@codemirror/state':
+        specifier: 6.7.6
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: 6.44.4
+        version: 6.44.4
+      '@lezer/highlight':
+        specifier: 1.2.5
+        version: 1.2.5
       '@streamdown/code':
         specifier: 2.0.1
         version: 2.0.1(react@19.3.1)
       '@tanstack/react-query':
         specifier: 5.108.8
         version: 5.108.8(@types/react@19.3.4)(react@19.3.1)
+      '@xyflow/react':
+        specifier: 12.12.1
+        version: 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       ai:
         specifier: 7.1.15
         version: 7.1.15(zod@4.6.7)
+      codemirror:
+        specifier: 6.0.2
+        version: 6.0.2
+      diff:
+        specifier: 9.0.0
+        version: 9.0.0
+      elkjs:
+        specifier: 0.11.1
+        version: 0.11.1
       image-size:
         specifier: 2.4.0
         version: 2.4.0
@@ -683,6 +698,9 @@ importers:
       streamdown:
         specifier: 2.8.3
         version: 2.8.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
+      ts-fsrs:
+        specifier: 5.4.2
+        version: 5.4.2
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -699,6 +717,9 @@ importers:
       oxlint:
         specifier: 1.98.0
         version: 1.98.0(oxlint-tsgolint@7.1.2000)
+      postcss:
+        specifier: 8.5.35
+        version: 8.5.35
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -868,6 +889,9 @@ importers:
       '@best/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
+      '@best/ui':
+        specifier: workspace:*
+        version: link:../packages/ui
       '@best/workspace':
         specifier: workspace:*
         version: link:../packages/workspace

@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
+import { Button } from "@best/ui/button";
+import { FeedbackState } from "../feedback";
 import type { AppTool } from "../../plugin-app-host";
 import type { ControlActions, Screen } from "./controller";
 import { AppForm } from "./form";
@@ -51,22 +53,16 @@ export function AppReadPanel({
   const cancel = () => actions.cancel(screen);
   if (screen.kind === "closed")
     return (
-      <p
-        className={styles.ended}
-        tabIndex={-1}
-        role="status"
-        ref={(el) => {
-          focus.current = el;
-        }}
-      >
-        查询已结束。{screen.uncertain && "请求可能已经发出，不会自动重试。"}
-        如需再次查询，请重新加载应用并选择工具。
-      </p>
+      <FeedbackState className={styles.ended} tabIndex={-1}
+        ref={el => { focus.current = el; }} compact tone={screen.uncertain ? "warning" : "info"}
+        title="查询已结束。"
+        description={<>{screen.uncertain && "请求可能已经发出，不会自动重试。"}如需再次查询，请重新加载应用并选择工具。</>}
+      />
     );
   if (screen.kind === "idle")
     return (
       <div className={styles.idle}>
-        <button
+        <Button variant="outline"
           type="button"
           ref={(el) => {
             focus.current = el;
@@ -74,22 +70,22 @@ export function AppReadPanel({
           onClick={(e) => void actions.query(screen, e.nativeEvent)}
         >
           查询工具
-        </button>
+        </Button>
         <span role="status">{screen.notice ?? "查询结果仅在此处短暂显示"}</span>
       </div>
     );
   return (
     <section
       className={styles.panel}
-      aria-label="Best 只读查询"
+      aria-label="Everon 只读查询"
       onMouseDownCapture={(event) => {
         // A second click can land on the next step's confirmation button.
         // Keep the heading focused until the user deliberately navigates.
-        if (event.detail > 1 && event.target instanceof HTMLButtonElement)
+        if (event.detail > 1 && event.target instanceof Element && event.target.closest("button"))
           event.preventDefault();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) {
           e.stopPropagation();
           e.preventDefault();
           cancel();
@@ -105,33 +101,27 @@ export function AppReadPanel({
         >
           {titles[screen.kind]}
         </h3>
-        <span>Best · 只读</span>
+        <span>Everon · 只读</span>
       </header>
       {(screen.kind === "loading" || screen.kind === "pending") && (
-        <>
-          <p role="status">
-            {screen.kind === "pending" && screen.action === "allow"
-              ? "正在等待结果。停止等待无法撤回已经发出的调用。"
-              : "请稍候。"}
-          </p>
-          <button type="button" onClick={cancel}>
-            停止等待
-          </button>
-        </>
+        <FeedbackState tone="loading" compact
+          title={screen.kind === "pending" && screen.action === "allow"
+            ? "正在等待结果。停止等待无法撤回已经发出的调用。"
+            : "请稍候。"}
+          actions={<Button type="button" variant="outline" onClick={cancel}>停止等待</Button>}
+        />
       )}
       {screen.kind === "options" && (
         <>
           {screen.tools.length === 0 ? (
-            <p>
-              还没有可用的绑定。请在扩展中心的插件详情中绑定已启用的只读工具。
-            </p>
+            <FeedbackState tone="empty" compact title="还没有可用的绑定。" description="请在扩展中心的插件详情中绑定已启用的只读工具。" />
           ) : (
             <p>选择后填写参数，允许前不会调用工具。</p>
           )}
           {screen.tools.map((tool, index) => (
             <div className={styles.choice} key={index}>
               <Origin tool={tool} />
-              <button
+              <Button variant="outline"
                 type="button"
                 aria-label={
                   "选择 " +
@@ -148,13 +138,13 @@ export function AppReadPanel({
                 }
               >
                 选择
-              </button>
+              </Button>
             </div>
           ))}
           <div className={styles.actions}>
-            <button type="button" onClick={cancel}>
+            <Button variant="outline" type="button" onClick={cancel}>
               取消
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -171,40 +161,39 @@ export function AppReadPanel({
           <p>
             以下参数将发送给上面的服务。只允许这一次，结果不会发给应用页面、聊天或模型。
           </p>
-          <pre dir="ltr" aria-label="本次参数">
+          <pre tabIndex={0} dir="ltr" aria-label="本次参数">
             {JSON.stringify(screen.args, null, 2)}
           </pre>
           <div className={styles.actions}>
-            <button
+            <Button variant="outline"
               type="button"
               onClick={(e) =>
                 void actions.decide(screen, "deny", e.nativeEvent)
               }
             >
               拒绝
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={styles.primary}
               onClick={(e) =>
                 void actions.decide(screen, "allow", e.nativeEvent)
               }
             >
               允许本次查询
-            </button>
+            </Button>
           </div>
         </>
       )}
       {screen.kind === "result" && (
         <>
           <p>结果仅在这里短暂显示，关闭或授权失效后清除。</p>
-          <pre dir="ltr" aria-label="只读结果">
+          <pre tabIndex={0} dir="ltr" aria-label="只读结果">
             {JSON.stringify(screen.output, null, 2)}
           </pre>
           <div className={styles.actions}>
-            <button type="button" onClick={cancel}>
+            <Button variant="outline" type="button" onClick={cancel}>
               关闭结果
-            </button>
+            </Button>
           </div>
         </>
       )}

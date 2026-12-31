@@ -1,3 +1,4 @@
+import { Button } from "@best/ui/button";
 import type { ChatActivity, ChatMessage } from "@best/contracts";
 import { GitFork, Globe, Plug } from "lucide-react";
 import type { ComponentType } from "react";
@@ -198,14 +199,14 @@ export function ToolSources({ chat }: ToolSourcesProps) {
         <div className={styles.older}>
           <span className={styles.note}>仅统计已加载消息</span>
           {chat.onOlderMessages && (
-            <button
+            <Button
               type="button"
-              className={styles.button}
-              disabled={loading}
+              variant="ghost"
+              loading={loading}
               onClick={chat.onOlderMessages}
             >
               {loading ? "加载中…" : "加载更早记录"}
-            </button>
+            </Button>
           )}
         </div>
       )}

@@ -1,6 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { conversationTitleSchema } from "@best/contracts";
-import { Check, LoaderCircle, X } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { InputGroup, InputGroupInput } from "@best/ui/input-group";
+import { Dialog } from "@best/ui/dialog";
+import { Check, X } from "lucide-react";
 import styles from "./chat.module.css";
 
 type ActionProps = {
@@ -54,8 +57,8 @@ export function RenameConversation({
 
   return (
     <>
-      <div className={styles.rename}>
-        <input
+      <InputGroup className={styles.rename}>
+        <InputGroupInput
           ref={input}
           value={title}
           readOnly={pending}
@@ -88,29 +91,25 @@ export function RenameConversation({
             else save();
           }}
         />
-        <button
-          className={styles.icon}
-          disabled={pending}
+        <IconButton
+          type="button"
+          loading={pending}
           onClick={save}
           title="保存"
           aria-label={pending ? "保存中" : "保存"}
         >
-          {pending ? (
-            <LoaderCircle aria-hidden className={styles.spin} />
-          ) : (
-            <Check aria-hidden />
-          )}
-        </button>
-        <button
-          className={styles.icon}
+          <Check aria-hidden />
+        </IconButton>
+        <IconButton
+          type="button"
           disabled={pending}
           onClick={onCancel}
           title="取消"
           aria-label="取消重命名"
         >
           <X aria-hidden />
-        </button>
-      </div>
+        </IconButton>
+      </InputGroup>
       {message && (
         <p id={feedback} className={styles.historyError} role="alert">
           {message}
@@ -128,58 +127,47 @@ export function DeleteConversationDialog({
   onCancel,
   onDelete,
 }: ActionProps & { generating: boolean; onDelete: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const heading = useId();
-  const description = useId();
 
   useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
-  useLayoutEffect(() => {
-    if (pending) dialog.current?.focus();
-    else if (error) cancel.current?.focus();
+    if (!pending && error) cancel.current?.focus();
   }, [pending, error]);
 
   return (
-    <dialog
-      ref={dialog}
+    <Dialog
+      title="删除对话？"
+      size="sm"
+      busy={pending}
+      showClose={false}
+      initialFocus={cancel}
+      onClose={onCancel}
       className={styles.confirm}
-      aria-labelledby={heading}
-      aria-describedby={description}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!pending) onCancel();
-      }}
+      description={
+        <>
+          <strong>「{title}」</strong>
+          <br />
+          {generating
+            ? "正在生成回复，请先停止生成再删除。"
+            : "删除后将无法再查看此对话及其中的所有消息。此操作无法撤销。"}
+        </>
+      }
+      footer={
+        <>
+          <Button ref={cancel} type="button" variant="outline" disabled={pending} onClick={onCancel}>
+            取消
+          </Button>
+          <Button type="button" variant="destructive" loading={pending} disabled={generating}
+            onClick={onDelete}>
+            确认删除
+          </Button>
+        </>
+      }
     >
-      <h2 id={heading}>删除对话？</h2>
-      <p id={description}>
-        <strong>「{title}」</strong>
-        <br />
-        {generating
-          ? "正在生成回复，请先停止生成再删除。"
-          : "删除后将无法再查看此对话及其中的所有消息。此操作无法撤销。"}
-      </p>
       {error && (
         <p role="alert" className={styles.historyError}>
           {error}
         </p>
       )}
-      <div>
-        <button ref={cancel} disabled={pending} onClick={onCancel}>
-          取消
-        </button>
-        <button
-          className={styles.delete}
-          disabled={pending || generating}
-          onClick={onDelete}
-        >
-          {pending ? "删除中…" : "确认删除"}
-        </button>
-      </div>
-    </dialog>
+    </Dialog>
   );
 }

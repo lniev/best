@@ -1,0 +1,45 @@
+.control { display: flex; flex: none; }
+.control .trigger {
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+}
+.control .trigger[aria-expanded="true"] { background: var(--ev-surface-selected); }
+.control .trigger[data-permission="full-access"]:enabled,
+.menu .row[data-mode="full-access"]:not([data-disabled]) { color: var(--ev-warning); }
+.trigger svg:last-child { width: var(--ev-space-3); }
+.menu {
+  width: min(316px, var(--available-width));
+  max-height: min(440px, var(--available-height));
+}
+.menu .row { align-items: flex-start; gap: var(--ev-space-2); padding-block: var(--ev-space-2); }
+.row > span:first-of-type { flex: 1; min-width: 0; }
+.row > svg:first-child { margin-block-start: 2px; }
+.row span > svg { width: var(--ev-icon-size); height: var(--ev-icon-size); }
+.menu p,
+.row small {
+  display: block;
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.menu p { padding: var(--ev-space-2); }
+.menu p bdi { color: var(--ev-text-primary); }
+.group {
+  display: flex;
+  gap: var(--ev-space-2);
+  align-items: center;
+  padding-inline-start: var(--ev-space-2);
+}
+.group > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.group .revoke { flex: none; color: var(--ev-text-secondary); }
+@container composer (width <= 380px) {
+  .control .trigger { padding-inline: var(--ev-space-1); font: var(--ev-type-caption); }
+  .control .trigger svg:last-child { display: none; }
+}
+@container controls (width <= 310px) {
+  .control .trigger span { display: none; }
+}
+@container composer (width <= 310px) {
+  .control .trigger span { display: none; }
+}

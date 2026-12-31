@@ -1,28 +1,26 @@
 .card {
-  --positive: color-mix(in srgb, #159659 80%, var(--fg));
-  --negative: color-mix(in srgb, #e24941 78%, var(--fg));
   container: changes / inline-size;
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-panel);
   overflow: hidden;
-  background: var(--base);
-  color: var(--fg);
-  font: 13px/1.45 var(--font-system-sans);
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-control);
 }
 .card header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 11px 12px;
-  background: color-mix(in srgb, var(--side) 60%, var(--base));
-  border-bottom: 1px solid var(--line);
+  gap: var(--ev-space-2);
+  padding: 11px var(--ev-space-3);
+  background: color-mix(in srgb, var(--ev-surface-sidebar) 60%, var(--ev-surface-canvas));
+  border-bottom: 1px solid var(--ev-border-default);
 }
 .card[data-single] header {
   border-bottom: 0;
 }
 .card[data-single] .notice {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ev-border-default);
 }
 .icon {
   display: grid;
@@ -30,9 +28,9 @@
   width: 36px;
   height: 36px;
   flex: none;
-  color: var(--quiet);
-  background: color-mix(in srgb, var(--fg) 4%, transparent);
-  border-radius: 9px;
+  color: var(--ev-text-muted);
+  background: color-mix(in srgb, var(--ev-text-primary) 4%, transparent);
+  border-radius: var(--ev-radius-control);
 }
 .title {
   flex: 1;
@@ -46,7 +44,7 @@
 .card[data-single] strong {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--ev-space-1);
   white-space: nowrap;
   min-width: 0;
 }
@@ -57,32 +55,15 @@
 }
 .card small,
 .notice {
-  font-size: 12px;
-  color: var(--quiet);
-}
-.card button {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 450;
-  white-space: nowrap;
-}
-.card header button {
-  padding: 4px 8px;
-  min-height: 28px;
-  flex: none;
-}
-.card .review {
-  background: var(--base);
-  border: 1px solid var(--line);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-muted);
 }
 .card .file,
 .card .more {
   width: 100%;
-  padding: 8px 12px;
+  padding: var(--ev-space-1) var(--ev-space-3);
   border-radius: 0;
-  min-height: 34px;
+  min-height: var(--ev-row-height);
 }
 .card .file {
   display: flex;
@@ -90,9 +71,9 @@
   white-space: nowrap;
   justify-content: space-between;
   text-align: left;
-  font-size: 13px;
+  color: var(--ev-text-primary);
   font-weight: 400;
-  gap: 8px;
+  gap: var(--ev-space-2);
 }
 .file bdi {
   min-width: 0;
@@ -104,29 +85,29 @@
 }
 .card .more {
   justify-content: center;
-  color: var(--quiet);
-  border-top: 1px solid var(--line);
+  color: var(--ev-text-muted);
+  border-top: 1px solid var(--ev-border-default);
 }
 .more[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
 .notice {
-  padding: 8px 12px;
+  padding: var(--ev-space-2) var(--ev-space-3);
   overflow-wrap: anywhere;
 }
 @container changes (max-width: 340px) {
   .card header {
     gap: 5px;
-    padding: 8px 10px;
+    padding: var(--ev-space-2) 10px;
   }
   .card header button {
-    padding: 4px 6px;
+    padding-inline: var(--ev-space-1);
   }
   .icon {
     display: none;
   }
   .card .file {
-    padding: 7px 10px;
+    padding-inline: var(--ev-space-2);
   }
   .card[data-single] header:has(.undo) {
     flex-wrap: wrap;

@@ -11,6 +11,8 @@ const directory = new URL(
 const components = new Set(
   [
     "../../session",
+    "../management",
+    "../feedback",
     "catalog",
     "local-skill-directory",
     "skill-directory",
@@ -24,6 +26,8 @@ const components = new Set(
 );
 const styles = new Set(
   [
+    "../management",
+    "../feedback",
     "catalog",
     "local-skill-directory",
     "skill-directory",

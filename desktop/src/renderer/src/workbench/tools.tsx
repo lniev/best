@@ -1,5 +1,7 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Button, IconButton } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { Popover } from "@best/ui/popover";
 import {
   Check,
   GitBranch,
@@ -22,7 +24,7 @@ import type {
   LocalSnapshot,
   LocalTask,
 } from "@best/desktop-sdk";
-import { AgentIcon } from "../agent/management";
+import { AgentIcon } from "../agent/management/agent-icon";
 import { branchPickerRows } from "./branches";
 import styles from "./tools.module.css";
 
@@ -52,9 +54,8 @@ export function ProjectTools(props: Props) {
   const { frame, snapshot, project, blocked } = props;
   const [panel, toggle] = useState<"branches" | "jobs">();
   const [label, setLabel] = useState<{ id: string; name: string }>();
-  const action = useRef<HTMLButtonElement>(null);
-  const jobs = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
+  const branchId = useId();
+  const jobsId = useId();
   const git = project?.authorized && project.kind === "worktree";
   const tasks = snapshot.tasks
     .filter(
@@ -78,164 +79,140 @@ export function ProjectTools(props: Props) {
   const visible = branchPanel ? git : panel === "jobs" && tasks.length > 0;
   const current = label && label.id === project?.id ? label.name : "分支";
   if (panel && !visible) toggle(undefined);
-  useEffect(() => {
-    if (!panel) return;
-    function dismiss(e: PointerEvent) {
-      if (
-        e.target instanceof Node &&
-        !menu.current?.contains(e.target) &&
-        !action.current?.contains(e.target) &&
-        !jobs.current?.contains(e.target)
-      )
-        toggle(undefined);
-    }
-    function escape(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        toggle(undefined);
-        (branchPanel ? action : jobs).current?.focus();
-      }
-    }
-    window.addEventListener("pointerdown", dismiss, true);
-    window.addEventListener("keydown", escape);
-    return () => {
-      window.removeEventListener("pointerdown", dismiss, true);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [panel, branchPanel]);
   return (
-    <>
+    <Popover.Root
+      open={!!panel}
+      triggerId={panel ? (branchPanel ? branchId : jobsId) : null}
+      onOpenChange={(open, details) => {
+        toggle(open ? (details.trigger?.id === branchId ? "branches" : "jobs") : undefined);
+      }}
+    >
       {!!tasks.length && (
-        <button
-          type="button"
-          ref={jobs}
+        <Popover.Trigger
+          render={<Button variant="ghost" size="sm" />}
+          id={jobsId}
           aria-label="并行任务"
           title="并行任务"
           className={styles.trigger}
-          aria-expanded={panel === "jobs"}
           data-approval={!!snapshot.approval}
           disabled={blocked}
-          onClick={() => toggle(panel === "jobs" ? undefined : "jobs")}
         >
           <ListChecks size={16} />
           {tasks.length}
-        </button>
+        </Popover.Trigger>
       )}
       {git && (
-        <button
-          type="button"
-          ref={action}
+        <Popover.Trigger
+          render={<Button variant="ghost" size="sm" />}
+          id={branchId}
           aria-label="管理分支和工作树"
           title={current + " · 管理分支和工作树"}
           className={styles.trigger}
-          aria-expanded={branchPanel}
           disabled={blocked}
-          onClick={() => toggle(branchPanel ? undefined : "branches")}
         >
           <GitBranch size={15} />
           <bdi>{current}</bdi>
-        </button>
+        </Popover.Trigger>
       )}
-      {visible &&
-        frame &&
-        createPortal(
-          <div
-            ref={menu}
-            className={styles.box}
-            role="dialog"
-            aria-label={branchPanel ? "分支与工作树" : "任务列表"}
-          >
-            <header>
-              <strong>{branchPanel ? "分支与工作树" : "并行任务"}</strong>
-              <bdi>
-                {branchPanel
-                  ? project?.alias || project?.name
-                  : "进行中 " + active + " 个"}
-              </bdi>
-              <button aria-label="关闭弹层" onClick={() => toggle(undefined)}>
-                <X size={15} />
-              </button>
-            </header>
-            {branchPanel && project ? (
-              <Branches
-                key={project.id}
-                {...props}
-                project={project}
-                update={(name) => setLabel({ id: project.id, name })}
-                close={() => toggle(undefined)}
-              />
-            ) : (
-              <div className={styles.list}>
-                {tasks.map((task) => {
-                  const owner = snapshot.projects.find(
-                    (item) => item.id === task.projectId,
-                  );
-                  const scheduled = task.status === "scheduled";
-                  const review = task.id === snapshot.approval?.taskId;
-                  const status =
-                    task.status === "queued"
-                      ? "排队中"
-                      : scheduled
-                        ? "已预约"
-                        : review
-                          ? "待确认"
-                          : task.status === "waiting"
-                            ? "等待确认"
-                            : "执行中";
-                  return (
-                    <div
-                      className={styles.job}
-                      key={task.id}
-                      data-waiting={review}
+      {visible && frame && (
+        <Popover.Content
+          container={frame}
+          positioner={{ align: "end", collisionBoundary: frame }}
+          initialFocus={branchPanel ? false : undefined}
+          className={styles.box}
+          aria-label={branchPanel ? "分支与工作树" : "任务列表"}
+        >
+          <header>
+            <strong>{branchPanel ? "分支与工作树" : "并行任务"}</strong>
+            <bdi>
+              {branchPanel
+                ? project?.alias || project?.name
+                : "进行中 " + active + " 个"}
+            </bdi>
+            <IconButton size="sm" aria-label="关闭弹层" onClick={() => toggle(undefined)}>
+              <X size={15} />
+            </IconButton>
+          </header>
+          {branchPanel && project ? (
+            <Branches
+              key={project.id}
+              {...props}
+              project={project}
+              update={(name) => setLabel({ id: project.id, name })}
+              close={() => toggle(undefined)}
+            />
+          ) : (
+            <div className={styles.list}>
+              {tasks.map((task) => {
+                const owner = snapshot.projects.find(
+                  (item) => item.id === task.projectId,
+                );
+                const scheduled = task.status === "scheduled";
+                const review = task.id === snapshot.approval?.taskId;
+                const status =
+                  task.status === "queued"
+                    ? "排队中"
+                    : scheduled
+                      ? "已预约"
+                      : review
+                        ? "待确认"
+                        : task.status === "waiting"
+                          ? "等待确认"
+                          : "执行中";
+                return (
+                  <div
+                    className={styles.job}
+                    key={task.id}
+                    data-waiting={review}
+                  >
+                    <Button variant="ghost" size="sm"
+                      disabled={blocked}
+                      onClick={async () => {
+                        if (await props.onSelect(task)) toggle(undefined);
+                      }}
                     >
-                      <button
-                        disabled={blocked}
-                        onClick={async () => {
-                          if (await props.onSelect(task)) toggle(undefined);
-                        }}
-                      >
-                        <AgentIcon agent={task.agentId} size={18} />
-                        <span>
-                          <bdi>{task.prompt}</bdi>
-                          <small>
-                            {owner?.alias || owner?.name} ·{" "}
-                            {
-                              snapshot.agents.find(
-                                (item) => item.id === task.agentId,
-                              )?.name
-                            }
-                          </small>
-                        </span>
-                        <em>{status}</em>
-                      </button>
-                      <button
-                        title={
-                          task.status === "queued"
-                            ? "取消排队"
-                            : scheduled
-                              ? "取消预约"
-                              : "停止任务"
-                        }
-                        aria-label={
-                          (task.status === "queued"
-                            ? "取消排队 "
-                            : scheduled
-                              ? "取消预约 "
-                              : "停止任务 ") + task.prompt
-                        }
-                        disabled={blocked}
-                        onClick={() => props.onStop(task.id)}
-                      >
-                        <Square size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>,
-          frame,
-        )}
-    </>
+                      <AgentIcon agent={task.agentId} size={18} />
+                      <span>
+                        <bdi>{task.prompt}</bdi>
+                        <small>
+                          {owner?.alias || owner?.name} ·{" "}
+                          {
+                            snapshot.agents.find(
+                              (item) => item.id === task.agentId,
+                            )?.name
+                          }
+                        </small>
+                      </span>
+                      <em>{status}</em>
+                    </Button>
+                    <IconButton variant="outline" size="sm"
+                      title={
+                        task.status === "queued"
+                          ? "取消排队"
+                          : scheduled
+                            ? "取消预约"
+                            : "停止任务"
+                      }
+                      aria-label={
+                        (task.status === "queued"
+                          ? "取消排队 "
+                          : scheduled
+                            ? "取消预约 "
+                            : "停止任务 ") + task.prompt
+                      }
+                      disabled={blocked}
+                      onClick={() => props.onStop(task.id)}
+                    >
+                      <Square size={13} />
+                    </IconButton>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Popover.Content>
+      )}
+    </Popover.Root>
   );
 }
 
@@ -319,7 +296,7 @@ function Branches({
   return (
     <>
       <div className={styles.search}>
-        <input
+        <Input
           ref={field}
           aria-label="搜索或新建分支"
           placeholder="搜索或输入新分支名"
@@ -329,7 +306,7 @@ function Branches({
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <button
+        <IconButton size="sm"
           aria-label="刷新分支列表"
           title="刷新分支列表"
           disabled={waiting}
@@ -340,7 +317,7 @@ function Branches({
           }}
         >
           <RefreshCw size={14} />
-        </button>
+        </IconButton>
       </div>
       {data && (
         <>
@@ -353,7 +330,7 @@ function Branches({
               const current = row.name === data.current;
               return (
                 <div key={row.name} className={styles.refRow}>
-                  <button
+                  <Button variant="ghost" size="sm"
                     key={row.name}
                     className={styles.row}
                     disabled={locked || !!hint || current || row.checkedOut}
@@ -370,9 +347,9 @@ function Branches({
                           ? "其他工作树"
                           : "切换"}
                     </small>
-                  </button>
+                  </Button>
                   {!current && (
-                    <button
+                    <Button variant="ghost" size="xs"
                       type="button"
                       disabled={locked || !!hint || !data.current}
                       title={"将 " + row.name + " 合并到 " + data.current}
@@ -388,7 +365,7 @@ function Branches({
                     >
                       <GitMerge size={14} />
                       合并
-                    </button>
+                    </Button>
                   )}
                 </div>
               );
@@ -403,23 +380,23 @@ function Branches({
             </p>
           )}
           <footer>
-            <button
+            <Button variant="outline" size="sm"
               disabled={locked || !valid || duplicate || !!hint}
               onClick={() => submit("createBranch", name)}
             >
               <Plus size={15} />
               新建并切换
-            </button>
-            <button
+            </Button>
+            <Button size="sm"
               disabled={locked || !valid || duplicate}
               onClick={() => submit("createWorktree", name)}
             >
               <GitFork size={15} />
               新建工作树
-            </button>
+            </Button>
           </footer>
           {data.linked && (
-            <button
+            <Button variant="destructive" size="sm"
               type="button"
               className={styles.recycle}
               disabled={locked || !!hint}
@@ -431,7 +408,7 @@ function Branches({
             >
               <Trash2 size={14} />
               回收独立工作树
-            </button>
+            </Button>
           )}
         </>
       )}

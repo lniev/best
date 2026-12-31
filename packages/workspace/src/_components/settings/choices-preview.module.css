@@ -1,0 +1,67 @@
+.frame {
+  display: flex;
+  flex-direction: column;
+  height: clamp(504px, 72dvh, 704px);
+  min-width: 0;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+  font: var(--ev-type-control);
+}
+.header bdi, .readonly, .caption {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.header bdi {
+  margin-inline-start: auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.readonly { flex: none; }
+.log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.thread {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: var(--ev-space-3) var(--ev-space-4) var(--ev-space-3) var(--ev-space-10);
+}
+.turn {
+  max-width: 708px;
+  min-width: 0;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--ev-space-3);
+  font: var(--ev-type-chat);
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--ev-space-3);
+}
+.turn + .turn { margin-top: var(--ev-space-5); }
+.form {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 740px;
+  padding: var(--ev-space-3) var(--ev-space-4);
+}
+.skills {
+  width: min(360px, var(--available-width));
+  padding: var(--ev-space-2);
+}
+.caption {
+  padding: var(--ev-space-2) var(--ev-space-4);
+  border-top: 1px solid var(--ev-border-default);
+}
+@container sample (width < 520px) {
+  .form { padding-inline: var(--ev-space-2); }
+  .thread { padding-inline: var(--ev-space-8) var(--ev-space-2); }
+}

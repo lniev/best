@@ -1,7 +1,10 @@
 import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { FeedbackState } from "../../_components/feedback";
+import { ManagementSearch } from "../../_components/management";
 import { SKILL_PACKAGE_LIMITS } from "@best/contracts";
-import { Globe, Monitor, Puzzle, Search, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Globe, Monitor, Puzzle, X, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loadChatTools, sameTool, type ChatTool } from "../_lib/chat-mcp";
 import {
   validToolChoice,
@@ -17,6 +20,25 @@ import ui from "./chat-tools.module.css";
 type ToolProps = NonNullable<ChatViewProps["tools"]>;
 const limit = SKILL_PACKAGE_LIMITS.dependencies;
 
+export function ComposerChip({
+  icon: Icon, label, title = label, removeLabel, onRemove,
+}: {
+  icon: LucideIcon;
+  label: string;
+  title?: string;
+  removeLabel: string;
+  onRemove(): void;
+}) {
+  return (
+    <Button type="button" variant="outline" className={styles.skillTag}
+      title={title} aria-label={removeLabel} onClick={onRemove}>
+      <Icon aria-hidden />
+      <bdi>{label}</bdi>
+      <X aria-hidden />
+    </Button>
+  );
+}
+
 export function SelectedTools({ selected, change, plugin, choose }: ToolProps) {
   if (!selected.length && !plugin) return null;
   return (
@@ -25,13 +47,12 @@ export function SelectedTools({ selected, change, plugin, choose }: ToolProps) {
         const { name, version } = plugin.options.plugin;
         const label = `插件 ${name} ${version} · ${tool.service} · ${tool.name}`;
         return (
-          <button
-            type="button"
+          <ComposerChip
             key={tool.link.linkId}
-            className={styles.skillTag}
-            title={label}
-            aria-label={`移除工具：${label}`}
-            onClick={() => {
+            icon={Puzzle}
+            label={label}
+            removeLabel={`移除工具：${label}`}
+            onRemove={() => {
               const next = plugin.selected.filter((item) => item !== tool);
               if (plugin.options.current())
                 choose?.(
@@ -41,32 +62,18 @@ export function SelectedTools({ selected, change, plugin, choose }: ToolProps) {
                     : undefined,
                 );
             }}
-          >
-            <Puzzle aria-hidden />
-            <bdi>{label}</bdi>
-            <X aria-hidden />
-          </button>
+          />
         );
       })}
       {selected.map((tool) => (
-        <button
+        <ComposerChip
           key={tool.id}
-          type="button"
-          className={styles.skillTag}
+          icon={tool.transport === "stdio" ? Monitor : Globe}
+          label={`个人 · ${tool.service} · ${tool.name}`}
           title={`个人工具 · ${tool.service} · ${tool.name}`}
-          aria-label={`移除工具：${tool.service} · ${tool.name}`}
-          onClick={() => change(selected.filter((item) => item !== tool))}
-        >
-          {tool.transport === "stdio" ? (
-            <Monitor aria-label="本机" />
-          ) : (
-            <Globe aria-label="远程" />
-          )}
-          <bdi>
-            个人 · {tool.service} · {tool.name}
-          </bdi>
-          <X aria-hidden />
-        </button>
+          removeLabel={`移除工具：${tool.service} · ${tool.name}`}
+          onRemove={() => change(selected.filter((item) => item !== tool))}
+        />
       ))}
     </div>
   );
@@ -90,8 +97,7 @@ function ToolDialog({
   pluginExpired,
   close,
 }: ToolProps & { close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const title = useId();
+  const input = useRef<HTMLInputElement>(null);
   const [term, setTerm] = useState("");
   const [items, setItems] = useState<ChatTool[] | null>();
   const [choice, setChoice] = useState<ChatTool[]>([]);
@@ -105,12 +111,8 @@ function ToolDialog({
   const requests = useRef(new Map<string, AbortController>());
 
   useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    dialog.querySelector("input")?.focus();
     const active = requests.current;
     return () => {
-      dialog.close();
       for (const controller of active.values()) controller.abort();
       active.clear();
     };
@@ -190,31 +192,40 @@ function ToolDialog({
     close();
   }
   return (
-    <dialog
-      ref={ref}
+    <Dialog
       className={ui.picker}
-      aria-labelledby={title}
-      onClose={(event) => {
-        if (!event.currentTarget.open) close();
-      }}
+      title="本轮工具"
+      closeLabel="关闭工具选择"
+      description="仅本条消息可用，已启用工具调用及结果发送无需再次确认。"
+      initialFocus={input}
+      onClose={close}
+      footer={
+        <>
+          <span className={ui.count} role="status">
+            已选 {count} / {limit}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!count}
+            onClick={() => {
+              setChoice([]);
+              if (!expired) setDraft(undefined);
+            }}
+          >
+            清空
+          </Button>
+          <Button type="button" disabled={!items || expired} onClick={finish}>
+            完成
+          </Button>
+        </>
+      }
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Enter" && event.target instanceof HTMLInputElement)
           event.preventDefault();
       }}
     >
-      <div className={ui.top}>
-        <h2 id={title}>本轮工具</h2>
-        <button
-          className={styles.icon}
-          type="button"
-          aria-label="关闭工具选择"
-          onClick={() => ref.current?.close()}
-        >
-          <X aria-hidden />
-        </button>
-      </div>
-      <p>仅本条消息可用，已启用工具调用及结果发送无需再次确认。</p>
       {choose && !!plugins?.length && (
         <div
           className={ui.plugins}
@@ -226,9 +237,10 @@ function ToolDialog({
             const state = reads[id];
             return (
               <div key={id}>
-                <button
+                <Button
                   type="button"
-                  aria-disabled={
+                  variant="ghost"
+                  disabled={
                     state === "loading" || typeof state === "object"
                   }
                   onClick={() => {
@@ -251,46 +263,46 @@ function ToolDialog({
                             ? `已绑定 ${state.tools.length} 项`
                             : "查看已绑定工具"}
                   </span>
-                </button>
+                </Button>
                 {state === "failed" && (
-                  <p role="alert">无法核对插件工具，请重试。</p>
+                  <FeedbackState compact tone="error" title="无法核对插件工具，请重试。" />
                 )}
                 {typeof state === "object" && !state.tools.length && (
-                  <p role="status">
-                    暂无可用工具，请到扩展中心的插件详情中绑定工具。
-                  </p>
+                  <FeedbackState compact tone="empty" title="暂无可用工具，请到扩展中心的插件详情中绑定工具。" />
                 )}
               </div>
             );
           })}
         </div>
       )}
-      <label className={ui.search}>
-        <Search aria-hidden size={16} />
-        <input
-          value={term}
-          autoComplete="off"
-          aria-label="搜索工具"
-          placeholder="搜索工具或服务"
-          onChange={(event) => setTerm(event.target.value)}
-        />
-      </label>
+      <ManagementSearch
+        className={ui.search}
+        inputRef={input}
+        value={term}
+        label="搜索工具"
+        placeholder="搜索工具或服务"
+        onChange={setTerm}
+        onEscape={close}
+      />
       <div className={ui.list}>
         {items === undefined ? (
-          <p role="status">正在核对可用工具…</p>
+          <FeedbackState compact tone="loading" title="正在核对可用工具…" />
         ) : items === null ? (
-          <p role="alert">
-            暂时无法加载工具。
-            <button
-              type="button"
-              onClick={() => {
-                setItems(undefined);
-                setAttempt((a) => a + 1);
-              }}
-            >
-              重新加载
-            </button>
-          </p>
+          <FeedbackState compact tone="error" title="暂时无法加载工具。"
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setItems(undefined);
+                  setAttempt((a) => a + 1);
+                }}
+              >
+                重新加载
+              </Button>
+            }
+          />
         ) : (
           <ChatToolOptions
             items={items}
@@ -305,33 +317,14 @@ function ToolDialog({
         )}
       </div>
       {expired && (
-        <p role="alert">
-          插件工具已失效，请重新选择或
-          <button type="button" onClick={() => setDraft(undefined)}>
-            本轮不用插件
-          </button>
-          。
-        </p>
+        <FeedbackState compact tone="warning" role="alert" title="插件工具已失效，请重新选择。"
+          actions={
+            <Button type="button" variant="outline" size="sm" onClick={() => setDraft(undefined)}>
+              本轮不用插件
+            </Button>
+          }
+        />
       )}
-      <div className={ui.actions}>
-        <span role="status">
-          已选 {count} / {limit}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={!count}
-          onClick={() => {
-            setChoice([]);
-            if (!expired) setDraft(undefined);
-          }}
-        >
-          清空
-        </Button>
-        <Button type="button" disabled={!items || expired} onClick={finish}>
-          完成
-        </Button>
-      </div>
-    </dialog>
+    </Dialog>
   );
 }

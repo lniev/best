@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
-import { useState } from "react";
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { useId, useState } from "react";
 import type { LocalProject, LocalSnapshot } from "@best/desktop-sdk";
 import type { Action } from "./client";
 import styles from "./panel.module.css";
@@ -44,7 +46,7 @@ function PluginGrants({
             <bdi>{grant.name || grant.installationId}</bdi>
             <div>
               {grant.actions.map((action) => (
-                <button
+                <Button variant="outline" size="xs"
                   key={action}
                   type="button"
                   disabled={blocked || revoking}
@@ -53,18 +55,17 @@ function PluginGrants({
                   onClick={() => onRevoke(grant.installationId, action)}
                 >
                   撤销{pluginActions[action]}
-                </button>
+                </Button>
               ))}
               {grant.actions.length > 0 && (
-                <button
+                <Button variant="destructive" size="xs"
                   type="button"
-                  className={styles.revokeAll}
                   disabled={blocked || revoking}
                   aria-label={`撤销「${grant.name || grant.installationId}」的全部插件权限`}
                   onClick={() => onRevoke(grant.installationId)}
                 >
                   全部撤销
-                </button>
+                </Button>
               )}
             </div>
           </li>
@@ -97,6 +98,7 @@ export function ProjectSettings({
   const [revoke, setRevoke] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const projectId = project.id;
+  const nameHint = useId();
   const invalid = /[\p{Cc}\p{Cf}\p{Cs}]/u.test(alias);
   const grants = project.pluginGrants ?? [];
   const hasGrants = grants.some((grant) => grant.actions.length > 0);
@@ -108,10 +110,10 @@ export function ProjectSettings({
           将停止「<bdi>{project.alias || project.name}</bdi>
           」的任务和终端并收回文件访问权限。项目、会话和修改记录仍保存在本机。重启后仍为只读，直到你再次授权。
         </p>
-        <button disabled={disabled} onClick={() => setRevoke(false)}>
+        <Button variant="ghost" disabled={disabled} onClick={() => setRevoke(false)}>
           取消
-        </button>
-        <button
+        </Button>
+        <Button variant="destructive"
           disabled={disabled}
           onClick={async () => {
             const next = await send({ op: "revoke", projectId });
@@ -123,7 +125,7 @@ export function ProjectSettings({
           }}
         >
           确认撤销
-        </button>
+        </Button>
       </section>
     );
 
@@ -141,7 +143,9 @@ export function ProjectSettings({
           if (next) close();
         }}
       >
-        <input
+        <Input
+          aria-invalid={invalid || undefined}
+          aria-describedby={nameHint}
           aria-label="项目别名"
           placeholder={project.name}
           value={alias}
@@ -149,18 +153,18 @@ export function ProjectSettings({
           maxLength={60}
           onChange={(event) => setAlias(event.target.value)}
         />
-        <button
+        <Button size="sm" type="submit"
           disabled={
             disabled || invalid || alias.trim() === (project.alias ?? "")
           }
         >
           保存别名
-        </button>
-        <button type="button" onClick={close}>
+        </Button>
+        <Button variant="ghost" size="sm" type="button" onClick={close}>
           关闭
-        </button>
+        </Button>
       </form>
-      <p>
+      <p id={nameHint} role={invalid ? "alert" : undefined}>
         {invalid ? (
           "别名不能包含控制字符。"
         ) : (
@@ -172,12 +176,12 @@ export function ProjectSettings({
       </p>
       <div>
         {project.authorized && (
-          <button disabled={disabled} onClick={() => setRevoke(true)}>
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={() => setRevoke(true)}>
             撤销授权
-          </button>
+          </Button>
         )}
         {conversationId && (
-          <button
+          <Button variant="destructive" size="sm"
             disabled={disabled || pending || busy}
             onClick={async () => {
               const next = await send(
@@ -202,9 +206,9 @@ export function ProjectSettings({
             }}
           >
             {withBranches ? "删除会话及分支" : "删除当前会话"}
-          </button>
+          </Button>
         )}
-        <button
+        <Button variant="destructive" size="sm"
           className={styles.remove}
           disabled={disabled || busy}
           onClick={async () => {
@@ -214,7 +218,7 @@ export function ProjectSettings({
           }}
         >
           移除项目
-        </button>
+        </Button>
       </div>
       {hasGrants && (
         <PluginGrants

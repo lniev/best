@@ -1,88 +1,23 @@
-.group {
-  min-width: 0;
-  margin-block: 4px 6px;
-  color: var(--message-muted);
-  font-size: 13px;
-  line-height: 1.55;
-}
-.group .trigger {
-  display: inline-flex;
-  align-items: start;
-  justify-content: start;
-  max-width: 100%;
-  min-height: 30px;
-  padding: 5px 4px;
-  gap: 7px;
-  text-align: start;
-  font-weight: 450;
-}
-.group .trigger:hover {
-  color: var(--message-ink);
-  background: var(--hover);
-}
-.group .trigger:active {
-  transform: none;
-}
-.group .trigger > svg {
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
-}
-.trigger > bdi {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.trigger[aria-expanded="true"] .arrow {
-  transform: rotate(90deg);
-}
-.spinner {
-  animation: spin 0.9s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.steps {
-  margin: 4px 0 6px;
-  margin-inline-start: 3px;
-  padding: 0;
-  list-style: none;
-  color: var(--message-ink);
-}
 .step {
-  position: relative;
   display: grid;
-  grid-template-columns: 15px minmax(0, 1fr) auto;
+  grid-template-columns: var(--ev-icon-size) minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 1px 9px;
-  min-height: 34px;
-  padding-block: 5px;
-}
-.step:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 7px;
-  top: 24px;
-  bottom: -6px;
-  width: 1px;
-  background: var(--message-rule);
-  pointer-events: none;
+  gap: 0 var(--ev-space-2);
 }
 .mark {
   align-self: start;
   margin-top: 3px;
-  width: 15px;
-  height: 15px;
-  color: var(--message-muted);
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  color: var(--ev-text-secondary);
   stroke-width: 1.65;
 }
 .step[data-status="failed"] :is(.mark, .title),
 .error {
-  color: var(--danger);
+  color: var(--ev-danger);
 }
 .step:is([data-status="denied"], [data-status="cancelled"]) :is(.mark, .title) {
-  color: var(--warn);
+  color: var(--ev-warning);
 }
 .title {
   overflow-wrap: anywhere;
@@ -95,8 +30,8 @@
 .source,
 .time,
 .facts {
-  color: var(--message-muted);
-  font-size: 12px;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
 }
 .time {
   white-space: nowrap;
@@ -104,15 +39,15 @@
 }
 .todos {
   display: grid;
-  gap: 6px;
+  gap: var(--ev-space-1);
   list-style: none;
-  margin: 6px 0;
+  margin: var(--ev-space-1) 0;
   padding: 0;
 }
 .todos li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--ev-space-2);
   align-items: baseline;
 }
 .todos svg {
@@ -121,28 +56,28 @@
 }
 .todos span,
 .todos [data-todo-status="completed"] {
-  color: var(--message-muted);
+  color: var(--ev-text-secondary);
 }
 .todos span {
   white-space: nowrap;
-  font-size: 12px;
+  font: var(--ev-type-caption);
 }
 .todos [data-todo-status="in_progress"] {
   font-weight: 550;
 }
 .facts {
   display: flex;
-  gap: 3px 16px;
+  gap: var(--ev-space-1) var(--ev-space-4);
   flex-wrap: wrap;
 }
 .output {
-  margin: 2px 0 5px;
-  padding: 10px 12px;
-  font: 12px/1.65 var(--font-system-mono);
-  color: var(--body);
-  background: var(--shade);
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  margin: var(--ev-space-1) 0;
+  padding: var(--ev-space-2) var(--ev-space-3);
+  font: var(--ev-type-code);
+  color: var(--ev-text-body);
+  background: var(--ev-surface-subtle);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-control);
   max-height: min(15rem, 35dvh);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -152,9 +87,4 @@
 }
 .output > span {
   display: block;
-}
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
 }

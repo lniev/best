@@ -1,7 +1,9 @@
+import { Button } from "@best/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, FolderPen, RotateCcw } from "lucide-react";
 import { nativeBridge } from "../../chat/_components/resource-space/native";
 import type { ResourceReply } from "@best/contracts";
+import { ManagementBadge, ManagementNotice } from "../management";
 import styles from "./settings.module.css";
 
 type LocationReply = Extract<ResourceReply, { op: "location" }>;
@@ -161,11 +163,9 @@ export function ResourceFolder({ userId }: { userId: string }) {
     >
       <div className={styles.resourceFolderHead}>
         <h2 id="resource-folder-title">资料目录</h2>
-        <span
-          className={`${styles.resourceFolderStatus} ${custom ? styles.resourceFolderStatusCustom : ""}`}
-        >
+        <ManagementBadge tone={loading ? "progress" : "neutral"}>
           {loading ? "读取中" : custom ? "自定义" : "默认"}
-        </span>
+        </ManagementBadge>
       </div>
       {!bridge ? (
         <p className={styles.resourceFolderNote}>资料目录暂不可用</p>
@@ -181,50 +181,34 @@ export function ResourceFolder({ userId }: { userId: string }) {
         选择专用空文件夹。切换时会复制并校验资料和索引，原目录保留作备份。
       </p>
       <div className={styles.resourceFolderActions}>
-        <button
-          type="button"
-          className={styles.resourceFolderBtn}
+        <Button variant="outline"
           onClick={() => run("chooseFolder")}
           disabled={disabled}
         >
-          <span className={styles.resourceFolderBtnIcon} aria-hidden="true">
-            <FolderPen size={15} />
-          </span>
+          <FolderPen aria-hidden />
           更改目录
-        </button>
+        </Button>
         {custom && (
-          <button
-            type="button"
-            className={styles.resourceFolderBtn}
+          <Button variant="outline"
             onClick={() => run("resetFolder")}
             disabled={disabled}
           >
-            <span className={styles.resourceFolderBtnIcon} aria-hidden="true">
-              <RotateCcw size={15} />
-            </span>
+            <RotateCcw aria-hidden />
             恢复默认
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className={styles.resourceFolderBtn}
+        <Button variant="outline"
           onClick={() => run("reveal")}
           disabled={disabled || !pathText}
         >
-          <span className={styles.resourceFolderBtnIcon} aria-hidden="true">
-            <FolderOpen size={15} />
-          </span>
+          <FolderOpen aria-hidden />
           打开目录
-        </button>
+        </Button>
       </div>
       {feedback && (
-        <p
-          className={`${styles.resourceFolderMsg} ${feedback.kind === "error" ? styles.resourceFolderErr : feedback.kind === "success" ? styles.resourceFolderOk : ""}`}
-          role={feedback.kind === "error" ? "alert" : "status"}
-          aria-live={feedback.kind === "error" ? "assertive" : "polite"}
-        >
+        <ManagementNotice tone={feedback.kind === "error" ? "danger" : feedback.kind}>
           {feedback.text}
-        </p>
+        </ManagementNotice>
       )}
     </section>
   );

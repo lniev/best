@@ -1,3 +1,5 @@
+import { Button, IconButton } from "@best/ui/button";
+import { Tooltip } from "@best/ui/tooltip";
 import { ListChecks, ShieldCheck } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type {
@@ -16,17 +18,20 @@ export function PluginTaskButton({
   const waiting = rows.filter(
     (row) => row.state === "waiting_user" && row.prompt,
   ).length;
+  const label = waiting ? `插件任务，${waiting} 项等待确认` : "插件任务";
   return (
-    <button
-      type="button"
-      className={className}
-      aria-expanded={active}
-      aria-label={waiting ? `插件任务，${waiting} 项等待确认` : "插件任务"}
-      onClick={(event) => open(event.currentTarget)}
-    >
-      <ListChecks size={19} aria-hidden />
-      {waiting > 0 && <span className={styles.dot} aria-hidden />}
-    </button>
+    <Tooltip label={label} side="right">
+      <IconButton
+        type="button"
+        className={className}
+        aria-expanded={active}
+        aria-label={label}
+        onClick={event => open(event.currentTarget)}
+      >
+        <ListChecks aria-hidden />
+        {waiting > 0 && <span className={styles.dot} aria-hidden />}
+      </IconButton>
+    </Tooltip>
   );
 }
 
@@ -59,7 +64,8 @@ export function PluginTaskApproval({
       tabIndex={-1}
       className={styles.approval}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
           event.stopPropagation();
           decline.current?.focus();
         }
@@ -67,32 +73,33 @@ export function PluginTaskApproval({
     >
       <h2>
         <ShieldCheck size={17} aria-hidden />
-        Best 操作确认
+        Everon 操作确认
       </h2>
       <p>
         <bdi>{name}</bdi>
       </p>
       <p>{detail}</p>
       <div className={styles.buttons}>
-        <button
+        <Button
           type="button"
+          variant="outline"
           ref={decline}
           onClick={(event) => {
-            if (event.nativeEvent.isTrusted) respond(false, event.nativeEvent);
+            if (event.nativeEvent.isTrusted && event.detail < 2) respond(false, event.nativeEvent);
           }}
         >
           取消
-        </button>
+        </Button>
         {action && (
-          <button
+          <Button
             type="button"
-            className={styles.primary}
+            variant={prompt.kind === "clear" || prompt.kind === "stop" ? "destructive" : "default"}
             onClick={(event) => {
-              if (event.nativeEvent.isTrusted) respond(true, event.nativeEvent);
+              if (event.nativeEvent.isTrusted && event.detail < 2) respond(true, event.nativeEvent);
             }}
           >
             {action}
-          </button>
+          </Button>
         )}
       </div>
     </section>

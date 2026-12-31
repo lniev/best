@@ -47,6 +47,6 @@ export function isolatedDocument(content: string) {
   const body = guard + `<style>:root{color-scheme:light dark;font:14px/1.5 system-ui}
     body{overflow-wrap:anywhere}img,svg{max-width:100%}</style>` + content;
   const escaped = body.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  return guard + `<style>body{margin:0}iframe{width:100%;height:100vh;display:block;border:0}</style>
+  return guard + `<style>:root{color-scheme:light dark}body{margin:0}iframe{width:100%;height:100vh;display:block;border:0}</style>
     <iframe title="HTML 静态内容" sandbox="" referrerpolicy="no-referrer" srcdoc="${escaped}"></iframe>`;
 }

@@ -9,27 +9,20 @@ import {
 import {
   Cloud,
   Hand,
-  ArrowLeft,
-  ArrowRight,
-  CircleAlert,
-  Copy,
-  Bug,
-  Globe,
-  MessageSquarePlus,
-  MoreHorizontal,
-  MousePointerSquareDashed,
-  RotateCw,
-  Search,
-  Shield,
-  Square,
-  Star,
   X,
+  MessageSquarePlus,
+  MousePointerSquareDashed,
+  CircleAlert,
+  Globe,
+  Shield,
 } from "lucide-react";
 import type {
   LocalAgentBridge,
   SidebarBrowserCommand,
   SidebarBrowserState,
 } from "@best/desktop-sdk";
+import { Button, IconButton } from "@best/ui/button";
+import { BrowserFindBar, BrowserToolbar } from "@best/workspace/tools/browser";
 import { useExtensionSlots } from "@best/workspace/session";
 import styles from "./sidebar-browser.module.css";
 import { LiveMenu } from "./live-menu";
@@ -390,6 +383,7 @@ function BrowserPage({
   const closeFind = useCallback(() => {
     setFindOpen(false);
     setQuery("");
+    input.current?.focus({ preventScroll: true });
     request({ op: "find", pageId, query: "", forward: true, next: false });
   }, [request, pageId]);
 
@@ -475,7 +469,7 @@ function BrowserPage({
     }
     if (action === "find") {
       setFindOpen(true);
-      queueMicrotask(() => findInput.current?.focus());
+      requestAnimationFrame(() => findInput.current?.focus({ preventScroll: true }));
       return;
     }
     if (action === "reload") {
@@ -650,16 +644,14 @@ function BrowserPage({
     };
   }, [active, isPrivate, pageId, privateMode, bridge]);
 
-  const sharing = !requestLogin && (share?.phase === "online" || share?.phase === "connecting");
-  const shareTitle = sharing
-    ? "停止共享内置浏览器 · " + (share?.name ?? "连接中")
-    : "允许 Best Cloud 操作当前工作区普通网页";
+  const sharing = !requestLogin && !isPrivate && !privateMode && (share?.phase === "online" || share?.phase === "connecting");
+  const toggleShare = requestLogin ?? (() => request({ op: "shareBrowser", enabled: !sharing, pageId }, false));
   const [controlled, setControlled] = useState(false);
   useLayoutEffect(() => bridge.onBrowser((update) => {
     if (update.agentActive !== undefined) setControlled(update.agentActive);
-    if (!requestLogin && update.sharedBrowser) {
+    if(!requestLogin && update.sharedBrowser) {
       setShare(update.sharedBrowser)
-      if(update.sharedBrowser.phase==="online")setNotice((update.sharedBrowser.name??"浏览器")+" 已连接。在 Best Cloud 输入框选择此设备，网页内容会发给模型。")
+      if(update.sharedBrowser.phase==="online")setNotice((update.sharedBrowser.name??"浏览器")+" 已连接。在 Everon Cloud 输入框选择此设备，网页内容会发给模型。")
       if(update.sharedBrowser.phase==="error")setNotice("浏览器共享已断开，请点击云朵重新连接。")
     }
   }, pageId), [bridge, pageId, requestLogin]);
@@ -719,11 +711,10 @@ function BrowserPage({
       onTitle?.(title);
     }
   }, [title, onTitle]);
-  const reload = page?.loading ? "停止加载" : "刷新网页";
   const canFind = !!page && !!url && !page.loading && !page.error;
   const openFind = () => {
     setFindOpen(true);
-    queueMicrotask(() => findInput.current?.focus());
+    requestAnimationFrame(() => findInput.current?.focus({ preventScroll: true }));
   };
   const suggestions =
     draft !== undefined && suggestOpen && !isPrivate
@@ -841,16 +832,27 @@ function BrowserPage({
         }
       }}
     >
-      <form
-        className={styles.navigation}
-        aria-label="浏览器导航"
-        onSubmit={(event) => {
-          event.preventDefault();
+      <BrowserToolbar
+        pageId={pageId}
+        privateMode={isPrivate}
+        host={host}
+        addressTitle={[page?.title, url].filter(Boolean).join("\n")}
+        addressRef={input}
+        value={draft ?? url}
+        canGoBack={page?.canGoBack}
+        canGoForward={page?.canGoForward}
+        canReload={canReload}
+        loading={page?.loading}
+        onBack={() => request({ op: "back" })}
+        onForward={() => request({ op: "forward" })}
+        onReload={() => request({ op: "reload" })}
+        onStop={() => request({ op: "stop" })}
+        onSubmit={(text) => {
           if (suggestOpen && suggestions.length > 0) {
             pick(suggestions[Math.min(suggestIndex, suggestions.length - 1)]);
             return;
           }
-          const address = browserAddress(draft ?? url);
+          const address = browserAddress(text);
           if (!address) {
             const query = draft?.trim();
             if (query && canSearch(query) && !/^[a-z][a-z0-9+.-]*:/i.test(query)) {
@@ -863,321 +865,186 @@ function BrowserPage({
           }
           navigate(address);
         }}
-      >
-        <button
-          type="button"
-          aria-label="后退"
-          title="后退"
-          disabled={!page?.canGoBack}
-          onClick={() => request({ op: "back" })}
-        >
-          <ArrowLeft aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label="前进"
-          title="前进"
-          disabled={!page?.canGoForward}
-          onClick={() => request({ op: "forward" })}
-        >
-          <ArrowRight aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label={reload}
-          title={reload}
-          disabled={!url && !page?.loading}
-          onClick={() => request({ op: page?.loading ? "stop" : "reload" })}
-        >
-          {page?.loading ? (
-            <Square size={12} aria-hidden />
-          ) : (
-            <RotateCw aria-hidden />
-          )}
-        </button>
-        {!isPrivate && !privateMode && (
-          <button type="button" aria-label={shareTitle} aria-pressed={sharing} title={shareTitle}
-            disabled={!pageReady && !sharing}
-            onClick={requestLogin ?? (() => request({ op: "shareBrowser", enabled: !sharing, pageId }, false))}>
-            <Cloud aria-hidden size={15} />
-          </button>
-        )}
-        {controlled && (
-          <button
-            className={styles.takeover}
-            type="button"
-            title="停止本轮网页操作并接管"
-            aria-label="停止网页操作并接管"
-            onClick={() => request({ op: "takeover", pageId })}
-          >
-            <Hand size={14} aria-hidden /><span>接管</span>
-          </button>
-        )}
-        <div
-          className={styles.address}
-          title={[page?.title, url].filter(Boolean).join("\n")}
-        >
-          <input
-            ref={input}
-            id={`${pageId}-address`}
-            aria-label="浏览器地址"
-            placeholder={isPrivate ? "无痕浏览：输入网址或搜索" : "输入网址或搜索关键词"}
-            dir="ltr"
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="none"
-            inputMode="text"
-            role="combobox"
-            aria-expanded={suggestions.length > 0}
-            aria-controls={`${pageId}-suggestions`}
-            aria-activedescendant={suggestions.length ? `${pageId}-suggestions-${suggestIndex}` : undefined}
-            value={draft ?? url}
-            onFocus={(event) => {
-              event.currentTarget.select();
-              if (draft !== undefined) {
-                if (!isPrivate) setSuggestOpen(true);
-                setSuggestIndex(0);
-              }
-            }}
-            onBlur={() => setSuggestOpen(false)}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setWarning("");
-              setSuggestOpen(!isPrivate);
-              setSuggestIndex(0);
-            }}
-            onKeyDown={(event) => {
-              if (
-                (event.ctrlKey || event.metaKey) &&
-                !event.altKey &&
-                !event.shiftKey &&
-                event.key.toLowerCase() === "f"
-              ) {
-                event.preventDefault();
-                openFind();
-                return;
-              }
-              if (suggestions.length > 0 && !event.nativeEvent.isComposing) {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setSuggestIndex((i) => {
-                    const n = suggestions.length;
-                    const d = event.key === "ArrowDown" ? 1 : -1;
-                    return (i + d + n) % n;
-                  });
-                  return;
-                }
-                if (event.key === "Enter" && !event.nativeEvent.shiftKey) {
-                  event.preventDefault();
-                  pick(suggestions[Math.min(suggestIndex, suggestions.length - 1)]);
-                  return;
-                }
-              }
-              if (event.key !== "Escape" || event.nativeEvent.isComposing)
-                return;
-              event.preventDefault();
-              if (suggestOpen) {
-                setSuggestOpen(false);
-                setDraft(undefined);
-                return;
-              }
-              setDraft(undefined);
-              setWarning("");
-              event.currentTarget.blur();
-            }}
-          />
-          {host && <bdi dir="ltr">{host}</bdi>}
-        </div>
-        {!isPrivate && (
-          <button
-            type="button"
-            aria-label={bookmarked ? "取消收藏" : "收藏当前页"}
-            title={bookmarked ? "取消收藏" : "收藏当前页"}
-            aria-pressed={bookmarked}
-            disabled={!committedUrl}
-            onClick={() => {
-              setMenuOpen(false);
-              library({ op: "bookmark", pageId });
-              setDraft(undefined);
-            }}
-          >
-            <Star aria-hidden fill={bookmarked ? "currentColor" : "none"} />
-          </button>
-        )}
-        {!isPrivate && (
-          <span className={styles.extension}>
-            <ExtensionButton
-              bridge={bridge}
-              pageId={pageId}
-              currentUrl={committedUrl}
-              onNavigate={navigate}
-              open={extensionsOpen}
-              onOpenChange={setExtensionPanel}
-            />
-          </span>
-        )}
-        <button
-          type="button"
-          aria-label="复制网址"
-          title="复制网址"
-          disabled={!committedUrl}
-          onClick={() => {
-            if (!committedUrl) return;
-            void navigator.clipboard?.writeText(committedUrl).then(
-              () => setNotice("已复制网址"),
-              () => setWarning("无法复制网址，请手动复制。"),
-            );
-          }}
-        >
-          <Copy aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label="页内查找"
-          title="页内查找"
-          aria-pressed={findOpen}
-          disabled={!canFind}
-          onClick={() => {
+        onChange={(value) => {
+          setDraft(value);
+          setWarning("");
+          setSuggestOpen(!isPrivate);
+          setSuggestIndex(0);
+        }}
+        onAddressFocus={() => {
+          if (draft !== undefined) {
+            if (!isPrivate) setSuggestOpen(true);
+            setSuggestIndex(0);
+          }
+        }}
+        onAddressBlur={() => setSuggestOpen(false)}
+        suggestionsId={`${pageId}-suggestions`}
+        activeSuggestion={suggestions.length ? `${pageId}-suggestions-${suggestIndex}` : undefined}
+        onAddressKeyDown={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "f"
+          ) {
+            event.preventDefault();
             openFind();
-          }}
-        >
-          <Search aria-hidden />
-        </button>
-        {pageReady && (
-          <button
-            type="button"
-            aria-label="调试面板"
-            title="调试面板"
-            aria-pressed={showDebug}
-            onClick={() => {
-              setDebugOpen(true);
-            }}
-          >
-            <Bug aria-hidden />
-          </button>
-        )}
-        <button
-          ref={moreRef}
-          type="button"
-          aria-label="更多"
-          title="更多"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => {
-            if (menuOpen) closeMenu();
-            else openMenu("main");
-          }}
-        >
-          <MoreHorizontal aria-hidden />
-        </button>
-        {onReview && (
-          <button
-            type="button"
-            title={
-              page?.feedbackPicking
-                ? "取消选取修改元素"
-                : "提出修改要求"
+            return;
+          }
+          if (suggestions.length > 0 && !event.nativeEvent.isComposing) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              setSuggestIndex((i) => {
+                const n = suggestions.length;
+                const d = event.key === "ArrowDown" ? 1 : -1;
+                return (i + d + n) % n;
+              });
+              return;
             }
-            aria-label={
-              page?.feedbackPicking
-                ? "取消选取修改元素"
-                : "提出修改要求"
+            if (event.key === "Enter" && !event.nativeEvent.shiftKey) {
+              event.preventDefault();
+              pick(suggestions[Math.min(suggestIndex, suggestions.length - 1)]);
+              return;
             }
-            aria-pressed={!!page?.feedbackPicking}
-            disabled={
-              !pageReady ||
-              !!reviewFeedback ||
-              !!preview ||
-              page.picking ||
-              !!page.loading
-            }
-            onClick={() =>
-              request({
-                op: page?.feedbackPicking ? "cancelFeedback" : "feedback",
-                pageId,
-              })
-            }
-          >
-            <MessageSquarePlus aria-hidden />
-          </button>
-        )}
-        {onQuote && (
-          <button
-            type="button"
-            title={page?.picking ? "取消选取" : "选择网页元素"}
-            aria-label={page?.picking ? "取消选取" : "选择网页元素"}
-            aria-pressed={!!page?.picking}
-            disabled={!url || page?.loading || !!page?.error || !!preview}
-            onClick={() =>
-              request({ op: page?.picking ? "cancelPick" : "pick" })
-            }
-          >
-            <MousePointerSquareDashed aria-hidden />
-          </button>
-        )}
-        <button
-          type="button"
-          aria-label="关闭当前页"
-          title="关闭当前页"
-          disabled={!url && !page?.loading && !page?.error}
-          onClick={() => {
+          }
+          if (event.key !== "Escape" || event.nativeEvent.isComposing)
+            return;
+          event.preventDefault();
+          if (suggestOpen) {
+            setSuggestOpen(false);
             setDraft(undefined);
-            request({ op: "close" });
-            input.current?.focus();
-          }}
-        >
-          <X aria-hidden />
-        </button>
-      </form>
-      {findOpen && (
-        <div className={styles.findBar} role="search" aria-label="页内查找">
-          <input
-            ref={findInput}
-            aria-label="页内查找"
-            placeholder="页内查找"
-            value={query}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => {
-              const value = event.target.value;
-              setQuery(value);
-              runFind(value, true, false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                runFind(query, !event.shiftKey, true);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                closeFind();
+            return;
+          }
+          setDraft(undefined);
+          setWarning("");
+          event.currentTarget.blur();
+        }}
+        bookmarked={bookmarked}
+        canBookmark={!!committedUrl}
+        onBookmark={() => {
+          setMenuOpen(false);
+          library({ op: "bookmark", pageId });
+          setDraft(undefined);
+        }}
+        moreRef={moreRef}
+        moreOpen={menuOpen}
+        onMore={() => {
+          if (menuOpen) closeMenu();
+          else openMenu("main");
+        }}
+      />
+      {/* The isolated menu cannot grant activation for page control. Keep
+          these existing actions in the host document. */}
+      {(canReload || page?.error || sharing || controlled) && (
+        <div className={styles.controlBar} data-density="compact" role="group" aria-label="网页控制状态">
+          {!isPrivate && !privateMode && !sharing && (
+            <IconButton type="button" aria-label="向 Everon Cloud 共享工作区网页" title="向 Everon Cloud 共享工作区网页"
+              disabled={!pageReady} onClick={toggleShare}>
+              <Cloud aria-hidden />
+            </IconButton>
+          )}
+          {sharing && (
+            <Button variant="ghost"
+              type="button"
+              title={"停止共享内置浏览器 · " + (share?.name ?? "连接中")}
+              aria-label="停止共享内置浏览器"
+              onClick={toggleShare}
+            >
+              <Cloud aria-hidden size={14} />
+              {share?.phase === "connecting" ? "连接中" : "共享中"}
+              <strong>停止共享</strong>
+            </Button>
+          )}
+          {controlled && (
+            <Button variant="ghost"
+              type="button"
+              title="停止本轮网页操作并接管"
+              aria-label="停止网页操作并接管"
+              onClick={() => request({ op: "takeover", pageId })}
+            >
+              <Hand aria-hidden size={14} />
+              Agent 操作中
+              <strong>接管</strong>
+            </Button>
+          )}
+          {onReview && (
+            <IconButton
+              type="button"
+              title={
+                page?.feedbackPicking
+                  ? "取消选取修改元素"
+                  : "提出修改要求"
               }
+              aria-label={
+                page?.feedbackPicking
+                  ? "取消选取修改元素"
+                  : "提出修改要求"
+              }
+              aria-pressed={!!page?.feedbackPicking}
+              disabled={reviewDisabled}
+              onClick={() =>
+                request({
+                  op: page?.feedbackPicking ? "cancelFeedback" : "feedback",
+                  pageId,
+                })
+              }
+            >
+              <MessageSquarePlus aria-hidden />
+            </IconButton>
+          )}
+          {onQuote && (
+            <IconButton
+              type="button"
+              title={page?.picking ? "取消选取" : "选择网页元素"}
+              aria-label={page?.picking ? "取消选取" : "选择网页元素"}
+              aria-pressed={!!page?.picking}
+              disabled={!canPick}
+              onClick={() =>
+                request({ op: page?.picking ? "cancelPick" : "pick" })
+              }
+            >
+              <MousePointerSquareDashed aria-hidden />
+            </IconButton>
+          )}
+          <IconButton
+            type="button"
+            aria-label="关闭当前页"
+            title="关闭当前页"
+            disabled={!url && !page?.loading && !page?.error}
+            onClick={() => {
+              setDraft(undefined);
+              request({ op: "close" });
+              input.current?.focus();
             }}
-          />
-          <span className={styles.findCount} aria-live="polite">
-            {query
-              ? `${page?.findResult?.index ?? 0}/${page?.findResult?.total ?? 0}`
-              : ""}
-          </span>
-          <button
-            type="button"
-            aria-label="上一个"
-            title="上一个"
-            onClick={() => runFind(query, false, true)}
           >
-            <ArrowLeft aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="下一个"
-            title="下一个"
-            onClick={() => runFind(query, true, true)}
-          >
-            <ArrowRight aria-hidden />
-          </button>
-          <button type="button" aria-label="关闭查找" title="关闭查找" onClick={closeFind}>
             <X aria-hidden />
-          </button>
+          </IconButton>
         </div>
+      )}
+      {!isPrivate && extensionsOpen && (
+        <ExtensionButton
+          bridge={bridge}
+          pageId={pageId}
+          currentUrl={committedUrl}
+          onNavigate={navigate}
+          open={extensionsOpen}
+          onOpenChange={setExtensionPanel}
+          hideTrigger
+        />
+      )}
+      {findOpen && (
+        <BrowserFindBar
+          inputRef={findInput}
+          value={query}
+          index={page?.findResult?.index}
+          total={page?.findResult?.total}
+          onChange={(value) => {
+            setQuery(value);
+            runFind(value, true, false);
+          }}
+          onFind={forward => runFind(query, forward, true)}
+          onClose={closeFind}
+        />
       )}
       {suggestOpen && suggestions.length > 0 && !isPrivate && (
         <LiveMenu kind="suggestions" pageId={pageId} onClose={() => setSuggestOpen(false)}>
@@ -1208,6 +1075,17 @@ function BrowserPage({
             canReload={canReload}
             canDevTools={canDevTools}
             committedUrl={committedUrl}
+            onCopyUrl={async (clipboard) => {
+              if (!committedUrl) return;
+              try {
+                await (clipboard ?? navigator.clipboard).writeText(committedUrl);
+                setNotice("已复制网址");
+              } catch {
+                setWarning("无法复制网址，请手动复制。");
+              }
+            }}
+            debugging={showDebug}
+            onDebug={privateMode ? undefined : () => setDebugOpen(!showDebug)}
             showPick={!!onQuote}
             canPick={canPick}
             picking={!!page?.picking}
@@ -1261,9 +1139,9 @@ function BrowserPage({
         <p role="alert" className={styles.warning}>
           <span>{warning}</span>
           {retry && (
-            <button type="button" onClick={() => request(retry.command)}>
+            <Button variant="outline" type="button" onClick={() => request(retry.command)}>
               {retry.label}
-            </button>
+            </Button>
           )}
         </p>
       )}
@@ -1323,10 +1201,10 @@ function BrowserPage({
             <blockquote>{preview.text}</blockquote>
             <p>请确认内容中没有敏感信息。引用只会加入聊天草稿。</p>
             <div>
-              <button type="button" onClick={() => setPreview(undefined)}>
+              <Button variant="outline" type="button" onClick={() => setPreview(undefined)}>
                 取消
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 disabled={!onQuote}
                 onClick={() => {
@@ -1335,7 +1213,7 @@ function BrowserPage({
                 }}
               >
                 引用到聊天
-              </button>
+              </Button>
             </div>
           </div>
         ) : page?.error ? (
@@ -1346,14 +1224,14 @@ function BrowserPage({
             <p>可在设置中的浏览器页面检查代理。</p>
             <div className={styles.errorActions}>
               {!isPrivate && (
-                <button type="button" onClick={() => request({ op: "reload" })}>
+                <Button variant="outline" type="button" onClick={() => request({ op: "reload" })}>
                   重试
-                </button>
+                </Button>
               )}
               {libraryData?.proxy.mode !== "direct" && (
-                <button
+                <Button variant="outline"
                   type="button"
-                  disabled={switching}
+                  loading={switching}
                   title="对所有浏览页切换为直连，并只重新加载当前页"
                   onClick={() => {
                     setSwitching(true);
@@ -1361,7 +1239,7 @@ function BrowserPage({
                   }}
                 >
                   {switching ? "切换中…" : "切换到直连并重试"}
-                </button>
+                </Button>
               )}
             </div>
             {page.errorCode && libraryData?.proxy.mode !== "direct" && (
@@ -1370,12 +1248,12 @@ function BrowserPage({
               </small>
             )}
             {!libraryData && (
-              <button
+              <Button variant="outline"
                 type="button"
                 onClick={() => library({ op: "library" }, () => setWarning("无法读取浏览器设置，请重试。"))}
               >
                 检查代理设置
-              </button>
+              </Button>
             )}
           </div>
         ) : (
@@ -1391,7 +1269,7 @@ function BrowserPage({
               {libraryData && (
                 <div className={styles.quick}>
                   {libraryData.bookmarks.slice(0, 6).map((b) => (
-                    <button
+                    <Button variant="secondary"
                       key={b.url}
                       type="button"
                       onClick={() => {
@@ -1401,7 +1279,7 @@ function BrowserPage({
                       title={b.url}
                     >
                       <bdi>{b.title.trim() || b.url}</bdi>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}

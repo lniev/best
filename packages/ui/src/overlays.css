@@ -1,0 +1,80 @@
+@layer components {
+  [data-ev-positioner] {
+    z-index: 60;
+    max-width: var(--available-width);
+    -webkit-app-region: no-drag;
+  }
+  [data-ev-positioner][data-anchor-hidden] {
+    visibility: hidden;
+  }
+  [data-ev-popup] {
+    box-sizing: border-box;
+    max-width: min(var(--available-width), calc(100vw - 16px));
+    max-height: min(var(--available-height), calc(100dvh - 16px));
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    overflow-wrap: anywhere;
+    color: var(--ev-text-primary);
+    background: var(--ev-surface-elevated);
+    border: 1px solid var(--ev-border-default);
+    border-radius: var(--ev-radius-panel);
+    box-shadow: var(--ev-shadow-popover);
+    font: var(--ev-type-body);
+    outline: none;
+    -webkit-app-region: no-drag;
+  }
+  [data-ev-popup="menu"] {
+    min-width: min(168px, var(--available-width));
+    padding: var(--ev-space-1);
+    font: var(--ev-type-control);
+  }
+  [data-ev-popup="menu"] :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
+    display: flex;
+    align-items: center;
+    min-height: var(--ev-row-height);
+    gap: var(--ev-control-gap);
+    padding-inline: var(--ev-space-2);
+    border-radius: var(--ev-radius-row);
+    cursor: pointer;
+    outline: none;
+    user-select: none;
+  }
+  [data-ev-popup="menu"] [data-tone="danger"] {
+    color: var(--ev-danger);
+  }
+  [data-ev-popup="menu"] [data-highlighted]:not([data-disabled]) {
+    background-color: var(--ev-surface-hover);
+  }
+  [data-ev-popup="menu"] [role^="menuitem"]:focus-visible {
+    outline: var(--ev-focus-width) solid var(--ev-focus);
+    outline-offset: -2px;
+  }
+  [data-ev-popup="menu"] [role^="menuitem"][data-disabled] {
+    color: var(--ev-text-disabled);
+    cursor: not-allowed;
+  }
+  [data-ev-popup="menu"] [role^="menuitem"] > svg {
+    width: var(--ev-icon-size);
+    height: var(--ev-icon-size);
+    flex: none;
+  }
+  [data-ev-separator] {
+    height: 1px;
+    margin: var(--ev-space-1) var(--ev-space-2);
+    background: var(--ev-border-default);
+  }
+  [data-ev-popup="popover"] {
+    width: 288px;
+    padding: var(--ev-space-4);
+  }
+  [data-ev-popup="tooltip"] {
+    max-width: min(260px, var(--available-width));
+    padding: var(--ev-space-1) var(--ev-space-2);
+    color: var(--ev-action-on-primary);
+    background: var(--ev-action-primary);
+    border: 0;
+    border-radius: var(--ev-radius-row);
+    font: var(--ev-type-caption);
+  }
+}

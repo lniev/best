@@ -53,6 +53,11 @@ export function sessionKey(item: Thread | ProjectSession) {
 
 export const unassigned = "unassigned";
 
+// Mirrors --ev-row-height in compact density and the --ev-type-caption line.
+// The virtualizer needs estimates before a project has ever been mounted.
+const rowHeight = 28;
+const pathHeight = 18;
+
 export function unassignedConversations(
   cloud: readonly Conversation[],
   owners: ReadonlyMap<string, string>,
@@ -95,7 +100,7 @@ export function historyRows(
       expanded,
       status,
       tree: false,
-      size: 28,
+      size: rowHeight,
       before,
       after: 0,
     });
@@ -117,7 +122,7 @@ export function historyRows(
           main: project === root.id,
           count,
           expanded: show,
-          size: 28 + (showCount ? 28 : children ? 1 : 0),
+          size: showCount ? rowHeight * 2 : rowHeight,
           before: 2,
           after: children ? 0 : 5,
         });
@@ -135,7 +140,7 @@ export function historyRows(
             kind: "session",
             session,
             key: sessionKey(session),
-            size: 28,
+            size: rowHeight,
           });
       if (branch.root)
         rows.push({
@@ -143,7 +148,7 @@ export function historyRows(
           kind: "trail",
           branch,
           key: "trail:" + project,
-          size: 31,
+          size: rowHeight,
         });
       // Merge only at root boundaries so a reply never leaves its parent.
       const cloud = branch.root ? [] : (w.cloud ?? []);
@@ -161,7 +166,7 @@ export function historyRows(
             kind: "cloud",
             conversation,
             key: "cloud:" + conversation.id,
-            size: 28,
+            size: rowHeight,
           });
           next++;
         }
@@ -176,7 +181,7 @@ export function historyRows(
           kind: "thread",
           entry,
           key: sessionKey(entry.thread),
-          size: (entry.depth ? 26 : 28) + (search && entry.path ? 15 : 0),
+          size: rowHeight + (search && entry.path ? pathHeight : 0),
         });
       }
       appendCloudBefore(-Infinity);
@@ -185,7 +190,7 @@ export function historyRows(
   }
   if (others.length) {
     const expanded = search || !closed.has(unassigned);
-    const common = { project: unassigned, tree: false, size: 28, before: 0, after: 0 };
+    const common = { project: unassigned, tree: false, size: rowHeight, before: 0, after: 0 };
     rows.push({
       ...common,
       kind: "unassigned",

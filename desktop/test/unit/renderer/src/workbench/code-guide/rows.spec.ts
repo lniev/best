@@ -5,7 +5,7 @@ import {
   noteAt,
   type GuideFile,
   type GuideRow,
-} from "../../../../../../src/renderer/src/workbench/code-guide/rows";
+} from "@best/workspace/code-guide/rows";
 
 const base: GuideFile = {
   path: "src/tool.ts",

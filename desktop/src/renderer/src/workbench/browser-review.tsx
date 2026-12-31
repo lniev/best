@@ -2,6 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, ChevronRight, MousePointerSquareDashed, Send, X } from "lucide-react";
 import type { SidebarBrowserState } from "@best/desktop-sdk";
+import { Button, IconButton } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { Textarea } from "@best/ui/textarea";
 import styles from "./browser-review.module.css";
 
 export type ReviewDraft = {
@@ -117,8 +120,8 @@ export function BrowserReview({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
-      if (event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
       requestClose();
@@ -128,8 +131,7 @@ export function BrowserReview({
       (event.metaKey || event.ctrlKey) &&
       !event.altKey &&
       event.key === "Enter" &&
-      !event.nativeEvent.isComposing &&
-      event.keyCode !== 229
+      !event.repeat
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -149,6 +151,7 @@ export function BrowserReview({
       aria-label="修改网页元素"
       aria-busy={busyAttr}
       data-browser-review=""
+      data-density="compact"
       onKeyDown={onKeyDown}
     >
       <header className={styles.head}>
@@ -156,16 +159,15 @@ export function BrowserReview({
           <strong>提出修改要求</strong>
           <span title={feedback.url}>{hostOf(feedback.url)}</span>
         </div>
-        <button
+        <IconButton
           type="button"
-          className={styles.close}
           aria-label="关闭修改面板"
           title="关闭（Esc）"
           disabled={busy}
           onClick={requestClose}
         >
           <X aria-hidden="true" />
-        </button>
+        </IconButton>
       </header>
 
       <div className={styles.body}>
@@ -186,15 +188,15 @@ export function BrowserReview({
             ) : (
               <p className={styles.muted}>已记录选中元素</p>
             )}
-            <button
+            <Button
               type="button"
-              className={styles.fold}
+              variant="ghost" size="sm" className={styles.fold}
               aria-expanded={showStyles}
               onClick={() => setShowStyles((value) => !value)}
             >
               <ChevronRight aria-hidden="true" data-open={showStyles || undefined} />
               元素概要
-            </button>
+            </Button>
             {showStyles && (
               <div className={styles.styles}>
                 <div>
@@ -213,7 +215,7 @@ export function BrowserReview({
         <div className={styles.form}>
           <label className={styles.field}>
             <span>修改要求</span>
-            <textarea
+            <Textarea
               ref={area}
               value={prompt}
               rows={3}
@@ -229,7 +231,7 @@ export function BrowserReview({
             <span>
               预期文字 <em>可选</em>
             </span>
-            <input
+            <Input
               type="text"
               value={expected}
               maxLength={300}
@@ -263,39 +265,40 @@ export function BrowserReview({
             {" 自动验证会按所选元素的文字进行匹配，并对比样式。"}
             {auto && " 自动验证会把前后局部截图保存到项目并显示在聊天。"}
           </p>
-          {error && (
-            <p className={styles.error} role="alert">
-              <CircleAlert aria-hidden="true" />
-              <span>{error}</span>
-            </p>
-          )}
-          <div className={styles.actions}>
-            <button
-              type="button"
-              className={styles.cancel}
-              disabled={busy}
-              onClick={requestClose}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className={styles.submit}
-              disabled={busy || !prompt.trim()}
-              onClick={submit}
-            >
-              {busy ? (
-                "提交中…"
-              ) : (
-                <>
-                  <Send aria-hidden="true" />
-                  提交修改
-                  <kbd>⌘↵</kbd>
-                </>
-              )}
-            </button>
-          </div>
         </div>
+      </div>
+      {error && (
+        <p className={styles.error} role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>{error}</span>
+        </p>
+      )}
+      <div className={styles.actions}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={requestClose}
+        >
+          取消
+        </Button>
+        <Button
+          type="button"
+          loading={busy}
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          disabled={!prompt.trim()}
+          onClick={submit}
+        >
+          {busy ? (
+            "提交中…"
+          ) : (
+            <>
+              <Send aria-hidden="true" />
+              提交修改
+              <kbd>⌘↵</kbd>
+            </>
+          )}
+        </Button>
       </div>
     </section>
   );

@@ -1619,7 +1619,7 @@ test(
     flushSync(() => app.workspace.selectView("skills"));
     assert.equal(app.workspace.view, "skills");
     assert.ok(app.workspace.skillsMounted);
-    flushSync(() => app.workspace.toggleTheme());
+    flushSync(() => app.workspace.setAppearance("light"));
     flushSync(() => app.workspace.selectView("chat"));
     assert.ok(app.workspace.skillsMounted);
     assert.ok(app.workspace.light);
@@ -1747,7 +1747,7 @@ test(
     flushSync(() => {
       app.view.onDraftChange("上个账号的草稿");
       app.workspace.selectView("skills");
-      app.workspace.toggleTheme();
+      app.workspace.setAppearance("light");
     });
     flushSync(() => app.workspace.onLogout());
     assert.equal(app.workspace.logoutStatus, "pending");

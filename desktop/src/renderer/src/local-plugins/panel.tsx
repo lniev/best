@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { FeedbackState } from "@best/workspace/feedback";
 import type { LocalIssue, LocalWebState } from "../../../shared/local-plugins";
 import { DocumentDiffView } from "../document-diff/view";
 import {
@@ -91,73 +95,69 @@ function AppRow({
           )}
         </div>
         {operation && (
-          <button
-            className={operation === "openWeb" ? "primary" : undefined}
+          <Button variant={operation === "openWeb" ? "default" : "outline"}
             disabled={disabled && !(opening && operation === "stopWeb")}
             onClick={(event) => {
               if (event.detail < 2) run({ action: operation, row });
             }}
           >
             {operation === "openWeb" ? "打开应用" : "停止服务"}
-          </button>
+          </Button>
         )}
         {isReader(item) && enabled && data.compare === null && (
-          <button
-            className="primary"
+          <Button
             disabled={disabled || active}
             onClick={() => run({ action: "compare", row })}
           >
             对比文档
-          </button>
+          </Button>
         )}
         {!enabled && (
-          <button
-            className="primary"
+          <Button
             disabled={disabled}
             onClick={() => run({ action: "enable", row })}
           >
             启用
-          </button>
+          </Button>
         )}
       </header>
       <div className="buttons">
         {enabled && sidebar && (
           <>
-            <button disabled={disabled} onClick={() => move(index < 0 ? "pin" : "unpin")}>
+            <Button variant="outline" size="sm" disabled={disabled} onClick={() => move(index < 0 ? "pin" : "unpin")}>
               {index < 0 ? "固定到顶部" : "取消固定"}
-            </button>
+            </Button>
             {index >= 0 && data.pins.length > 1 && (
               <>
-                <button disabled={disabled || index === 0} onClick={() => move("up")}>
+                <Button variant="ghost" size="sm" disabled={disabled || index === 0} onClick={() => move("up")}>
                   上移
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost" size="sm"
                   disabled={disabled || index === data.pins.length - 1}
                   onClick={() => move("down")}
                 >
                   下移
-                </button>
+                </Button>
               </>
             )}
           </>
         )}
         {enabled && (
           <>
-            <button disabled={disabled} onClick={() => run({ action: "disable", row })}>
+            <Button variant="outline" size="sm" disabled={disabled} onClick={() => run({ action: "disable", row })}>
               停用
-            </button>
-            <button disabled={disabled} onClick={() => run({ action: "revoke", row })}>
+            </Button>
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => run({ action: "revoke", row })}>
               撤销授权
-            </button>
+            </Button>
           </>
         )}
-        <button
-          className="danger"
+        <Button variant="destructive" size="sm"
           disabled={disabled}
           onClick={() => run({ action: "remove", row })}
         >
           移除
-        </button>
+        </Button>
       </div>
     </li>
   );
@@ -172,7 +172,7 @@ function TaskRow({
   const { state, task, completed, total } = card;
   const item = data.items.find((i) => i.row === card.row);
   return (
-    <li>
+    <li data-task-row="" data-state={state}>
       <header>
         <div>
           <h3>
@@ -191,23 +191,22 @@ function TaskRow({
         <div className="buttons">
           {state === "succeeded" && (
             <>
-              <button
-                className="primary"
+              <Button type="button"
                 data-view-task={task}
                 disabled={disabled}
                 onClick={() => run({ action: "view", task })}
               >
                 查看差异
-              </button>
-              <button disabled={disabled} onClick={() => run({ action: "clear", task })}>
+              </Button>
+              <Button type="button" variant="ghost" disabled={disabled} onClick={() => run({ action: "clear", task })}>
                 清除结果
-              </button>
+              </Button>
             </>
           )}
           {(state === "running" || state === "pending") && (
-            <button disabled={disabled} onClick={() => run({ action: "cancel", task })}>
+            <Button type="button" variant="outline" disabled={disabled} onClick={() => run({ action: "cancel", task })}>
               取消任务
-            </button>
+            </Button>
           )}
         </div>
       </header>
@@ -230,6 +229,8 @@ export function LocalPanel({
   reconnect: () => void;
 }) {
   const { data, issue, pending, viewing } = state;
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
   const directory = kind === "directory";
   const disabled = !!pending && pending !== "read";
   const hasReader = data?.items.some(isReader);
@@ -240,6 +241,9 @@ export function LocalPanel({
   const order = data
     ? [...data.pins, ...data.items.map((i) => i.row).filter((row) => !data.pins.includes(row))]
     : [];
+  const visibleRows = term
+    ? order.filter(row => data?.items.some(item => item.row === row && item.name.toLowerCase().includes(term)))
+    : order;
   if (viewing && data)
     return (
       <div className="viewer">
@@ -255,48 +259,47 @@ export function LocalPanel({
         <h2>{directory ? "本机应用" : "本次登录的任务"}</h2>
         <div className="buttons">
           {data && directory && data.install === null && (
-            <button
-              className="primary"
+            <Button
               disabled={disabled}
               onClick={() => send({ action: "install" })}
             >
               {data.webInstall !== undefined || data.items.some((i) => i.kind === "local-web")
                 ? "安装或升级文件服务"
                 : "安装或升级"}
-            </button>
+            </Button>
           )}
           {data && directory && data.webInstall === null && (
-            <button
-              className="primary"
+            <Button
               disabled={disabled}
               onClick={(event) => {
                 if (event.detail < 2) send({ action: "installWeb" });
               }}
             >
               安装或升级本机应用
-            </button>
+            </Button>
           )}
           {data && (
-            <button disabled={disabled} onClick={() => send({ action: "read" })}>
+            <Button type="button" variant="outline" loading={pending === "read"} disabled={disabled} onClick={() => send({ action: "read" })}>
               刷新
-            </button>
+            </Button>
           )}
         </div>
       </header>
       {issue && (
-        <p className="notice" role="status">
-          {issues[issue]}
-          {(state.disconnected || issue === "offline") && (
-            <button onClick={reconnect}>重新连接</button>
+        <FeedbackState compact
+          tone={issue === "cancelled" ? "info" : "error"}
+          title={issues[issue]}
+          actions={(state.disconnected || issue === "offline") && (
+            <Button type="button" variant="outline" onClick={reconnect}>重新连接</Button>
           )}
-        </p>
+        />
       )}
-      {!data && !issue && <p role="status">正在读取本机目录…</p>}
+      {!data && !issue && <FeedbackState compact tone="loading"
+        title={directory ? "正在读取本机目录…" : "正在读取本机任务…"} />}
       {disabled &&
         !(pending === "openWeb" && data?.items.some((i) => i.webState === "opening")) &&
         !(pending === "stopWeb" && data?.items.some((i) => i.webState === "stopping")) && (
-          <p role="status">
-            {pending === "openWeb"
+          <FeedbackState compact tone="loading" title={pending === "openWeb"
               ? "正在请求打开应用…"
               : pending === "stopWeb"
                 ? "正在停止服务…"
@@ -304,8 +307,7 @@ export function LocalPanel({
                   ? "请按原版、新版的顺序选择两份文档。"
                   : pending === "view"
                     ? "正在核对查看权限…"
-                    : "正在处理，请留意本机确认窗口。"}
-          </p>
+                    : "正在处理，请留意本机确认窗口。"} />
         )}
       {data && (
         <>
@@ -325,8 +327,23 @@ export function LocalPanel({
                 <p className="notice">尚未安装本机应用。</p>
               ) : (
                 <>
+                  <Input
+                    type="search"
+                    placeholder="搜索本机应用"
+                    aria-label="搜索本机应用"
+                    value={query}
+                    onChange={event => setQuery(event.currentTarget.value)}
+                    onKeyDown={event => {
+                      if (event.key === "Escape" && query && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setQuery("");
+                      }
+                    }}
+                  />
+                  {!visibleRows.length && <p role="status">未找到匹配的本机应用。</p>}
                   <ul>
-                    {order.map((row) => {
+                    {visibleRows.map((row) => {
                       const item = data.items.find((i) => i.row === row);
                       return (
                         item && (
@@ -375,7 +392,7 @@ export function LocalPanel({
                   ))}
                 </ul>
               ) : (
-                <p className="notice">暂无本机任务，请从扩展中心的「本机」开始对比。</p>
+                <FeedbackState tone="empty" title="暂无本机任务" description="请从扩展中心的「本机」开始对比。" />
               )}
             </>
           )}

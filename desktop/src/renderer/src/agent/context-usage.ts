@@ -59,12 +59,13 @@ type ContextSelection = Pick<
   | "pending"
   | "unavailable"
   | "running"
->;
+> & { displayModelId?: string };
 
 export function contextControls(
   {
     agent,
     model,
+    displayModelId,
     agentTurns,
     pending,
     unavailable,
@@ -88,10 +89,11 @@ export function contextControls(
     send(action: Action): void;
   },
 ) {
-  const own = agentTurns.filter((task) => task.agentId === agent?.id);
-  const measuring = !!running && running.agentId === agent?.id && running.modelId === model?.id && !running.compact;
+  const own = agentTurns.filter((task) => !task.relocated && task.agentId === agent?.id);
+  const readingId = model?.id ?? displayModelId;
+  const measuring = !!running && running.agentId === agent?.id && running.modelId === readingId && !running.compact;
   const popover: ContextUsagePopoverProps = {
-    ...contextReading(own, model?.id),
+    ...contextReading(own, readingId),
     measuring,
     liveOutputRate: measuring
       ? running.status === "waiting" ? { phase: "approval" } : running.liveOutputRate ?? { phase: "waiting" }

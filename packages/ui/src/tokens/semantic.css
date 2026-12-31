@@ -1,0 +1,69 @@
+/* Resolve the pairs at each boundary. Some CSS builds lower light-dark()
+   to custom properties that would otherwise freeze at the root's scheme. */
+:root,
+[data-light] {
+  --ev-brand: var(--ev-vermilion);
+  --ev-avatar-ink: #44373a;
+  --ev-avatar-surface: linear-gradient(140deg, #f7e8d9, #e3d0c6);
+  /* A stable order gives the same agent the same accent in chat and summaries. */
+  --ev-avatar-1: light-dark(#09694d, #67dcaf);
+  --ev-avatar-2: light-dark(#2457a2, #90b6ff);
+  --ev-avatar-3: light-dark(#78389d, #d7a5fa);
+  --ev-avatar-4: light-dark(#854a0a, #efb661);
+  --ev-avatar-5: light-dark(#a22a44, #ff98a6);
+  --ev-avatar-6: light-dark(#086478, #76d1ed);
+  --ev-avatar-7: light-dark(#4c6818, #b1d774);
+  --ev-avatar-8: light-dark(#5946af, #bab0ff);
+  --ev-surface-brand: light-dark(var(--ev-jade), #1b1917);
+  --ev-brand-title: light-dark(var(--ev-ink), var(--ev-jade));
+  --ev-brand-paper: var(--ev-jade);
+  --ev-brand-ink: light-dark(var(--ev-ink), var(--ev-white));
+  --ev-surface-canvas: light-dark(var(--ev-white), var(--ev-gray-900));
+  --ev-surface-sidebar: light-dark(var(--ev-gray-50), var(--ev-gray-950));
+  --ev-surface-rail: light-dark(var(--ev-gray-100), var(--ev-gray-975));
+  --ev-surface-elevated: light-dark(var(--ev-white), var(--ev-gray-850));
+  --ev-surface-field: light-dark(var(--ev-white), var(--ev-gray-850));
+  --ev-surface-subtle: light-dark(var(--ev-gray-25), var(--ev-gray-850));
+  --ev-surface-hover: light-dark(var(--ev-gray-100), var(--ev-gray-800));
+  --ev-surface-selected: light-dark(var(--ev-gray-150), var(--ev-gray-750));
+  --ev-surface-overlay: light-dark(#17151052, #0009);
+  --ev-selection: light-dark(#3e6dcc38, #80abff50);
+
+  --ev-text-primary: light-dark(var(--ev-ink), var(--ev-gray-75));
+  --ev-text-body: light-dark(var(--ev-neutral-dark), var(--ev-neutral-light));
+  --ev-text-secondary: light-dark(var(--ev-gray-600), var(--ev-gray-400));
+  --ev-text-muted: light-dark(var(--ev-gray-550), var(--ev-gray-450));
+  --ev-text-disabled: light-dark(var(--ev-gray-450), var(--ev-gray-500));
+  --ev-border-default: light-dark(var(--ev-gray-200), var(--ev-gray-700));
+  --ev-border-strong: light-dark(var(--ev-gray-300), var(--ev-gray-650));
+  --ev-border-input: light-dark(#85847e, #7c7c78);
+  --ev-action-primary: light-dark(var(--ev-ink), var(--ev-gray-75));
+  --ev-action-on-primary: light-dark(var(--ev-white), var(--ev-gray-950));
+  --ev-action-hover: light-dark(var(--ev-gray-650), var(--ev-gray-300));
+  --ev-link: light-dark(#225db2, #96bcff);
+  --ev-focus: light-dark(#255fc0, #94baff);
+  --ev-success: light-dark(#137353, #70d6ac);
+  --ev-progress: light-dark(#086e64, #61cfbc);
+  --ev-warning: light-dark(#925300, #f7be71);
+  --ev-danger: light-dark(#b32d2d, #ff9993);
+  --ev-info: var(--ev-link);
+  --ev-diff-add: var(--ev-success);
+  --ev-diff-remove: var(--ev-danger);
+  --ev-code-keyword: light-dark(#9a2878, #ec98d5);
+  --ev-code-string: light-dark(#146c47, #95dcaa);
+  --ev-code-literal: light-dark(#9b5000, #ffbd86);
+  --ev-code-type: light-dark(#146792, #86cff7);
+  --ev-code-property: light-dark(#514dc6, #b3b8ff);
+
+  --ev-radius-inline: 4px;
+  --ev-radius-row: 6px;
+  --ev-radius-control: 8px;
+  --ev-radius-panel: 12px;
+  --ev-radius-dialog: 16px;
+  --ev-radius-round: 999px;
+  --ev-shadow-popover: 0 3px 12px light-dark(#24211e12, #0003), 0 8px 24px light-dark(#24211e0d, #0002);
+  --ev-shadow-dialog: 0 12px 40px light-dark(#24211e24, #0006);
+  --ev-shadow-inset: inset 0 1px 0 light-dark(#fff6, #ffffff08);
+  --ev-focus-width: 2px;
+  --ev-focus-offset: 2px;
+}

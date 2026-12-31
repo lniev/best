@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { getLocalAgent, type LocalAgentBridge } from "@best/desktop-sdk";
 import { ChatScreen, LocalWorkspace, type LocalMcpBridge, type WorkspaceRouter } from "@best/workspace";
+import { FeedbackState } from "@best/workspace/feedback";
+import { EveronMark } from "@best/workspace/brand";
 import type { WorkspaceClients } from "@best/workspace/clients";
 import { LoginForm, LoginScreen } from "@best/workspace/login";
-import { X } from "lucide-react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
 import {
   WorkspaceProvider,
   type LocalAgentPanelProps,
@@ -178,14 +181,18 @@ function DeviceScreen({
       {state === "ready" ? (
         <LocalWorkspace userId={LOCAL_PROFILE_ID} onLogin={requestLogin} />
       ) : (
-        <div role="status" className={styles.status}>
-          {state === "opening" ? "正在打开本机工作台…" : (
-            <>
-              暂时无法打开本机工作台
-              <button onClick={() => setState("opening")}>重试</button>
-              <button onClick={requestLogin}>登录 Best</button>
-            </>
-          )}
+        <div className={styles.status}>
+          <FeedbackState
+            tone={state === "opening" ? "loading" : "error"}
+            title={state === "opening" ? "正在打开本机工作台…" : "暂时无法打开本机工作台"}
+            description={state === "opening" ? undefined : "请检查本机数据目录的访问权限和应用版本，然后重试。"}
+            actions={state !== "opening" && (
+              <>
+                <Button type="button" onClick={() => setState("opening")}>重试</Button>
+                {cloudConfigured && <Button type="button" variant="outline" onClick={requestLogin}>登录 Everon</Button>}
+              </>
+            )}
+          />
         </div>
       )}
       {login !== null && (
@@ -201,34 +208,23 @@ function CloudLogin({ router, search, configured, close }: {
   configured: boolean;
   close(): void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  function dismiss() {
-    if (!dialog.current?.querySelector('form[aria-busy="true"]')) close();
-  }
+  const [busy, setBusy] = useState(false);
   return (
-    <dialog
-      ref={dialog}
+    <Dialog
+      title={<><EveronMark className={styles.mark} />登录 Everon</>}
+      description={configured
+        ? "登录后可使用云端对话和个人技能。切换工作区会停止当前本机任务，本机记录将单独保留。"
+        : "尚未配置 Everon 服务地址。请设置 BEST_DESKTOP_API_ORIGIN 后重新打开应用，或继续使用本机 Agent。"}
       className={styles.dialog}
-      aria-labelledby="cloud-login-title"
+      closeLabel="关闭登录"
       onKeyDown={event => event.stopPropagation()}
-      onCancel={event => { event.preventDefault(); dismiss(); }}
+      busy={busy}
+      onClose={close}
+      footer={<Button variant="ghost" disabled={busy} onClick={close}>继续使用本机 Agent</Button>}
     >
-      <button type="button" className={styles.close} aria-label="关闭登录" onClick={dismiss}>
-        <X size={17} />
-      </button>
-      <h2 id="cloud-login-title">登录 Best</h2>
-      <p>
-        {configured
-          ? "登录后可使用云端对话和个人技能。切换工作区会停止当前本机任务，本机记录将单独保留。"
-          : "尚未配置 Best 服务地址。请设置 BEST_DESKTOP_API_ORIGIN 后重新打开应用，或继续使用本机 Agent。"}
-      </p>
-      {configured && <LoginForm router={router} getSearch={() => search} fallback="/chat" local />}
-      <button type="button" className={styles.back} onClick={dismiss}>继续使用本机 Agent</button>
-    </dialog>
+      {configured && (
+        <LoginForm router={router} getSearch={() => search} fallback="/chat" local onBusyChange={setBusy} />
+      )}
+    </Dialog>
   );
 }

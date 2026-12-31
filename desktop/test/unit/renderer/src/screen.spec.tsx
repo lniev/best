@@ -37,7 +37,7 @@ it.each(["fresh", "unreachable"])("opens the local workspace when the session is
     return Object.assign(new EventTarget(), {
       ownerDocument: doc, nodeType: 1, tagName: name.toUpperCase(),
       nodeName: name.toUpperCase(), style: {}, setAttribute() {}, removeAttribute() {},
-      appendChild() {}, removeChild() {}, showModal: shown, close() {},
+      appendChild() {}, insertBefore() {}, removeChild() {}, showModal: shown, close() {},
     });
   }
   const storage = new Map<string, string>();

@@ -88,13 +88,16 @@ test("streamed fences keep their text nodes and controls, deferring highlighting
     createElementNS: (_ns: string, tag: string) => new Host(tag),
     createTextNode: (text: string) => new Host("", text),
   });
+  // Base UI checks native button refs against their document's realm.
+  Object.assign(win, { HTMLElement: Host });
   Object.assign(globalThis, {
     window: win,
     document: doc,
+    HTMLElement: Host,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
   t.after(() => {
-    for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"])
+    for (const name of ["window", "document", "HTMLElement", "IS_REACT_ACT_ENVIRONMENT"])
       Reflect.deleteProperty(globalThis, name);
   });
   t.mock.timers.enable({ apis: ["setTimeout"] });

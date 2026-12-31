@@ -24,8 +24,7 @@ function storedTheme(key: string): Appearance {
   return "dark";
 }
 
-// Workspace is mounted per signed-in account. Keep the existing dark default
-// and share one state between the navigation shortcut and Settings.
+// Store the appearance separately for each account or local profile.
 export function useAppearance(userId: number) {
   const key = "best.appearance." + userId;
   const [appearance, select] = useState<Appearance>(() => storedTheme(key));
@@ -45,6 +44,5 @@ export function useAppearance(userId: number) {
     appearance,
     setAppearance,
     light,
-    toggleTheme: () => setAppearance(light ? "dark" : "light"),
   };
 }

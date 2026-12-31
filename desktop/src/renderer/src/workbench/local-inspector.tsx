@@ -13,10 +13,13 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { AgentIcon } from "../agent/management/agent-icon";
-import { statusLabels } from "../agent/transcript";
+import { taskStatusLabel } from "../agent/transcript";
 import { selectedAgentId } from "../agent/selection";
+import { useModelLabels } from "../agent/chat-model-picker";
 import { contextReading } from "../agent/context-usage";
 import { compactedLabel } from "../agent/compaction";
+import { Button } from "@best/ui/button";
+import { PanelFacts, PanelSteps, ToolPanel } from "@best/workspace/tool-panel";
 import { ContextUsageStats } from "@best/workspace/context";
 import { actionIcons, stepStates } from "../agent/activity";
 import { actionLabels, transcriptBlocks } from "../agent/activity-groups";
@@ -47,7 +50,7 @@ const timestamp = new Intl.DateTimeFormat("zh-CN", {
 function Status({ task }: { task: LocalTask }) {
   return (
     <span className={styles.status} data-status={task.status}>
-      {statusLabels[task.status]}
+      {taskStatusLabel(task)}
     </span>
   );
 }
@@ -85,6 +88,8 @@ function Information({
       : undefined;
   const retired = agentId === "best-local";
   const agent = snapshot.agents.find((item) => item.id === agentId);
+  const labels = useModelLabels();
+  const held = agentId && labels?.get(agentId);
   const parent = snapshot.projects.find(
     (item) => item.id === project?.parentProjectId,
   );
@@ -105,6 +110,7 @@ function Information({
     current.modelId &&
     (agent === undefined ||
       agent.models.length === 0 ||
+      held?.names.has(current.modelId) ||
       agent.models.some((item) => item.id === current.modelId))
       ? current.modelId
       : undefined;
@@ -118,6 +124,7 @@ function Information({
     ? undefined
     : (ownModel ??
       lastModel ??
+      held?.defaultId ??
       agent?.defaultModelId ??
       (agent ? "default" : undefined));
   const reading = contextReading(agentTasks, nextModel);
@@ -128,7 +135,7 @@ function Information({
           <Folder aria-hidden />
           项目
         </h3>
-        <dl>
+        <PanelFacts>
           <Field label="名称">
             <bdi>{project?.alias || project?.name || "未选择"}</bdi>
           </Field>
@@ -151,14 +158,14 @@ function Information({
               </Field>
             </>
           )}
-        </dl>
+        </PanelFacts>
       </section>
       <section className={styles.group}>
         <h3>
           <MessageSquare aria-hidden />
           对话
         </h3>
-        <dl>
+        <PanelFacts>
           <Field label="Agent">
             {agentId && <AgentIcon agent={agentId} size={14} />}
             <bdi>
@@ -193,7 +200,7 @@ function Information({
               )}
             </>
           )}
-        </dl>
+        </PanelFacts>
       </section>
       {agent && !retired && (
         <section className={styles.group}>
@@ -211,7 +218,7 @@ function Information({
 // Tool names, arguments, output and error bodies may contain private content.
 // Render only the event category or a known status, never arbitrary event text.
 function progressRows(task: LocalTask) {
-  const rows: { seq: number; icon: typeof Activity; label: string }[] = [];
+  const rows: { seq: number; icon: typeof Activity; label: string; state?: keyof typeof stepStates }[] = [];
   for (const block of transcriptBlocks(task)) {
     if (block.kind === "activity") {
       for (const { seq, action, state, title } of block.steps) {
@@ -221,7 +228,7 @@ function progressRows(task: LocalTask) {
             : undefined;
         const label = measured ??
           (actionLabels[action] + (state ? " · " + stepStates[state] : ""));
-        rows.push({ seq, icon: actionIcons[action], label });
+        rows.push({ seq, icon: actionIcons[action], label, state });
       }
     } else if (block.kind === "answer") {
       rows.push({ seq: block.seq, icon: MessageSquare, label: "生成回复" });
@@ -254,29 +261,30 @@ function Round({
   const rows = expanded ? progressRows(task) : [];
   return (
     <section className={styles.round}>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         aria-expanded={expanded}
         onClick={() => setManual(!expanded)}
       >
         {expanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
         <strong>{task.compact ? "压缩上下文" : "第 " + round + " 轮"}</strong>
         <Status task={task} />
-      </button>
+      </Button>
       <p className={styles.meta}>
         <time>{timestamp.format(task.createdAt)}</time>
         {!task.compact && <bdi>{model}</bdi>}
       </p>
       {expanded && (
-        <ol className={styles.steps} aria-label="执行步骤">
-          {rows.map(({ seq, icon: Icon, label }) => (
-            <li key={seq}>
+        <PanelSteps>
+          {rows.map(({ seq, icon: Icon, label, state }) => (
+            <li key={seq} data-state={state}>
               <Icon aria-hidden />
               {label}
             </li>
           ))}
           {task.status === "waiting" && (
-            <li>
+            <li data-state="waiting">
               <LockKeyhole aria-hidden />
               等待操作确认
             </li>
@@ -293,7 +301,7 @@ function Round({
                     : "暂无执行步骤"}
             </li>
           )}
-        </ol>
+        </PanelSteps>
       )}
     </section>
   );
@@ -323,6 +331,7 @@ function progress(tasks: LocalTask[], modelLabel: (task: LocalTask) => string) {
 
 export function LocalInspector(props: Props) {
   const { current, project, snapshot, view } = props;
+  const labels = useModelLabels();
   const local = current.kind === "local";
   const projectId = local ? (current.projectId ?? project?.id) : undefined;
   const selected = snapshot.projects.find((item) => item.id === projectId);
@@ -346,19 +355,18 @@ export function LocalInspector(props: Props) {
       ? props.models
       : snapshot.agents.find((agent) => agent.id === owner)?.models;
   const labelFor = (owner: LocalTask["agentId"] | undefined) => (id: string) =>
-    historyModelLabel(owner, id, modelsFor(owner));
+    historyModelLabel(owner, id, modelsFor(owner), labels);
   const taskModelLabel = (task: LocalTask) =>
     labelFor(task.agentId)(task.modelId);
   return (
-    <div
+    <ToolPanel
       key={JSON.stringify([
         snapshot.userId,
         projectId,
         current.conversationId ?? current.draftId,
         view,
       ])}
-      role="tabpanel"
-      aria-label={view === "info" ? "摘要" : "执行进度"}
+      label={view === "info" ? "摘要" : "执行进度"}
       className={styles.root}
     >
       {missing ? (
@@ -390,6 +398,6 @@ export function LocalInspector(props: Props) {
           )}
         </>
       )}
-    </div>
+    </ToolPanel>
   );
 }

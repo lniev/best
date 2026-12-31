@@ -1,20 +1,21 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Menu } from "@base-ui/react/menu";
-import {
-  ChevronDown,
-  Monitor,
-  RefreshCw,
-  Search,
-  SearchX,
-  Server,
-  Settings,
-  X,
-} from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Menu } from "@best/ui/menu";
+import { Monitor, Puzzle, RefreshCw, SearchX, Server, Settings } from "lucide-react";
 import type { DiscoveredMcpList } from "@best/contracts";
+import {
+  ManagementBadge,
+  ManagementNotice,
+  ManagementRow,
+  ManagementSearch,
+  ManagementSwitch,
+} from "../management";
+import { FeedbackState } from "../feedback";
+import { DirectoryAdd } from "../skills/catalog";
 import type { SkillDirectoryProps } from "../skills/skill-directory";
-import directory from "../skills/skill-directory.module.css";
 import type { McpManagement } from "./mcp-management";
 import { McpDialog } from "./mcp-dialog";
 import { McpAppData } from "./mcp-app-data";
@@ -30,6 +31,7 @@ import ui from "./mcp-directory.module.css";
 
 type Open = (panel: McpPanel, trigger: HTMLButtonElement) => void;
 type Found = DiscoveredMcpList["servers"][number];
+type Plugin = DiscoveredMcpList["plugins"][number];
 
 const transports = { stdio: "stdio", http: "HTTP", sse: "SSE", unknown: "类型未知" };
 const tokenInfo =
@@ -47,18 +49,67 @@ const statuses = {
   blocked: "已阻止",
   idle: "待启动",
 };
-function detailsOf(found: Found) {
+
+function statusTone(status: Found["status"] | keyof typeof connectionStatus) {
+  switch (status) {
+    case "ready":
+    case "available":
+      return "success";
+    case "blocked":
+    case "forbidden":
+    case "unavailable":
+      return "danger";
+    case "disconnected":
+      return "warning";
+    default:
+      return "neutral";
+  }
+}
+
+function toolCountText(count: number, tokens: number | undefined) {
+  return `${count} 个工具${toolTokenText(tokens)}`;
+}
+
+function detailsOf(found: Found, includeStatus = true) {
   return [
     found.sources.join("、"),
     transports[found.transport],
-    statuses[found.status],
-    found.toolNames && `${found.toolNames.length} 个工具`,
-    toolTokenText(found.toolTokens),
+    includeStatus && statuses[found.status],
+    found.toolNames && toolCountText(found.toolNames.length, found.toolTokens),
     found.startupMs !== undefined && `启动 ${found.startupMs} ms`,
     found.memoryMiB !== undefined && `内存 ${Math.round(found.memoryMiB * 10) / 10} MiB`,
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function ToolNames({ names }: { names: string[] }) {
+  return (
+    <ul className={ui.tools} aria-label="工具清单">
+      {names.map((name, index) => (
+        <li key={index}><bdi>{name}</bdi></li>
+      ))}
+    </ul>
+  );
+}
+
+function PluginTools({ item }: { item: Plugin }) {
+  const [expanded, setExpanded] = useState(false);
+  const panel = useId();
+  return (
+    <ManagementRow
+      title={item.name}
+      icon={<Puzzle aria-hidden />}
+      description={<span title={tokenInfo}>{toolCountText(item.toolNames.length, item.toolTokens)}</span>}
+      trigger={item.toolNames.length ? {
+        "aria-expanded": expanded,
+        "aria-controls": expanded ? panel : undefined,
+        onClick: () => setExpanded(!expanded),
+      } : undefined}
+    >
+      {expanded && <div id={panel}><ToolNames names={item.toolNames} /></div>}
+    </ManagementRow>
+  );
 }
 
 function DiscoveredDetail({
@@ -67,88 +118,48 @@ function DiscoveredDetail({
   refresh,
   onClose,
   refreshError,
+  returnFocus,
 }: {
   found: Found;
   busy: boolean;
   refresh?: () => void;
   onClose: () => void;
   refreshError?: string;
+  returnFocus: RefObject<HTMLButtonElement | null>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    if (node && !node.open) node.showModal();
-    return () => {
-      if (node?.open) node.close();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      className={ui.dialog}
-      aria-label={`本机服务：${found.name}`}
-      onClose={(event) => {
-        if (!event.currentTarget.open) onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) event.currentTarget.close();
-      }}
+    <Dialog
+      title={<>本机服务：<bdi>{found.name}</bdi></>}
+      onClose={onClose}
+      busy={busy}
+      returnFocus={returnFocus}
+      dismissOnBackdrop
+      footer={refresh && (
+        <Button type="button" variant="outline" loading={busy} onClick={refresh}>
+          <RefreshCw aria-hidden />刷新工具
+        </Button>
+      )}
     >
-      <header className={ui.heading}>
-        <h2>{found.name}</h2>
-        <button type="button" className={ui.close} aria-label="关闭" onClick={() => dialog.current?.close()}>
-          <X size={18} aria-hidden />
-        </button>
-      </header>
       <dl className={ui.detail}>
         <dt>来源</dt>
         <dd>{found.sources.join("、") || "未知"}</dd>
         <dt>类型</dt>
         <dd>{transports[found.transport]}</dd>
         <dt>状态</dt>
-        <dd>{statuses[found.status]}</dd>
-        {found.reason && (
-          <>
-            <dt>失败原因</dt>
-            <dd>{found.reason}</dd>
-          </>
-        )}
+        <dd><ManagementBadge tone={statusTone(found.status)}>{statuses[found.status]}</ManagementBadge></dd>
+        {found.reason && <><dt>原因</dt><dd>{found.reason}</dd></>}
+        {found.startupMs !== undefined && <><dt>启动耗时</dt><dd>{found.startupMs} ms</dd></>}
+        {found.memoryMiB !== undefined && <><dt>内存</dt><dd>{Math.round(found.memoryMiB * 10) / 10} MiB</dd></>}
         <dt>工具</dt>
         <dd>
-          {!found.toolNames ? (
-            "尚未获取工具清单"
-          ) : found.toolNames.length ? (
-            <ul className={ui.tools}>
-              {found.toolNames.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
-          ) : (
-            "暂无工具"
-          )}
-          {toolTokenText(found.toolTokens) && (
-            <small
-              className={ui.tokenNote}
-              title={tokenInfo}
-              aria-label={tokenInfo}
-            >
-              {toolTokenText(found.toolTokens)}
-            </small>
-          )}
+          {found.toolNames
+            ? <span title={tokenInfo}>{toolCountText(found.toolNames.length, found.toolTokens)}</span>
+            : "尚未获取工具清单"}
         </dd>
       </dl>
-      {refreshError && (
-        <p className={ui.warning} role="alert">
-          {refreshError}
-        </p>
-      )}
-      {refresh && (
-        <button type="button" className={ui.reload} disabled={busy} onClick={refresh}>
-          <RefreshCw size={15} aria-hidden />
-          刷新工具
-        </button>
-      )}
-    </dialog>
+      {!!found.toolNames?.length && <ToolNames names={found.toolNames} />}
+      {refreshError && <ManagementNotice tone="danger">{refreshError}</ManagementNotice>}
+    </Dialog>
   );
 }
 
@@ -169,7 +180,8 @@ function Connections({
   const { data: local, busy: localBusy, error: localError, run } = found;
   const { reload } = found;
   const displayName = displayNames(list ?? []);
-  const [localTrigger, setLocalTrigger] = useState<HTMLButtonElement>();
+  const localTrigger = useRef<HTMLButtonElement>(null);
+  const scopeNote = useId();
   const [detailId, setDetailId] = useState<string>();
   const match = (text: string) => text.toLowerCase().includes(query);
   const items = list?.filter((item) => {
@@ -193,19 +205,18 @@ function Connections({
   const total = (items?.length ?? 0) + (localItems?.length ?? 0);
   const anyResult = total > 0;
   const detail = detailId ? local?.servers.find((item) => item.id === detailId) : undefined;
-  const info =
-    "开关仅影响 Best，不修改来源应用。启用后 Best 可启动服务、调用工具并将结果发送给模型。";
-  const toolCountText = (count: number, tokens: number | undefined) =>
-    `${count} 个工具${toolTokenText(tokens)}`;
+  function inspect(item: Found, trigger: HTMLButtonElement) {
+    localTrigger.current = trigger;
+    setDetailId(item.id);
+  }
 
   return (
     <>
       <section className={ui.group} aria-label="服务器">
-        <h2 className={ui.heading}>
-          <span>服务器</span>
-          <button
+        <div className={ui.heading}>
+          <h2>服务器</h2>
+          <IconButton
             type="button"
-            className={ui.icon}
             title="刷新服务器"
             aria-label="刷新服务器"
             disabled={busy || localBusy}
@@ -214,197 +225,134 @@ function Connections({
               reload();
             }}
           >
-            <RefreshCw size={16} aria-hidden />
-          </button>
-        </h2>
-        {!panel && error && (
-          <p className={ui.warning} role="alert">
-            {error}
-          </p>
-        )}
-        {!panel && notice && (
-          <p className={ui.info} role="status">
-            {notice}
-          </p>
-        )}
+            <RefreshCw aria-hidden />
+          </IconButton>
+        </div>
+        {!panel && error && <ManagementNotice tone="danger">{error}</ManagementNotice>}
+        {!panel && notice && <ManagementNotice tone="success">{notice}</ManagementNotice>}
         {warnings.length > 0 && (
-          <ul className={ui.warning} role="alert">
-            {warnings.map((text, index) => (
-              <li key={index}>{text}</li>
-            ))}
-          </ul>
+          <ManagementNotice tone="warning">
+            {warnings.map((text, index) => <span key={index} className={ui.warning}>{text}</span>)}
+          </ManagementNotice>
         )}
         {localError && (
-          <div className={ui.warning} role="alert">
-            <p>{localError}</p>
-            <button type="button" onClick={reload} disabled={localBusy}>
+          <ManagementNotice tone="danger" actions={
+            <Button type="button" variant="outline" size="sm" onClick={reload} disabled={localBusy}>
               重试
-            </button>
-          </div>
+            </Button>
+          }>{localError}</ManagementNotice>
         )}
         {listError && (
-          <div className={ui.warning} role="alert">
-            <p>{listError}</p>
-            <button type="button" onClick={retry} disabled={busy}>
+          <ManagementNotice tone="danger" actions={
+            <Button type="button" variant="outline" size="sm" onClick={retry} disabled={busy}>
               重试
-            </button>
-          </div>
+            </Button>
+          }>{listError}</ManagementNotice>
         )}
-        {remoteLoading && localLoading ? (
-          <div className={ui.empty} role="status">
-            正在加载服务…
-          </div>
-        ) : anyResult ? (
+        {anyResult ? (
           <ul className={ui.list} aria-label="我的 MCP 服务">
             {localItems?.map((item) => (
-              <li key={`local:${item.id}`} className={ui.row}>
-                <button
-                  type="button"
-                  className={ui.body}
-                  aria-haspopup="dialog"
-                  onClick={(event) => {
-                    setLocalTrigger(event.currentTarget);
-                    setDetailId(item.id);
+              <li key={`local:${item.id}`}>
+                <ManagementRow
+                  title={item.name}
+                  icon={<Monitor aria-hidden />}
+                  badges={<ManagementBadge tone={statusTone(item.status)}>{statuses[item.status]}</ManagementBadge>}
+                  description={<bdi title={item.toolNames ? tokenInfo : undefined}>{detailsOf(item, false)}</bdi>}
+                  trigger={{
+                    "aria-haspopup": "dialog",
+                    onClick: event => inspect(item, event.currentTarget),
                   }}
-                >
-                  <strong>
-                    <bdi>{item.name}</bdi>
-                  </strong>
-                  <small>
-                      <bdi title={item.toolNames ? tokenInfo : undefined}>
-                      {[
-                        ...item.sources,
-                        transports[item.transport],
-                        statuses[item.status],
-                        item.toolNames &&
-                          toolCountText(item.toolNames.length, item.toolTokens),
-                        item.startupMs !== undefined && `启动 ${item.startupMs} ms`,
-                        item.memoryMiB !== undefined &&
-                          `内存 ${Math.round(item.memoryMiB * 10) / 10} MiB`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </bdi>
-                  </small>
-                </button>
-                <div className={ui.actions}>
-                  <button
-                    type="button"
-                    className={ui.icon}
-                    title="查看详情"
-                    aria-label={`查看详情：${item.name}`}
-                    onClick={(event) => {
-                      setLocalTrigger(event.currentTarget);
-                      setDetailId(item.id);
-                    }}
-                  >
-                    <Settings size={17} aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    role="switch"
-                    className={ui.switch}
-                    aria-checked={item.enabled}
-                    aria-label={`${item.enabled ? "停用" : "启用"} ${item.name}`}
-                    disabled={localBusy || (item.status === "blocked" && !item.enabled)}
-                    onClick={() => run({ op: "set", id: item.id, enabled: !item.enabled })}
-                  />
-                </div>
+                  actions={
+                    <>
+                      <IconButton
+                        type="button"
+                        title="查看详情"
+                        aria-label={`查看详情：${item.name}`}
+                        aria-haspopup="dialog"
+                        onClick={event => inspect(item, event.currentTarget)}
+                      >
+                        <Settings aria-hidden />
+                      </IconButton>
+                      <ManagementSwitch
+                        label={`${item.enabled ? "停用" : "启用"} ${item.name}`}
+                        aria-describedby={scopeNote}
+                        checked={item.enabled}
+                        disabled={localBusy || (item.status === "blocked" && !item.enabled)}
+                        onCheckedChange={enabled => void run({ op: "set", id: item.id, enabled })}
+                      />
+                    </>
+                  }
+                />
               </li>
             ))}
             {items?.map((item) => {
               const name = displayName(item);
               return (
-                <li key={`remote:${item.connectionId}`} className={ui.row}>
-                  <button
-                    type="button"
-                    className={ui.body}
-                    aria-haspopup="dialog"
-                    onClick={(event) => open({ mode: "detail", item }, event.currentTarget)}
-                  >
-                    <strong>{name}</strong>
-                    <small title={item.toolCount !== undefined ? tokenInfo : undefined}>
-                      {`远程 ${transports.http} · ${connectionStatus[item.status]}`}
-                      {item.hasCredential ? " · 已设凭据" : ""}
-                      {item.toolCount !== undefined &&
-                        ` · ${toolCountText(item.toolCount, item.toolTokens)}`}
-                    </small>
-                  </button>
-                  <div className={ui.actions}>
-                    <button
-                      type="button"
-                      className={ui.icon}
-                      title="服务详情"
-                      aria-label={`服务详情：${name}`}
-                      disabled={busy}
-                      onClick={(event) => open({ mode: "detail", item }, event.currentTarget)}
-                    >
-                      <Settings size={17} aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      className={ui.switch}
-                      aria-checked={item.enabled}
-                      aria-label={`${item.enabled ? "停用" : "启用"} ${name}`}
-                      disabled={busy}
-                      onClick={(event) => open({ mode: "toggle", item }, event.currentTarget)}
-                    />
-                  </div>
+                <li key={`remote:${item.connectionId}`}>
+                  <ManagementRow
+                    title={name}
+                    icon={<Server aria-hidden />}
+                    badges={<ManagementBadge tone={statusTone(item.status)}>{connectionStatus[item.status]}</ManagementBadge>}
+                    description={
+                      <span title={item.toolCount !== undefined ? tokenInfo : undefined}>
+                        远程 HTTP{item.hasCredential && " · 已设凭据"}
+                        {item.toolCount !== undefined && ` · ${toolCountText(item.toolCount, item.toolTokens)}`}
+                      </span>
+                    }
+                    trigger={{
+                      "aria-haspopup": "dialog",
+                      disabled: busy,
+                      onClick: event => open({ mode: "detail", item }, event.currentTarget),
+                    }}
+                    actions={
+                      <>
+                        <IconButton
+                          type="button"
+                          title="服务详情"
+                          aria-label={`服务详情：${name}`}
+                          aria-haspopup="dialog"
+                          disabled={busy}
+                          onClick={event => open({ mode: "detail", item }, event.currentTarget)}
+                        >
+                          <Settings aria-hidden />
+                        </IconButton>
+                        <ManagementSwitch
+                          label={`${item.enabled ? "停用" : "启用"} ${name}`}
+                          checked={item.enabled}
+                          disabled={busy}
+                          onCheckedChange={(_, button) => open({ mode: "toggle", item }, button)}
+                        />
+                      </>
+                    }
+                  />
                 </li>
               );
             })}
           </ul>
         ) : remoteLoading || localLoading ? (
-          <div className={ui.empty} role="status">
-            正在加载服务…
-          </div>
+          <FeedbackState tone="loading" title="正在加载服务…" />
         ) : !plugins?.length && !listError && !localError ? (
-          <div className={ui.empty} role="status">
-            {query ? <SearchX size={32} aria-hidden /> : <Server size={32} aria-hidden />}
-            <strong>{query ? "未找到匹配的 MCP 服务器" : "还没有 MCP 服务器"}</strong>
-            {query ? (
-              <button type="button" onClick={clear}>
-                清空搜索条件
-              </button>
-            ) : (
-              <p>点击「添加」，连接你信任的远程 MCP 服务。</p>
+          <FeedbackState
+            tone="empty"
+            icon={query ? SearchX : Server}
+            title={query ? "未找到匹配的 MCP 服务器" : "还没有 MCP 服务器"}
+            description={!query && "点击「添加」，连接你信任的远程 MCP 服务。"}
+            actions={!!query && (
+              <Button type="button" variant="outline" onClick={clear}>清空搜索条件</Button>
             )}
-          </div>
+          />
         ) : null}
-        {(local?.servers.length ?? 0) > 0 && <p className={ui.info}>{info}</p>}
+        {!!localItems?.length && (
+          <p id={scopeNote} className={ui.info}>
+            本机开关仅影响 Everon，不修改来源应用。启用后 Everon 可启动服务、调用工具并将结果发送给模型。
+          </p>
+        )}
       </section>
-      {plugins && plugins.length > 0 && (
+      {!!plugins?.length && (
         <section className={ui.group} aria-label="来自插件">
-          <h2 className={ui.heading}>
-            <span>来自插件</span>
-          </h2>
+          <div className={ui.heading}><h2>来自插件</h2></div>
           <ul className={ui.list} aria-label="来自插件的 MCP 工具">
-            {plugins.map((item) => (
-              <li key={`plugin:${item.id}`} className={ui.row}>
-                <details className={ui.body}>
-                  <summary>
-                    <strong>
-                      <bdi>{item.name}</bdi>
-                    </strong>
-                    <small>
-                      {item.toolNames ? (
-                        <bdi title={tokenInfo}>
-                          {toolCountText(item.toolNames.length, item.toolTokens)}
-                        </bdi>
-                      ) : (
-                        <bdi>尚未获取工具清单</bdi>
-                      )}
-                    </small>
-                  </summary>
-                  <ul className={ui.tools}>
-                    {(item.toolNames ?? []).map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
-            ))}
+            {plugins.map(item => <li key={item.id}><PluginTools item={item} /></li>)}
           </ul>
         </section>
       )}
@@ -431,13 +379,8 @@ function Connections({
               : undefined
           }
           refreshError={localError}
-          onClose={() => {
-            setDetailId(undefined);
-            const button = localTrigger;
-            setLocalTrigger(undefined);
-            if (button?.isConnected && !button.disabled)
-              button.focus({ preventScroll: true });
-          }}
+          returnFocus={localTrigger}
+          onClose={() => setDetailId(undefined)}
         />
       )}
     </>
@@ -446,7 +389,6 @@ function Connections({
 
 export function useMcpDirectory(
   userId: string,
-  mobile: boolean,
   main: RefObject<HTMLElement | null>,
   refreshSkillTools: () => void,
   management?: McpManagement,
@@ -507,74 +449,35 @@ export function useMcpDirectory(
       if (active && !next && !busy && !panel) refreshSkillTools();
     },
     actions: (
-      <>
-        <Menu.Root>
-          <Menu.Trigger ref={add} className={ui.add} disabled={busy} aria-label="添加">
-            <span>添加</span>
-            <ChevronDown size={16} aria-hidden />
-          </Menu.Trigger>
-          <Menu.Portal container={main}>
-            <Menu.Positioner
-              className={directory.positioner}
-              positionMethod="fixed"
-              align="end"
-              sideOffset={5}
-              collisionPadding={8}
-            >
-              <Menu.Popup className={directory.menu} aria-label="添加 MCP 服务">
-                <Menu.Item
-                  disabled={busy || !list}
-                  onClick={() => {
-                    const target = add.current;
-                    trigger.current = target;
-                    show({ mode: "create" });
-                  }}
-                >
-                  远程 MCP 服务
-                </Menu.Item>
-                {management.openLocalManager && (
-                  <Menu.Item
-                    disabled={busy}
-                    onClick={() => {
-                      void Promise.resolve(state.openLocal()).then(() =>
-                        found.reload(),
-                      );
-                    }}
-                  >
-                    <Monitor size={16} aria-hidden />
-                    本机服务
-                  </Menu.Item>
-                )}
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      </>
+      <DirectoryAdd label="添加 MCP 服务" triggerRef={add} disabled={busy}>
+        <Menu.Item
+          disabled={busy || !list}
+          onClick={() => {
+            trigger.current = add.current;
+            show({ mode: "create" });
+          }}
+        >
+          <Server aria-hidden />远程 MCP 服务
+        </Menu.Item>
+        {management.openLocalManager && (
+          <Menu.Item
+            disabled={busy}
+            onClick={() => {
+              void Promise.resolve(state.openLocal()).then(() => found.reload());
+            }}
+          >
+            <Monitor aria-hidden />本机服务
+          </Menu.Item>
+        )}
+      </DirectoryAdd>
     ),
     toolbar: (
-      <div className={ui.search}>
-        <Search size={18} aria-hidden />
-        <input
-          ref={input}
-          type="search"
-          aria-label="搜索 MCP 服务器"
-          placeholder="搜索 MCP 服务器"
-          autoComplete="off"
-          value={search}
-          onChange={(event) => change(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && search && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              change("");
-            }
-          }}
-        />
-        {search && (
-          <button type="button" className={ui.icon} aria-label="清空搜索" onClick={() => change("")}>
-            <X size={17} aria-hidden />
-          </button>
-        )}
-      </div>
+      <ManagementSearch
+        inputRef={input}
+        label="搜索 MCP 服务器"
+        value={search}
+        onChange={change}
+      />
     ),
     content: active && (
       <>
@@ -586,7 +489,7 @@ export function useMcpDirectory(
           clear={() => change("")}
         />
         {panel && (
-          <McpDialog key={panel.mode} state={state} panel={panel} mobile={mobile} />
+          <McpDialog key={panel.mode} state={state} panel={panel} />
         )}
       </>
     ),

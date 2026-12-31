@@ -1,0 +1,12 @@
+:root {
+  --ev-motion-fast: 120ms;
+  --ev-motion-normal: 180ms;
+  --ev-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ev-motion-fast: 0ms;
+    --ev-motion-normal: 0ms;
+  }
+}

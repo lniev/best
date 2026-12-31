@@ -5,6 +5,7 @@ import {
   Streamdown,
   type StreamdownProps,
 } from "streamdown";
+import { WebLinkLabel } from "./web-link-label";
 import { MarkdownCode, replyCode } from "./markdown-code";
 import { alignNumericColumns } from "./markdown-table";
 import {
@@ -40,7 +41,9 @@ const markdownOptions: StreamdownProps = {
     )
       return;
     try {
-      return new URL(url).href;
+      const parsed = new URL(url);
+      if (parsed.username || parsed.password) return;
+      return parsed.href;
     } catch {
       return;
     }
@@ -55,8 +58,8 @@ const markdownOptions: StreamdownProps = {
       href
         ? createElement(
             "a",
-            { href, target: "_blank", rel: "noopener noreferrer nofollow" },
-            children,
+            { href, title: href, "data-chat-link": "web", target: "_blank", rel: "noopener noreferrer nofollow" },
+            createElement(WebLinkLabel, { address: href }, children),
           )
         : children,
     table: ({ children }) =>
@@ -102,11 +105,9 @@ export const Reply = memo(function Reply({
 }: ReplyProps) {
   const streaming = status === "generating";
   const renderLinks = useContext(ReplyLinks);
-  const options = !renderLinks
-    ? markdownOptions
-    : allowLinks && status === "completed"
-      ? linkedOptions
-      : pendingOptions;
+  const options = !allowLinks || status !== "completed"
+    ? pendingOptions
+    : renderLinks ? linkedOptions : markdownOptions;
   return createElement(
     Streamdown,
     {

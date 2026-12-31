@@ -82,35 +82,13 @@ export function LocalTurnRail({
       answer: label(task),
     });
   }
-  if (rows.length < 2) return null;
-  function jump(id: string) {
-    const view = scroll.current;
-    if (!view) return;
-    const nodes = view.querySelectorAll<HTMLElement>("[data-turn-id]");
-    let target: HTMLElement | undefined;
-    for (const node of nodes) {
-      if (node.dataset.turnId === id) {
-        target = node;
-        break;
-      }
-    }
-    if (!target) return;
-    onJumpStart();
-    const top =
-      view.scrollTop +
-      target.getBoundingClientRect().top -
-      view.getBoundingClientRect().top -
-      12;
-    view.scrollTo({ top: Math.max(0, top), behavior: "instant" });
-  }
   return (
     <TurnRail
-      key={scope}
       turns={rows}
       viewport={scroll}
       active={active}
       scope={scope}
-      onJump={jump}
+      onJumpStart={onJumpStart}
     />
   );
 }

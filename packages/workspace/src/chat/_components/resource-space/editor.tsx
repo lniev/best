@@ -1,12 +1,12 @@
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Input } from "@best/ui/input";
+import { Textarea } from "@best/ui/textarea";
 import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { X } from "lucide-react";
+  ManagementNotice,
+  ManagementSelect,
+} from "../../../_components/management";
 import { cloudAttachmentSchema } from "@best/contracts";
 import type { Resource, Rule, Space } from "./model";
 import { categoryLabels, matchesRule, sources } from "./model";
@@ -41,19 +41,16 @@ export function SpaceEditor({
   close: () => void;
   saved: (kind: "space" | "rule" | "page", id: string) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    d?.querySelector<HTMLInputElement>("form input")?.focus({
-      preventScroll: true,
-    });
-    return () => d?.close();
-  }, []);
+  const field = useRef<HTMLInputElement>(null);
+  const text = useRef<HTMLTextAreaElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+  const feedbackId = useId();
+  const hintId = useId();
+  const [invalid, setInvalid] = useState<"name" | "body">();
+  const [confirming, setConfirming] = useState<"remove" | "discard">();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const space = editor.kind === "space" ? editor.space : undefined;
   const rule = editor.kind === "rule" ? editor.rule : undefined;
   const item = editor.kind === "organize" ? editor.item : undefined;
@@ -121,9 +118,40 @@ export function SpaceEditor({
     }));
     close();
   }
+  function dismiss() {
+    if (saving || confirming) return;
+    const dirty =
+      editor.kind === "page"
+        ? title !== editor.name || body !== editor.body
+        : editor.kind === "space"
+          ? name !== (space?.name ?? "") ||
+            picked.size !== (space?.ids.length ?? 0) ||
+            space?.ids.some((id) => !picked.has(id))
+          : editor.kind === "rule"
+            ? rname !== (rule?.name ?? "") ||
+              keywords !== (rule?.keywords ?? "") ||
+              rtype !== (rule?.type ?? "") ||
+              rsource !== (rule?.source ?? "")
+            : item &&
+              store.catalog.spaces.some(
+                (group) =>
+                  pickedSpaces.has(group.id) !== group.ids.includes(item.id),
+              );
+    if (dirty) setConfirming("discard");
+    else close();
+  }
+
+  function fail(message: string, target: "name" | "body" = "name") {
+    setError(message);
+    setInvalid(target);
+    (target === "name" ? field : text).current?.focus();
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || confirming) return;
+    setError("");
+    setInvalid(undefined);
     if (editor.kind === "space") saveSpace();
     else if (editor.kind === "rule") saveRule();
     else if (editor.kind === "page") void savePage();
@@ -132,13 +160,13 @@ export function SpaceEditor({
 
   function saveSpace() {
     const trimmed = name.trim();
-    if (!trimmed) return setError("请输入分组名称");
+    if (!trimmed) return fail("请输入分组名称");
     if (
       store.catalog.spaces.some(
         (s) => s.name.trim() === trimmed && s.id !== space?.id,
       )
     )
-      return setError("分组名称已存在");
+      return fail("分组名称已存在");
     const id = space?.id ?? crypto.randomUUID();
     const known = new Set(items.map((i) => i.id));
     const ids = [
@@ -159,13 +187,13 @@ export function SpaceEditor({
   }
   function saveRule() {
     const trimmed = rname.trim();
-    if (!trimmed) return setError("请输入规则名称");
+    if (!trimmed) return fail("请输入规则名称");
     if (
       store.catalog.rules.some(
         (r) => r.name.trim() === trimmed && r.id !== rule?.id,
       )
     )
-      return setError("规则名称已存在");
+      return fail("规则名称已存在");
     const id = rule?.id ?? crypto.randomUUID();
     const next: Rule = {
       id,
@@ -184,13 +212,17 @@ export function SpaceEditor({
   async function savePage() {
     if (saving) return;
     const t = title.trim();
-    if (!t) return setError("请输入页面标题");
+    if (!t) return fail("请输入页面标题");
     const check = cloudAttachmentSchema.safeParse({
       kind: "text" as const,
       name: `${t}.md`,
       text: body,
     });
-    if (!check.success) return setError("页面内容校验失败");
+    if (!check.success) {
+      if (check.error.issues.some((issue) => issue.path[0] === "name"))
+        return fail("标题不可用，请检查长度或特殊字符");
+      return fail("请输入正文，最多 32768 个字符，不能包含控制字符", "body");
+    }
     setSaving(true);
     try {
       const id = await store.addLocal(
@@ -228,199 +260,263 @@ export function SpaceEditor({
     organize: `管理「${item?.name ?? ""}」所在分组`,
   };
   return (
-    <dialog
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
-      }}
-      className={styles.dialog}
-      aria-labelledby={titleId}
-    >
-      <header className={styles.header}>
-        <h2 id={titleId}>{titles[editor.kind]}</h2>
-        <button type="button" onClick={close} aria-label="关闭">
-          <X size={16} />
-        </button>
-      </header>
-      <form onSubmit={submit} className={styles.form}>
-        <div className={styles.body} data-kind={editor.kind}>
-          {error && <p className={styles.error}>{error}</p>}
-          {editor.kind === "space" && (
-            <>
-              <label>
-                分组名称
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-              <fieldset>
-                <legend>包含内容</legend>
-                {items.map((i) => (
-                  <label key={i.id} className={styles.item}>
-                    <input
-                      type="checkbox"
-                      checked={picked.has(i.id)}
-                      onChange={(e) => toggle(i.id, e.target.checked)}
-                    />
-                    <span>{i.name}</span>
-                    <em>{sources[i.source]}</em>
-                  </label>
-                ))}
-              </fieldset>
-            </>
+    <Dialog
+      title={titles[editor.kind]}
+      size={editor.kind === "page" ? "drawer" : "lg"}
+      initialFocus={field}
+      onClose={dismiss}
+      busy={saving}
+      footer={
+        <>
+          {(space || rule) && (
+            <Button
+              type="button"
+              variant="destructive"
+              className={styles.remove}
+              onClick={() => setConfirming("remove")}
+            >
+              {space ? "删除分组" : "删除规则"}
+            </Button>
           )}
-          {editor.kind === "rule" && (
-            <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={dismiss}
+          >
+            取消
+          </Button>
+          <Button type="submit" form={formId} loading={saving}>
+            {editor.kind === "organize" ? "完成" : saving ? "保存中…" : "保存"}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={submit}
+        className={styles.form}
+        onChange={() => {
+          setError("");
+          setInvalid(undefined);
+        }}
+      >
+        {error && (
+          <ManagementNotice tone="danger" id={feedbackId}>
+            {error}
+          </ManagementNotice>
+        )}
+        {editor.kind === "space" && (
+          <>
+            <label>
+              分组名称
+              <Input
+                type="text"
+                ref={field}
+                aria-label="分组名称"
+                aria-invalid={invalid === "name"}
+                aria-describedby={invalid === "name" ? feedbackId : undefined}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <fieldset>
+              <legend>包含内容</legend>
+              {!items.length && <p>暂无可添加的资料。</p>}
+              {items.map((i) => (
+                <label key={i.id} className={styles.item}>
+                  <input
+                    type="checkbox"
+                    checked={picked.has(i.id)}
+                    onChange={(e) => toggle(i.id, e.target.checked)}
+                  />
+                  <span>{i.name}</span>
+                  <em>{sources[i.source]}</em>
+                </label>
+              ))}
+            </fieldset>
+          </>
+        )}
+        {editor.kind === "rule" && (
+          <>
+            <label>
+              规则名称
+              <Input
+                type="text"
+                ref={field}
+                aria-label="规则名称"
+                aria-invalid={invalid === "name"}
+                aria-describedby={invalid === "name" ? feedbackId : undefined}
+                value={rname}
+                onChange={(e) => setRname(e.target.value)}
+              />
+            </label>
+            <label>
+              关键词
+              <Input
+                type="text"
+                aria-label="关键词"
+                aria-describedby={hintId}
+                value={keywords}
+                onChange={(e) => setKeywords(e.target.value)}
+              />
+              <small id={hintId}>
+                用空格或逗号分隔多个关键词，之后新加入的内容会自动套用此规则。
+              </small>
+            </label>
+            <div className={styles.ruleRow}>
               <label>
-                规则名称
-                <input
-                  type="text"
-                  value={rname}
-                  onChange={(e) => setRname(e.target.value)}
-                />
+                类型
+                <ManagementSelect
+                  value={rtype}
+                  onChange={(e) => setRtype(e.target.value as Rule["type"])}
+                >
+                  <option value="">全部类型</option>
+                  {Object.entries(categoryLabels).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </ManagementSelect>
               </label>
-              <label>
-                关键词
-                <input
-                  type="text"
-                  value={keywords}
-                  onChange={(e) => setKeywords(e.target.value)}
-                />
-                <small>
-                  用空格或逗号分隔多个关键词，之后新加入的内容会自动套用此规则。
-                </small>
-              </label>
-              <div className={styles.ruleRow}>
+              {store.native && (
                 <label>
-                  类型
-                  <select
-                    value={rtype}
-                    onChange={(e) => setRtype(e.target.value as Rule["type"])}
+                  来源
+                  <ManagementSelect
+                    value={rsource}
+                    onChange={(e) =>
+                      setRsource(e.target.value as Rule["source"])
+                    }
                   >
-                    <option value="">全部类型</option>
-                    {Object.entries(categoryLabels).map(([k, v]) => (
+                    <option value="">全部来源</option>
+                    {Object.entries(sources).map(([k, v]) => (
                       <option key={k} value={k}>
                         {v}
                       </option>
                     ))}
-                  </select>
+                  </ManagementSelect>
                 </label>
-                {store.native && (
-                  <label>
-                    来源
-                    <select
-                      value={rsource}
-                      onChange={(e) =>
-                        setRsource(e.target.value as Rule["source"])
-                      }
-                    >
-                      <option value="">全部来源</option>
-                      {Object.entries(sources).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-              <div className={styles.previewBox}>
-                <p className={styles.previewCount}>
-                  当前匹配 {preview.length} 个文件
-                </p>
-                <ul className={styles.preview}>
-                  {preview.map((i) => (
-                    <li key={i.id}>{i.name}</li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
-          {editor.kind === "page" && (
-            <>
-              <label>
-                页面标题
+              )}
+            </div>
+            <div className={styles.previewBox}>
+              <p className={styles.previewCount} role="status">
+                当前匹配 {preview.length} 个文件
+              </p>
+              <ul className={styles.matches}>
+                {preview.map((i) => (
+                  <li key={i.id}>{i.name}</li>
+                ))}
+              </ul>
+            </div>
+          </>
+        )}
+        {editor.kind === "page" && (
+          <>
+            <label>
+              页面标题
+              <Input
+                type="text"
+                ref={field}
+                aria-label="页面标题"
+                aria-invalid={invalid === "name"}
+                aria-describedby={invalid === "name" ? feedbackId : hintId}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <small id={hintId}>不需要填写 .md 后缀</small>
+            </label>
+            {existing && (
+              <p className={styles.note}>
+                {store.native ? "保存会更新本机原页面" : "保存会更新云端页面"}
+              </p>
+            )}
+            {!existing && (
+              <p className={styles.note}>
+                {store.native
+                  ? store.root
+                    ? `将保存到本机目录 ${store.root}/${editor.fromChat ? "Artifacts" : "Notes"}`
+                    : "将保存到本机资料目录"
+                  : "保存到云端"}
+              </p>
+            )}
+            <label>
+              正文
+              <Textarea
+                ref={text}
+                aria-label="正文"
+                aria-invalid={invalid === "body"}
+                aria-describedby={invalid === "body" ? feedbackId : undefined}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                rows={8}
+                className={styles.pageBody}
+              />
+            </label>
+          </>
+        )}
+        {editor.kind === "organize" && (
+          <fieldset>
+            <legend>所在分组（只修改关联，不会复制内容）</legend>
+            {store.catalog.spaces.length === 0 && (
+              <p>暂无分组，请先创建分组。</p>
+            )}
+            {store.catalog.spaces.map((s) => (
+              <label key={s.id} className={styles.item}>
                 <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  type="checkbox"
+                  checked={pickedSpaces.has(s.id)}
+                  onChange={(e) => toggleSpace(s.id, e.target.checked)}
                 />
-                <small>不需要填写 .md 后缀</small>
+                <span>{s.name}</span>
               </label>
-              {existing && (
-                <p className={styles.note}>
-                  {store.native ? "保存会更新本机原页面" : "保存会更新云端页面"}
-                </p>
-              )}
-              {!existing && (
-                <p className={styles.note}>
-                  {store.native
-                    ? store.root
-                      ? `将保存到本机目录：${store.root}/${editor.kind === "page" && editor.fromChat ? "Artifacts" : "Notes"}`
-                      : "将保存到本机资料目录"
-                    : "保存到云端"}
-                </p>
-              )}
-              <label>
-                正文
-                <textarea
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  rows={8}
-                  className={styles.pageBody}
-                />
-              </label>
-            </>
-          )}
-          {editor.kind === "organize" && (
-            <fieldset>
-              <legend>所在分组（只修改关联，不会复制内容）</legend>
-              {store.catalog.spaces.length === 0 && (
-                <p>暂无分组，请先创建分组。</p>
-              )}
-              {store.catalog.spaces.map((s) => (
-                <label key={s.id} className={styles.item}>
-                  <input
-                    type="checkbox"
-                    checked={pickedSpaces.has(s.id)}
-                    onChange={(e) => toggleSpace(s.id, e.target.checked)}
-                  />
-                  <span>{s.name}</span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-        </div>
-        <footer className={styles.footer}>
-          {(space || rule) &&
-            (confirming ? (
-              <button type="button" className={styles.danger} onClick={remove}>
-                确认删除
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.danger}
-                onClick={() => setConfirming(true)}
-              >
-                {space ? "删除分组" : "删除规则"}
-              </button>
             ))}
-          <button type="button" onClick={close}>
-            取消
-          </button>
-          {editor.kind === "organize" ? (
-            <button type="submit">完成</button>
-          ) : (
-            <button type="submit" disabled={saving}>
-              {saving ? "保存中…" : "保存"}
-            </button>
-          )}
-        </footer>
+          </fieldset>
+        )}
       </form>
-    </dialog>
+      {confirming && (
+        <Dialog
+          size="sm"
+          title={
+            confirming === "discard"
+              ? "放弃未保存的更改？"
+              : space
+                ? "删除分组？"
+                : "删除规则？"
+          }
+          description={
+            confirming === "discard" ? (
+              "尚未保存的内容会丢失。"
+            ) : (
+              <>
+                仅移除「<bdi>{space?.name ?? rule?.name}</bdi>
+                」，不会删除资料文件。
+              </>
+            )
+          }
+          initialFocus={cancel}
+          showClose={false}
+          onClose={() => setConfirming(undefined)}
+          footer={
+            <>
+              <Button
+                ref={cancel}
+                type="button"
+                variant="outline"
+                onClick={() => setConfirming(undefined)}
+              >
+                {confirming === "discard" ? "继续编辑" : "取消"}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={confirming === "discard" ? close : remove}
+              >
+                {confirming === "discard" ? "放弃更改" : "确认删除"}
+              </Button>
+            </>
+          }
+        />
+      )}
+    </Dialog>
   );
 }

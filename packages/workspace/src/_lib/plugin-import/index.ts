@@ -115,7 +115,7 @@ function problem(
   }
   if (pack.unsupported.includes("host"))
     return (
-      "需要 Best 插件宿主 " + pack.manifest.minHostVersion + " 或更高版本。"
+      "需要 Everon 插件宿主 " + pack.manifest.minHostVersion + " 或更高版本。"
     );
   return pack.installable
     ? null

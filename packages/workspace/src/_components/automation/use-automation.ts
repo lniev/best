@@ -151,10 +151,12 @@ export function useAutomation(userId: string) {
       if (!signal.aborted) setBusy(false);
     }
   }
-  async function propose(text: string, subscriptionId?: string, draft?: AutomationSpec) {
+  async function propose(
+    text: string, subscriptionId?: string, draft?: AutomationSpec, cancel?: AbortSignal,
+  ) {
     const controller = new AbortController();
     pending.current.add(controller);
-    const { signal } = controller;
+    const signal = cancel ? AbortSignal.any([controller.signal, cancel]) : controller.signal;
     try {
       check(signal);
       const input = automationInstructionSchema.parse({

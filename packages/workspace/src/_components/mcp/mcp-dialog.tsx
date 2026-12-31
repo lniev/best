@@ -1,19 +1,23 @@
 import {
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { Cable, KeyRound, Pencil, X } from "lucide-react";
+import { Cable, KeyRound, Pencil } from "lucide-react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Input } from "@best/ui/input";
+import { ManagementBadge, ManagementNotice, ManagementRow } from "../management";
 import {
   mcpRemoteCreateSchema,
   type McpConnection,
   type McpTool,
 } from "@best/contracts";
-import { SkillConfirmation } from "../skills/skill-confirmation";
-import drawer from "../skills/skills.module.css";
 import {
   connectionStatus,
   displayNames,
@@ -30,6 +34,8 @@ function Confirmation({
   cancel,
   confirm,
   busy,
+  blocked,
+  cancelLabel = "取消",
 }: {
   title: string;
   description: ReactNode;
@@ -38,42 +44,33 @@ function Confirmation({
   cancel: () => void;
   confirm: () => void;
   busy: boolean;
+  blocked?: string;
+  cancelLabel?: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const text = useId();
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   return (
-    <dialog
-      ref={dialog}
-      className={drawer.confirm}
-      aria-labelledby={heading}
-      aria-describedby={text}
-      onCancel={(event) => {
-        event.preventDefault();
-        cancel();
-      }}
+    <Dialog
+      size="sm"
+      title={title}
+      description={description}
+      onClose={cancel}
+      initialFocus={cancelButton}
+      busy={busy}
+      showClose={false}
+      footer={
+        <>
+          <Button ref={cancelButton} type="button" variant="outline" disabled={busy} onClick={cancel}>
+            {cancelLabel}
+          </Button>
+          <Button type="button" variant={destructive ? "destructive" : "default"}
+            disabled={!!blocked} loading={busy} onClick={confirm}>
+            {busy ? "处理中…" : button}
+          </Button>
+        </>
+      }
     >
-      <h2 id={heading}>{title}</h2>
-      <p id={text}>{description}</p>
-      <div>
-        <button type="button" disabled={busy} onClick={cancel}>
-          取消
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className={destructive ? drawer.destructive : styles.accept}
-          onClick={confirm}
-        >
-          {busy ? "处理中…" : button}
-        </button>
-      </div>
-    </dialog>
+      {blocked && <ManagementNotice tone="danger">{blocked}</ManagementNotice>}
+    </Dialog>
   );
 }
 
@@ -123,61 +120,59 @@ function ConnectionDetails({
   return (
     <>
       <section className={styles.section}>
-        <h2>远程服务</h2>
+        <h3>远程服务</h3>
         <p>
-          {connectionStatus[item.status]} ·{" "}
-          {item.hasCredential ? "已设置凭据" : "未设置凭据"} · 修订{" "}
-          {item.revision}
+          {connectionStatus[item.status]} · {item.hasCredential ? "已设置凭据" : "未设置凭据"} · 修订 {item.revision}
         </p>
         <div className={styles.actions}>
-          <button
+          <Button type="button" variant="outline"
             disabled={disabled}
             onClick={() => show({ mode: "edit", item })}
           >
             <Pencil size={15} aria-hidden />
             编辑服务
-          </button>
-          <button
+          </Button>
+          <Button type="button" variant="outline"
             disabled={disabled}
             onClick={() => show({ mode: "credential", item })}
           >
             <KeyRound size={15} aria-hidden />
             管理凭据
-          </button>
+          </Button>
         </div>
       </section>
       <section className={styles.section}>
-        <h2>连接测试</h2>
+        <h3>连接测试</h3>
         {item.enabled ? (
           <>
             <p>
               测试会向已保存的地址发送已设置的凭据并获取工具列表，不会调用工具。工具定义或来源变化后，需重新确认启用。
             </p>
-            <button
-              className={drawer.primary}
+            <Button type="button"
+              variant={state.stopDiscovery ? "outline" : "default"}
               disabled={disabled && !state.stopDiscovery}
               onClick={state.stopDiscovery ?? (() => void discover())}
             >
               <Cable size={16} aria-hidden />
               {state.stopDiscovery ? "停止测试" : "测试连接并发现工具"}
-            </button>
+            </Button>
           </>
         ) : (
           <p>启用服务后，重新测试连接即可发现工具。</p>
         )}
       </section>
       <section className={styles.section}>
-        <h2>
+        <h3>
           服务工具
           {!!tools?.length &&
             ` · ${tools.filter((tool) => tool.status === "available").length} / ${tools.length} 已启用`}
-        </h2>
+        </h3>
         {busy || stale ? null : item.status !== "available" ? (
           <p>{unavailableTools[item.status]}</p>
         ) : toolsError ? (
-          <div role="alert" className={drawer.error}>
-            {toolsError} <button onClick={retry}>重试</button>
-          </div>
+          <ManagementNotice tone="danger" actions={
+            <Button type="button" variant="outline" size="sm" onClick={retry}>重试</Button>
+          }>{toolsError}</ManagementNotice>
         ) : !tools ? (
           <p role="status">正在加载工具…</p>
         ) : !tools.length ? (
@@ -197,32 +192,33 @@ function ConnectionDetails({
                 const name = toolName(tool, tools);
                 const action = enabled ? "停用" : "启用";
                 return (
-                  <li key={tool.id} className={styles.tool}>
-                    <div>
-                      <bdi>{name}</bdi>
-                      <span className={styles.status} data-enabled={enabled}>
-                        {tool.status === "disabled" &&
-                        state.revisedTools.includes(tool.id)
-                          ? "定义已变更，待重新确认"
-                          : toolStatus[tool.status]}
-                      </span>
-                      <p>{tool.description}</p>
-                    </div>
-                    {canChange && (
-                      <button
-                        type="button"
-                        aria-haspopup={enabled ? undefined : "dialog"}
-                        aria-label={`${action}工具：${name}`}
-                        data-tool={tool.id}
-                        className={styles.toolAction}
-                        onClick={() => {
-                          if (enabled) selectedTool.current = tool.id;
-                          void toggleTool(tool);
-                        }}
-                      >
-                        {action}
-                      </button>
-                    )}
+                  <li key={tool.id}>
+                    <ManagementRow
+                      title={name}
+                      description={tool.description}
+                      badges={
+                        <ManagementBadge tone={enabled ? "success" : canChange ? "neutral" : "warning"}>
+                          {tool.status === "disabled" && state.revisedTools.includes(tool.id)
+                            ? "定义已变更，待重新确认"
+                            : toolStatus[tool.status]}
+                        </ManagementBadge>
+                      }
+                      actions={canChange && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          aria-haspopup={enabled ? undefined : "dialog"}
+                          aria-label={`${action}工具：${name}`}
+                          data-tool={tool.id}
+                          onClick={() => {
+                            if (enabled) selectedTool.current = tool.id;
+                            void toggleTool(tool);
+                          }}
+                        >
+                          {action}
+                        </Button>
+                      )}
+                    />
                   </li>
                 );
               })}
@@ -261,19 +257,18 @@ function ConnectionDetails({
         )}
       </section>
       <div className={styles.actions}>
-        <button
+        <Button type="button" variant="outline"
           disabled={disabled}
           onClick={() => show({ mode: "toggle", item })}
         >
           {item.enabled ? "停用" : "启用"}服务
-        </button>
-        <button
-          className={styles.danger}
+        </Button>
+        <Button type="button" variant="destructive"
           disabled={disabled}
           onClick={() => show({ mode: "remove", item })}
         >
           移除服务
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -284,18 +279,26 @@ function Settings({
   panel,
   cancel,
   markDirty,
+  initialFocus,
 }: {
   state: McpState;
   panel: McpPanel;
   cancel: () => void;
   markDirty: () => void;
+  initialFocus: RefObject<HTMLInputElement | null>;
 }) {
   const { mode, item } = panel;
   const { busy, stale, list } = state;
   const credentialOnly = mode === "credential";
-  const [invalid, setInvalid] = useState("");
+  const [invalid, setInvalid] = useState<{ field: "label" | "endpoint" | "credential"; message: string }>();
+  const errorId = useId();
+  const endpointHint = useId();
+  const credentialHint = useId();
+  const name = useRef<HTMLInputElement>(null);
+  const address = useRef<HTMLInputElement>(null);
   const [clear, setClear] = useState(false);
   const token = useRef<HTMLInputElement>(null);
+  useImperativeHandle(initialFocus, () => credentialOnly ? token.current! : name.current!, [credentialOnly]);
   const disabled = busy || stale || !list;
 
   function submit(form: HTMLFormElement) {
@@ -306,7 +309,8 @@ function Settings({
         .success ||
       (credentialOnly && !credential)
     ) {
-      setInvalid("请输入服务专用令牌，无需填写 Bearer 前缀。");
+      setInvalid({ field: "credential", message: "请输入服务专用令牌，无需填写 Bearer 前缀。" });
+      token.current?.focus();
       return;
     }
     if (credentialOnly) {
@@ -321,11 +325,13 @@ function Settings({
       ...(credential ? { credential } : {}),
     });
     if (!result.success) {
-      setInvalid(
-        result.error.issues[0]?.path[0] === "label"
-          ? "名称须以字母、汉字或数字开头，可含空格、点、下划线和短横线。"
-          : "请填写 HTTPS 地址，不能包含用户名、密码、查询参数或片段。",
-      );
+      if (result.error.issues[0]?.path[0] === "label") {
+        setInvalid({ field: "label", message: "名称须以字母、汉字或数字开头，可含空格、点、下划线和短横线。" });
+        name.current?.focus();
+      } else {
+        setInvalid({ field: "endpoint", message: "请填写 HTTPS 地址，不能包含用户名、密码、查询参数或片段。" });
+        address.current?.focus();
+      }
       return;
     }
     token.current!.value = "";
@@ -333,10 +339,12 @@ function Settings({
   }
   return (
     <form
+      className={styles.form}
+      noValidate
       autoComplete="off"
       onInput={() => {
         markDirty();
-        setInvalid("");
+        setInvalid(undefined);
       }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -344,13 +352,13 @@ function Settings({
       }}
     >
       <div className={styles.section}>
-        <h2>
+        <h3>
           {credentialOnly ? (
             <bdi>{item && displayNames(list ?? [])(item)}</bdi>
           ) : (
             "HTTPS · Streamable HTTP"
           )}
-        </h2>
+        </h3>
         <p>
           {credentialOnly
             ? `${item?.hasCredential ? "已设置凭据" : "未设置凭据"}。更换或清除凭据后需重新测试连接。`
@@ -361,10 +369,13 @@ function Settings({
       </div>
       {!credentialOnly && (
         <>
-          <label className={drawer.field}>
+          <label className={styles.field}>
             服务名称
-            <input
+            <Input
+              ref={name}
               name="label"
+              aria-invalid={invalid?.field === "label"}
+              aria-describedby={invalid?.field === "label" ? errorId : undefined}
               required
               maxLength={64}
               defaultValue={item?.label}
@@ -372,10 +383,14 @@ function Settings({
               placeholder="为服务起一个易识别的名称"
             />
           </label>
-          <label className={drawer.field}>
-            服务地址
-            <input
+          <div className={styles.field}>
+            <label htmlFor={endpointHint + "-field"}>服务地址</label>
+            <Input
+              id={endpointHint + "-field"}
               type="url"
+              ref={address}
+              aria-invalid={invalid?.field === "endpoint"}
+              aria-describedby={invalid?.field === "endpoint" ? `${endpointHint} ${errorId}` : endpointHint}
               name="endpoint"
               required
               maxLength={2048}
@@ -384,16 +399,21 @@ function Settings({
               autoCapitalize="none"
               spellCheck={false}
             />
-            <span className={styles.help}>
+            <span className={styles.help} id={endpointHint}>
               使用小写公网域名和默认 443 端口。请勿在地址中填写密钥。
             </span>
-          </label>
+          </div>
         </>
       )}
-      <label className={drawer.field}>
-        Bearer 令牌{!credentialOnly && "（可选）"}
+      <div className={styles.field}>
+        <label htmlFor={credentialHint + "-field"}>Bearer 令牌{!credentialOnly && "（可选）"}</label>
+        {/* Write-only token, intentionally excluded from FormData and React state. */}
         <input
+          id={credentialHint + "-field"}
+          className="ev-field"
           type="password"
+          aria-invalid={invalid?.field === "credential"}
+          aria-describedby={invalid?.field === "credential" ? `${credentialHint} ${errorId}` : credentialHint}
           ref={token}
           maxLength={4096}
           autoComplete="new-password"
@@ -402,30 +422,26 @@ function Settings({
           spellCheck={false}
           placeholder="只填写服务专用令牌"
         />
-        <span className={styles.help}>
-          请勿使用 Best 登录凭据。令牌提交后不会回显。
+        <span className={styles.help} id={credentialHint}>
+          请勿使用 Everon 登录凭据。令牌提交后不会回显。
         </span>
-      </label>
-      {invalid && (
-        <p className={drawer.error} role="alert">
-          {invalid}
-        </p>
-      )}
-      <div className={drawer.footer}>
+      </div>
+      {invalid && <ManagementNotice tone="danger" id={errorId}>{invalid.message}</ManagementNotice>}
+      <div className={styles.footer}>
         {credentialOnly && item?.hasCredential && (
-          <button
-            className={styles.danger}
+          <Button
+            variant="destructive"
             type="button"
             disabled={disabled}
             onClick={() => setClear(true)}
           >
             清除凭据
-          </button>
+          </Button>
         )}
-        <button type="button" disabled={busy} onClick={cancel}>
+        <Button variant="outline" type="button" disabled={busy} onClick={cancel}>
           取消
-        </button>
-        <button className={drawer.primary} disabled={disabled}>
+        </Button>
+        <Button type="submit" loading={busy} disabled={disabled}>
           {busy
             ? "保存中…"
             : credentialOnly
@@ -433,7 +449,7 @@ function Settings({
               : item
                 ? "替换服务"
                 : "保存服务"}
-        </button>
+        </Button>
       </div>
       {clear && (
         <Confirmation
@@ -457,16 +473,13 @@ function Settings({
 export function McpDialog({
   state,
   panel,
-  mobile,
 }: {
   state: McpState;
   panel: McpPanel;
-  mobile: boolean;
 }) {
   const { busy, show, error, notice, listError, stale, retry, list } = state;
   const { mode, item } = panel;
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
+  const initialFocus = useRef<HTMLInputElement>(null);
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
   const confirming = mode === "remove" || mode === "toggle";
@@ -484,16 +497,6 @@ export function McpDialog({
     if (dirty && mode !== "detail") setDiscard(true);
     else show();
   }
-  useLayoutEffect(() => {
-    if (confirming) return;
-    const element = dialog.current!;
-    element.showModal();
-    element
-      .querySelector<HTMLElement>(mode === "detail" ? "h1" : "input")
-      ?.focus();
-    return () => element.close();
-  }, [mode, confirming]);
-
   useEffect(() => {
     if (!dirty && !busy) return;
     function warn(event: BeforeUnloadEvent) {
@@ -514,103 +517,70 @@ export function McpDialog({
         button={`确认${action}`}
         destructive={remove || item.enabled}
         busy={busy}
+        blocked={stale ? "服务状态已变化，请关闭窗口并核对最新配置。" : undefined}
         cancel={() => show()}
         confirm={() => void state.confirm()}
       />
     );
   }
   return (
-    <dialog
-      ref={dialog}
-      className={drawer.drawer}
-      data-mobile={mobile}
-      aria-labelledby={heading}
-      onKeyDown={(event) => {
-        // Repeated Escape can trigger a non-cancelable native dialog close.
-        if (
-          event.key === "Escape" &&
-          !event.nativeEvent.isComposing &&
-          event.target instanceof Element &&
-          event.target.closest("dialog") === event.currentTarget
-        ) {
-          event.preventDefault();
-          close();
-        }
-      }}
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return;
+    <Dialog
+      title={<bdi>{title}</bdi>}
+      size="drawer"
+      className={styles.drawer}
+      closeLabel="关闭服务面板"
+      onClose={close}
+      busy={busy}
+      initialFocus={initialFocus}
+      dismissOnBackdrop
+      onKeyDown={event => {
+        // Repeated Escape must not bypass the unsaved input check.
+        if (event.key !== "Escape" || event.defaultPrevented ||
+            !(event.target instanceof Element) || event.target.closest("dialog") !== event.currentTarget)
+          return;
         event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          event.clientX < event.currentTarget.getBoundingClientRect().left
-        )
-          close();
+        if (!event.nativeEvent.isComposing && event.keyCode !== 229 && !event.repeat) close();
       }}
     >
-      <header className={drawer.header}>
-        <h1 id={heading} title={title} tabIndex={-1}>
-          {title}
-        </h1>
-        <button
-          className={drawer.icon}
-          aria-label="关闭服务面板"
-          disabled={busy}
-          onClick={close}
-        >
-          <X aria-hidden />
-        </button>
-      </header>
-      <div className={drawer.scroll}>
-        <div className={drawer.editor}>
-          {error && !(list && stale) && (
-            <p className={styles.feedback} role="alert">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p className={styles.feedback} role="status">
-              {notice}
-            </p>
-          )}
-          {listError ? (
-            <p className={styles.feedback} role="alert">
-              {listError} <button onClick={retry}>重试</button>
-            </p>
-          ) : !list || busy ? (
-            <p role="status" className={styles.feedback}>
-              {busy ? "正在处理…" : "正在刷新服务…"}
-            </p>
-          ) : (
-            stale && (
-              <p className={styles.feedback} role="alert">
-                服务已更改或移除，未覆盖原配置。请关闭面板并核对最新列表。
-              </p>
-            )
-          )}
-          {mode === "detail" && item ? (
-            <ConnectionDetails state={state} item={item} />
-          ) : (
-            <Settings
-              key={mode}
-              state={state}
-              panel={panel}
-              cancel={close}
-              markDirty={() => setDirty(true)}
-            />
-          )}
-        </div>
-      </div>
-      {discard && (
-        <SkillConfirmation
-          deleting={false}
-          busy={busy}
-          onCancel={() => setDiscard(false)}
-          onConfirm={() => show()}
+      {error && !(list && stale) && <ManagementNotice tone="danger">{error}</ManagementNotice>}
+      {notice && <ManagementNotice tone="success">{notice}</ManagementNotice>}
+      {listError ? (
+        <ManagementNotice tone="danger" actions={
+          <Button type="button" variant="outline" size="sm" onClick={retry}>重试</Button>
+        }>{listError}</ManagementNotice>
+      ) : !list || busy ? (
+        <ManagementNotice tone="progress">{busy ? "正在处理…" : "正在刷新服务…"}</ManagementNotice>
+      ) : (
+        stale && (
+          <ManagementNotice tone="warning">
+            服务已更改或移除，未覆盖原配置。请关闭面板并核对最新列表。
+          </ManagementNotice>
+        )
+      )}
+      {mode === "detail" && item ? (
+        <ConnectionDetails state={state} item={item} />
+      ) : (
+        <Settings
+          key={mode}
+          state={state}
+          panel={panel}
+          cancel={close}
+          markDirty={() => setDirty(true)}
+          initialFocus={initialFocus}
         />
       )}
-    </dialog>
+      {discard && (
+        <Confirmation
+          title="放弃未保存的更改？"
+          description="当前输入的内容将丢失。"
+          button="放弃更改"
+          cancelLabel="继续编辑"
+          destructive
+          busy={busy}
+          cancel={() => setDiscard(false)}
+          confirm={() => show()}
+        />
+      )}
+    </Dialog>
   );
 }

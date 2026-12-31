@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { EveronLogo } from "./brand";
 import { loginSchema } from "@best/contracts";
 import {
   useEffect,
@@ -8,6 +11,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { FeedbackState } from "./_components/feedback";
 import { useSession } from "./session";
 import { returnPath, type WorkspaceRouter } from "./routes";
 
@@ -20,11 +24,11 @@ type LoginProps = {
 
 export function LoginScreen({ home, ...props }: LoginProps) {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center bg-zinc-50 px-5 py-10 font-sans dark:bg-black">
-      <section className="w-full max-w-[420px] rounded-3xl border border-zinc-200 bg-white px-6 py-8 shadow-sm sm:p-10 dark:border-zinc-800 dark:bg-zinc-950">
+    <main className="flex flex-1 flex-col items-center justify-center bg-sidebar px-5 py-10 font-sans">
+      <section className="w-full max-w-[420px] rounded-dialog border border-border bg-elevated px-6 py-8 sm:p-10">
         <div className="flex items-center gap-3">
-          <span className="text-2xl font-bold tracking-tight">Best</span>
-          <span className="border-l border-zinc-300 pl-3 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
+          <EveronLogo className="w-32 max-w-[55%] text-brand-ink" />
+          <span className="border-l border-border pl-3 text-sm text-muted-foreground">
             用户端
           </span>
         </div>
@@ -38,15 +42,13 @@ export function LoginScreen({ home, ...props }: LoginProps) {
   );
 }
 
-const inputClass =
-  "h-12 w-full rounded-xl border border-zinc-300 bg-transparent px-4 text-base outline-offset-2 placeholder:text-zinc-500 focus:outline-2 aria-invalid:border-red-500 dark:border-zinc-700";
-
 export function LoginForm({
   router,
   getSearch,
   fallback = "/",
   local,
-}: LoginProps & { local?: boolean }) {
+  onBusyChange,
+}: LoginProps & { local?: boolean; onBusyChange?(busy: boolean): void }) {
   const { auth, session } = useSession();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -75,6 +77,7 @@ export function LoginForm({
 
     pending.current = true;
     setBusy(true);
+    onBusyChange?.(true);
     setError("");
     setInvalid("");
     try {
@@ -88,20 +91,20 @@ export function LoginForm({
     } finally {
       pending.current = false;
       setBusy(false);
+      onBusyChange?.(false);
     }
   }
 
   if (session.status === "loading" || session.status === "authenticated") {
     return (
-      <p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">
-        {session.user ? "已登录，正在跳转…" : "正在恢复登录状态…"}
-      </p>
+      <FeedbackState compact tone="loading" title={session.user ? "已登录，正在跳转…" : "正在恢复登录状态…"} />
     );
   }
 
   return (
     <form
       method="post"
+      data-density="comfortable"
       noValidate
       onSubmit={submit}
       onInput={() => {
@@ -112,23 +115,13 @@ export function LoginForm({
       className="space-y-5 text-sm font-medium"
     >
       {!local && session.status === "error" && (
-        <p role="alert">
-          暂时无法恢复登录状态，
-          <button
-            type="button"
-            disabled={busy}
-            className="cursor-pointer underline"
-            onClick={() => auth?.restore()}
-          >
-            重试
-          </button>
-          或重新登录。
-        </p>
+        <FeedbackState compact tone="error" title="暂时无法恢复登录状态" description="可以重试或重新登录。"
+          actions={<Button type="button" variant="outline" disabled={busy} onClick={() => auth?.restore()}>重试</Button>} />
       )}
       <div>
         <label htmlFor="username">用户名</label>
-        <input
-          className={`${inputClass} mt-2`}
+        <Input
+          className="mt-2 px-4 text-base"
           id="username"
           name="username"
           autoComplete="username"
@@ -144,8 +137,8 @@ export function LoginForm({
       <div>
         <label htmlFor="password">密码</label>
         <div className="relative mt-2">
-          <input
-            className={`${inputClass} pr-16`}
+          <Input
+            className="pr-16 pl-4 text-base"
             id="password"
             name="password"
             type={visible ? "text" : "password"}
@@ -158,32 +151,23 @@ export function LoginForm({
               invalid === "password" ? "login-error" : undefined
             }
           />
-          <button
+          <Button
+            variant="ghost"
             type="button"
-            className="absolute inset-y-0 right-0 cursor-pointer rounded-xl px-4 text-zinc-600 hover:underline dark:text-zinc-400"
+            className="absolute inset-y-0 right-0 my-auto px-4 text-muted-foreground hover:underline"
             onClick={() => setVisible(!visible)}
             aria-label={visible ? "隐藏密码" : "显示密码"}
           >
             {visible ? "隐藏" : "显示"}
-          </button>
+          </Button>
         </div>
       </div>
       {error && (
-        <p
-          role="alert"
-          id="login-error"
-          className="text-red-600 dark:text-red-400"
-        >
-          {error}
-        </p>
+        <FeedbackState compact tone="error" id="login-error" title={error} />
       )}
-      <button
-        type="submit"
-        disabled={busy}
-        className="mt-2 h-12 w-full cursor-pointer rounded-full bg-foreground text-base font-medium text-background hover:opacity-85 disabled:cursor-wait disabled:opacity-60"
-      >
+      <Button type="submit" loading={busy} className="mt-2 w-full text-base">
         {busy ? "正在登录…" : "登录"}
-      </button>
+      </Button>
     </form>
   );
 }

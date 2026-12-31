@@ -12,6 +12,7 @@ import type { useSession } from "@best/workspace/session";
 import { LOCAL_PROFILE_ID } from "../../../shared/local-profile";
 import { createSidebarSource } from "./sidebar-source";
 import { applyStreamBatch } from "./stream-updates";
+import { refreshingLabels, type ModelLabels } from "./model-labels";
 
 export type Action = Exclude<LocalCommand, { op: "snapshot" }> | BranchCommand;
 export type OnThreadBlocked = (state: keyof typeof codexThreadBlockedMessages) => void;
@@ -41,6 +42,7 @@ type ModelRead = {
 
 type State = {
   snapshot?: LocalSnapshot;
+  labels?: ModelLabels;
   pending?: Action["op"] | "git";
   modelReads?: ReadonlyMap<string, ModelRead>;
   error?: string;
@@ -87,9 +89,8 @@ export function createAgentClient(
     }
     if (!state.snapshot || next.revision > state.snapshot.revision) {
       sidebar.update(next, batch);
-      publish(
-        state.snapshot ? { ...state, snapshot: next } : { snapshot: next },
-      );
+      const labels = refreshingLabels(state.snapshot, next, state.labels);
+      publish({ ...(state.snapshot && state), snapshot: next, labels });
     }
     return state.snapshot;
   }

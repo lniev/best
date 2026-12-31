@@ -4,7 +4,7 @@ import { AgentManagement as SharedAgentManagement } from "@best/workspace";
 import type { Action } from "../client";
 import { defaultChat } from "../engine-options";
 import { AgentIcon } from "./agent-icon";
-import { searchAgentPickerEntries } from "./agent-picker-search";
+import { searchAgentPickerEntries } from "@best/workspace/agent-picker-search";
 
 export { AgentIcon };
 

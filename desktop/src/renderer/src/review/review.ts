@@ -48,6 +48,17 @@ export function display(text: string) {
   );
 }
 
+// Do not pass system paths or arbitrary IPC errors into review surfaces.
+export function reviewError(error: unknown) {
+  const message =
+    error instanceof Error ? error.message.replace(/^Error: /, "") : "";
+  const safe =
+    /^(?:Git )?[\p{Script=Han}]/u.test(message) &&
+    message.length <= 256 &&
+    !/[\p{Cc}\p{Cf}\\/]/u.test(message);
+  return safe ? message : "无法读取，请核对项目授权后重试。";
+}
+
 // A read belongs to this mounted project, request and refresh only. Late IPC
 // replies from older tabs must never replace the active file or Git area.
 export function useReview<T extends ReviewRequest>(
@@ -74,16 +85,7 @@ export function useReview<T extends ReviewRequest>(
         if (current) setState({ key, value });
       } catch (error) {
         if (!current) return;
-        const message =
-          error instanceof Error ? error.message.replace(/^Error: /, "") : "";
-        const safe =
-          /^(?:Git )?[\p{Script=Han}]/u.test(message) &&
-          message.length <= 256 &&
-          !/[\p{Cc}\p{Cf}\\/]/u.test(message);
-        setState({
-          key,
-          error: safe ? message : "无法读取，请核对项目授权后重试。",
-        });
+        setState({ key, error: reviewError(error) });
       }
     }
     void load();

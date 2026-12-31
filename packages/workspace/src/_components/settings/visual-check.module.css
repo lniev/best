@@ -1,0 +1,49 @@
+.check {
+  padding: var(--ev-space-5);
+  font: var(--ev-type-body);
+  overflow-wrap: anywhere;
+}
+.check h2 { font: var(--ev-type-section); }
+.check p {
+  margin-top: var(--ev-space-1);
+  font: var(--ev-type-control);
+  color: var(--ev-text-secondary);
+}
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 312px), 1fr));
+  column-gap: var(--ev-space-6);
+  margin-block: var(--ev-space-3) var(--ev-space-6);
+  font: var(--ev-type-control);
+}
+.pairs > div,
+.pairs dt,
+.pairs dd,
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-control-gap);
+}
+.pairs > div {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: var(--ev-space-2);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.pairs dt span {
+  display: grid;
+  place-items: center;
+  width: var(--ev-row-height);
+  height: var(--ev-row-height);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-row);
+}
+.pairs dd { font-variant-numeric: tabular-nums; }
+.controls {
+  flex-wrap: wrap;
+  margin-block: var(--ev-space-3) var(--ev-space-2);
+}
+.controls input { flex: 1 1 220px; min-width: 0; }
+@container sample (max-width: 480px) {
+  .check { padding: var(--ev-space-3); }
+}

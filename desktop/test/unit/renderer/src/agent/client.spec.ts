@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { LocalAgentBridge, LocalSnapshot } from "@best/desktop-sdk";
 import { codexThreadBlockedMessages } from "@best/contracts";
 import { LOCAL_PROFILE_ID } from "../../../../../src/shared/local-profile";
+import { resolveSelection } from "../../../../../src/renderer/src/agent/selection";
 import {
   createAgentClient,
   currentAgentSession,
@@ -79,6 +80,75 @@ it("does not pass a late preflight refusal to a disposed session", async () => {
   await result;
   expect(blocked).not.toHaveBeenCalled();
   expect(client.snapshot()).toEqual({});
+});
+
+it("retains only display labels across background snapshots, scoped to each Agent and session", async () => {
+  const fallback = { id: "default", name: "默认" };
+  const base: LocalSnapshot = {
+    userId: LOCAL_PROFILE_ID, revision: 1, projects: [], tasks: [],
+    agents: [{
+      id: "kimi", name: "Kimi Code", available: true, resume: true,
+      modelsLoaded: true, defaultModelId: "flash",
+      models: [fallback, { id: "flash", name: "K3.2 Flash" }, { id: "other", name: "K3.2 Pro" }],
+    }, {
+      id: "codex", name: "Codex", available: true, resume: true,
+      modelsLoaded: true, defaultModelId: "flash",
+      models: [fallback, { id: "flash", name: "Different model" }],
+    }],
+  };
+  const pending: LocalSnapshot = {
+    ...base, revision: 2,
+    agents: base.agents.map(agent => ({
+      ...agent, modelsLoaded: false, modelsRefreshing: true,
+      defaultModelId: "default", models: [fallback],
+    })),
+  };
+  let next = base;
+  const client = createAgentClient({
+    request: async () => next,
+    onChange: () => () => {},
+  } as unknown as LocalAgentBridge, base.userId, () => true);
+  const unsubscribe = client.subscribe(() => {});
+  await Promise.resolve();
+  const accept = async (snapshot: LocalSnapshot) => {
+    next = snapshot;
+    client.reload();
+    await Promise.resolve();
+    return client.snapshot().labels;
+  };
+  const labels = await accept(pending);
+  const draft = resolveSelection(pending, { agentId: "kimi" }, labels);
+  expect(draft.displayName).toBe("K3.2 Flash");
+  expect(draft.model).toBeUndefined();
+  expect(draft.models).toEqual([fallback]);
+  expect(draft.unavailable).toBeUndefined();
+  expect(draft.pinnedDraft).toEqual({ agentId: "kimi", modelId: "flash" });
+  const pinned = draft.pinnedDraft!;
+  expect(resolveSelection(pending, pinned, labels).pinnedDraft).toBeUndefined();
+  expect(resolveSelection(pending, { agentId: "kimi", modelId: "other" }, labels).displayName).toBe("K3.2 Pro");
+  expect(resolveSelection(pending, { agentId: "codex" }, labels).displayName).toBe("Different model");
+  expect(resolveSelection(pending, { agentId: "kimi", modelId: "default" }, labels).model).toEqual(fallback);
+
+  const again = await accept({ ...pending, revision: 3, agents: [...pending.agents] });
+  expect(again?.get("kimi")).toBe(labels?.get("kimi"));
+  const failed = {
+    ...pending, revision: 4,
+    agents: pending.agents.map(agent => ({ ...agent, modelsRefreshing: undefined })),
+  };
+  expect(await accept(failed)).toBeUndefined();
+  expect(resolveSelection(failed, pinned)).toMatchObject({
+    model: undefined, unavailable: "暂时无法核验模型，请刷新模型列表。",
+  });
+  const removed = { ...failed, agents: failed.agents.map(agent => ({ ...agent, modelsLoaded: true })) };
+  expect(resolveSelection(removed, pinned)).toMatchObject({
+    model: undefined, unavailable: "所选模型不可用，请重新选择模型。",
+  });
+  expect(resolveSelection(base, pinned).model?.name).toBe("K3.2 Flash");
+  await accept({ ...base, revision: 5 });
+  expect(await accept({ ...pending, revision: 6 })).toBeDefined();
+  expect(await accept({ ...pending, userId: member.user.id, revision: 7 })).toBeUndefined();
+  expect(client.snapshot().snapshot).toBeUndefined();
+  unsubscribe();
 });
 
 it.each(["anonymous", "error"] as const)(

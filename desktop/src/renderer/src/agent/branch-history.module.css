@@ -3,18 +3,18 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
-  color: var(--text);
+  font: var(--ev-type-control);
+  color: var(--ev-text-primary);
 }
 
 .divider {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: var(--label);
-  font-size: 12px;
-  line-height: 18px;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
 }
 
 .divider svg {
@@ -24,59 +24,12 @@
   opacity: 0.75;
 }
 
-.divider bdi {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
 .divider::after {
   content: "";
   flex: 1 1 auto;
   min-width: 8px;
   height: 1px;
-  background: var(--line);
-}
-
-.link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--label);
-  font: inherit;
-  font-size: 13px;
-  line-height: 18px;
-  cursor: pointer;
-}
-
-.link svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  opacity: 0.8;
-}
-
-.link span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.link:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.link:focus-visible {
-  outline: 2px solid var(--label);
-  outline-offset: 1px;
+  background: var(--ev-border-default);
 }
 
 .history {
@@ -86,14 +39,13 @@
 .history summary {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ev-space-1);
   list-style: none;
-  color: var(--label);
-  font-size: 12px;
-  line-height: 18px;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
   cursor: pointer;
   user-select: none;
-  border-radius: 4px;
+  border-radius: var(--ev-radius-inline);
   padding: 0 2px;
 }
 
@@ -109,7 +61,7 @@
   border-width: 4px 0 4px 5px;
   border-color: transparent transparent transparent currentColor;
   opacity: 0.7;
-  transition: transform 0.12s ease;
+  transition: transform var(--ev-motion-fast) var(--ev-ease);
 }
 
 .history[open] summary::before {
@@ -117,12 +69,12 @@
 }
 
 .history summary:hover {
-  color: var(--text);
-  background: var(--hover);
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-hover);
 }
 
 .history summary:focus-visible {
-  outline: 2px solid var(--label);
+  outline: var(--ev-focus-width) solid var(--ev-focus);
   outline-offset: 1px;
 }
 
@@ -130,20 +82,20 @@
 .answer {
   margin: 0;
   padding: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
+  font: var(--ev-type-control);
+  font-weight: 400;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .question {
-  color: var(--text);
+  color: var(--ev-text-primary);
   font-weight: 500;
 }
 
 .answer {
-  color: var(--label);
+  color: var(--ev-text-secondary);
 }
 
 .question + .answer,
@@ -152,14 +104,10 @@
 }
 
 .meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: block;
   max-width: 100%;
-  color: var(--label);
-  font-size: 11px;
-  line-height: 16px;
-  opacity: 0.85;
+  color: var(--ev-text-secondary);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -169,19 +117,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--ev-space-1) var(--ev-space-2);
   min-width: 0;
 }
 
 .notice {
-  color: var(--label);
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 4px 8px;
-  border-left: 2px solid var(--line);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  padding: var(--ev-space-1) var(--ev-space-2);
+  border-left: 2px solid var(--ev-border-default);
   overflow-wrap: anywhere;
-}
-
-.side {
-  color: var(--label);
 }

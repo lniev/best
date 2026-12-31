@@ -36,6 +36,21 @@ export default defineConfig({
   preload: {
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     resolve: { dedupe: ["react", "react-dom"] },
+    plugins: [{
+      // A sandboxed preload can require Electron, but cannot load another
+      // generated JS file. Even a shared inline stylesheet can create one.
+      name: "everon-self-contained-preload",
+      generateBundle(_, bundle) {
+        for (const item of Object.values(bundle)) {
+          if (item.type !== "chunk" || !item.isEntry) continue;
+          for (const name of [...item.imports, ...item.dynamicImports]) {
+            if (bundle[name]?.type === "chunk") {
+              this.error(`Sandboxed preload ${item.fileName} cannot load ${name}`);
+            }
+          }
+        }
+      },
+    }],
     build: {
       rolldownOptions: {
         experimental: { attachDebugInfo: "none" },

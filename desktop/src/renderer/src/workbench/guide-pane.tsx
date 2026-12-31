@@ -9,6 +9,9 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { ManagementFilters, ManagementSelect, ManagementNotice } from "@best/workspace/management";
 import { BookOpenText, Map as MapIcon } from "lucide-react";
 import type {
   CodeGuide,
@@ -18,15 +21,13 @@ import type {
   GuideTopic,
 } from "@best/contracts";
 import type { LocalAgentBridge, LocalSnapshot } from "@best/desktop-sdk";
-import type { LearningSession } from "./code-guide/use-learning";
+import { GuideViews, KnowledgePanel } from "@best/workspace/code-guide";
 import {
   GuideContext,
   resolveGuideSource,
   visibleGuideOverview,
 } from "./guide-context";
-import { GuideViews } from "./code-guide/guide-views";
-import KnowledgePanel from "./code-guide/knowledge";
-import { useLearning } from "./code-guide/use-learning";
+import { useLearning, type LearningSession } from "./code-guide/use-learning";
 import type { ToolTab } from "./tool-groups";
 import styles from "./guide-pane.module.css";
 
@@ -111,7 +112,7 @@ type KnowledgeProps = {
   bridge: LocalAgentBridge;
   learning: LearningSession;
   onClose(): void;
-  onNew(): void;
+  onNew?(): void;
 };
 
 export function GuidePane(props: Props) {
@@ -131,12 +132,18 @@ export function GuidePane(props: Props) {
     () => ({ ...learning, overview }),
     [learning, overview],
   );
+  const [readingMap, setReadingMap] = useState(false);
   const hasTask = tab.taskId !== undefined;
   const hasGuide = tab.guideId !== undefined;
+  if (hasTask && hasGuide && readingMap)
+    return (
+      <KnowledgeView {...props} learning={mapLearning} onClose={() => setReadingMap(false)} />
+    );
   if (hasTask && hasGuide)
     return (
       <BoundGuide
         {...props}
+        openMap={() => setReadingMap(true)}
         taskId={tab.taskId!}
         guideId={tab.guideId!}
         learning={mapLearning}
@@ -145,7 +152,7 @@ export function GuidePane(props: Props) {
   if (!hasTask && !hasGuide)
     return <GuideEntry {...props} learning={mapLearning} />;
   return (
-    <div className={styles.map} data-kind="guide" aria-label="知识地图">
+    <div className={styles.map} data-kind="guide" data-density="compact" aria-label="知识地图">
       <header className={styles.mapHead}>
         <div className={styles.mapTitle}>
           <h2>代码导读</h2>
@@ -253,6 +260,7 @@ function KnowledgeView({
       return setError(invalid);
     setError(undefined);
     if (mode !== "source") {
+      if (tab.guideId === resolved.summary.id) onClose();
       openGuide(resolved.task, resolved.summary, {
         view: "learn",
         step: topic.step,
@@ -309,6 +317,7 @@ function KnowledgeView({
         setError("导读中未找到该知识点的源码位置");
         return;
       }
+      if (tab.guideId === check.summary.id) onClose();
       openGuide(check.task, check.summary, {
         view: "source",
         step: topic.step,
@@ -329,7 +338,7 @@ function KnowledgeView({
 
   const heading = (
     <header className={styles.mapHead}>
-      <button
+      <Button variant="ghost"
         type="button"
         className={styles.back}
         aria-label="返回导读"
@@ -337,7 +346,7 @@ function KnowledgeView({
       >
         <BookOpenText size={14} aria-hidden="true" />
         返回导读
-      </button>
+      </Button>
       <div className={styles.mapTitle}>
         <h2>个人知识地图</h2>
         <span className={styles.mapScope}>全部项目</span>
@@ -350,18 +359,18 @@ function KnowledgeView({
     </p>
   );
   const retry = (
-    <button
+    <Button variant="ghost"
       type="button"
       className={styles.retry}
       onClick={() => learning.refresh()}
     >
       重试
-    </button>
+    </Button>
   );
   const wrap = (body: ReactNode, busy = false) => (
     <div
       className={styles.map}
-      data-kind="guide"
+      data-kind="guide" data-density="compact"
       aria-label="知识地图"
       aria-busy={busy || undefined}
     >
@@ -377,7 +386,7 @@ function KnowledgeView({
         <p className={styles.error}>请先授权该项目目录，再查看知识地图。</p>
       </div>,
     );
-  if (learning.error)
+  if (learning.error && !overview)
     return wrap(
       <div className={styles.mapState} role="alert">
         <p className={styles.error}>{learning.error}</p>
@@ -405,6 +414,7 @@ function KnowledgeView({
   }
   return wrap(
     <div className={styles.mapBody}>
+      {learning.error && <ManagementNotice tone="warning" actions={retry}>{learning.error}</ManagementNotice>}
       <KnowledgePanel
         overview={overview}
         projects={snapshot.projects}
@@ -561,12 +571,12 @@ function GuideEntry({
       : [];
 
   return (
-    <div className={styles.root} data-kind="guide" aria-label="代码导读">
+    <div className={styles.root} data-kind="guide" data-density="compact" aria-label="代码导读">
       <div className={styles.entry}>
         <header className={styles.head}>
           <BookOpenText size={18} aria-hidden="true" />
           <h2>代码导读</h2>
-          <button
+          <Button variant="ghost"
             type="button"
             className={styles.mapButton}
             aria-label="知识地图"
@@ -576,33 +586,20 @@ function GuideEntry({
             <MapIcon size={13} aria-hidden="true" />
             <span>知识地图</span>
             {badge ? <small className={styles.mapBadge}>{badge}</small> : null}
-          </button>
+          </Button>
         </header>
         <p className={styles.desc}>
-          用当前 Agent 解读项目。导读会保存在这条会话里；个人知识地图汇总全部项目的学习进展。
+          让当前 Agent 讲解项目，导读将保存在这条会话里。知识地图汇总全部项目的学习进展。
         </p>
-        <div className={styles.modes} role="group" aria-label="导读方式">
-          {(
-            [
-              ["code", "代码讲解"],
-              ["arch", "架构导读"],
-              ["learn", "带我学"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={mode === value}
-              onClick={() => setMode(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <ManagementFilters label="导读方式" options={[
+          { value: "code", label: "代码讲解" },
+          { value: "arch", label: "架构导读" },
+          { value: "learn", label: "带我学" },
+        ] as const} value={mode} onChange={value => setMode(value)} />
         {arch && (
           <>
             <div className={styles.focus}>
-              <select
+              <ManagementSelect
                 aria-label="分析重点"
                 value={focus}
                 onChange={(event) => setFocus(event.target.value as FocusKey)}
@@ -612,7 +609,7 @@ function GuideEntry({
                     {item.label}
                   </option>
                 ))}
-              </select>
+              </ManagementSelect>
             </div>
             <p className={styles.hint}>{focusOption.tip}</p>
           </>
@@ -629,7 +626,7 @@ function GuideEntry({
           <label htmlFor={`guide-question-${tab.id}`} className={styles.sr}>
             {arch ? "模块或业务流程" : learn ? "你想学会什么" : "问题或路径"}
           </label>
-          <input
+          <Input
             id={`guide-question-${tab.id}`}
             type="text"
             value={question}
@@ -646,13 +643,12 @@ function GuideEntry({
             disabled={!usable}
             onChange={(event) => setQuestion(event.target.value)}
           />
-          <button
+          <Button loading={pending}
             type="submit"
             disabled={!usable || (!arch && !question.trim())}
-            aria-busy={pending ? "true" : undefined}
           >
             {pending ? "带入中…" : "带到聊天"}
-          </button>
+          </Button>
         </form>
         {notice && (
           <p className={styles.notice} role="status">
@@ -677,7 +673,7 @@ function GuideEntry({
                   const label = summary.title.trim() || "代码导读";
                   return (
                     <li key={`${task.id}:${summary.id}`}>
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         disabled={!openGuide}
                         title={label}
@@ -690,7 +686,7 @@ function GuideEntry({
                             {summary.steps} 步 · {summary.files} 个文件
                           </small>
                         </span>
-                      </button>
+                      </Button>
                     </li>
                   );
                 });
@@ -704,6 +700,7 @@ function GuideEntry({
 }
 
 function BoundGuide({
+  openMap,
   tab,
   active,
   blocked,
@@ -717,6 +714,7 @@ function BoundGuide({
 }: Props & {
   taskId: string;
   guideId: string;
+  openMap(): void;
   learning: LearningSession;
 }) {
   const projectId = tab.projectId;
@@ -835,7 +833,7 @@ function BoundGuide({
       return (
         <div className={styles.root} role="alert">
           <p className={styles.error}>{failure.message || REQUEST_FAILED}</p>
-          <button
+          <Button variant="ghost"
             type="button"
             className={styles.retry}
             disabled={!canRetry}
@@ -846,7 +844,7 @@ function BoundGuide({
             }}
           >
             重新加载
-          </button>
+          </Button>
         </div>
       );
     return (
@@ -860,31 +858,19 @@ function BoundGuide({
   return (
     <div
       className={styles.reader}
-      data-kind="guide"
+      data-kind="guide" data-density="compact"
       aria-label={tab.title?.trim() || "代码导读"}
-      style={{ position: "relative" }}
     >
       {notice && notice.key === key && (
         <p
           className={notice.error ? styles.error : styles.notice}
           role={notice.error ? "alert" : "status"}
-          style={{
-            position: "absolute",
-            right: 12,
-            bottom: 12,
-            maxWidth: "calc(100% - 24px)",
-            padding: "6px 10px",
-            borderRadius: 10,
-            background: "var(--paper)",
-            boxShadow: "0 2px 10px #0000001a",
-            pointerEvents: "none",
-            zIndex: 1,
-          }}
         >
           {notice.text}
         </p>
       )}
       <GuideViews
+        onMap={openMap}
         key={key}
         binding={binding}
         learning={learning}

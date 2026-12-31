@@ -12,6 +12,9 @@ import {
   X,
 } from "lucide-react";
 import type { LocalAgentBridge, SidebarBrowserState } from "@best/desktop-sdk";
+import { Button, IconButton } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { ManagementBadge } from "@best/workspace/management";
 import styles from "./browser-extensions.module.css";
 import { LiveMenu } from "./live-menu";
 
@@ -69,15 +72,11 @@ function ExtensionRow({
       <div className={styles.rowMain}>
         <span className={styles.rowName} title={ext.name}>
           {ext.name || "未命名扩展"}
-          <span className={styles.badge}>{ext.version || "—"}</span>
-          <span
-            className={`${styles.badge} ${ext.enabled ? styles.badgeOn : styles.badgeOff}`}
-          >
+          <ManagementBadge>{ext.version || "—"}</ManagementBadge>
+          <ManagementBadge tone={ext.enabled ? "success" : "neutral"}>
             {ext.enabled ? "已启用" : "已停用"}
-          </span>
-          {hasError && (
-            <span className={`${styles.badge} ${styles.badgeErr}`}>异常</span>
-          )}
+          </ManagementBadge>
+          {hasError && <ManagementBadge tone="danger">异常</ManagementBadge>}
         </span>
         <span className={styles.sub}>
           <span>来源：{sourceLabel(ext.source)}</span>
@@ -96,29 +95,29 @@ function ExtensionRow({
       </div>
       <div className={styles.actions}>
         {ext.popup && (
-          <button
+          <Button
             type="button"
-            className={styles.btn}
+            variant="outline"
             disabled={busy || !ext.enabled}
             title="打开弹出窗口"
             onClick={() => onManage("popup")}
           >
             弹出
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="button"
-          className={styles.btn}
+          variant="outline"
           disabled={busy}
           onClick={() => onManage(ext.enabled ? "disable" : "enable")}
         >
           {ext.enabled ? "停用" : "启用"}
-        </button>
+        </Button>
         {confirm ? (
           <span className={styles.confirm}>
-            <button
+            <Button
               type="button"
-              className={`${styles.btn} ${styles.btnDanger}`}
+              variant="destructive"
               disabled={busy}
               onClick={() => {
                 setConfirm(false);
@@ -126,27 +125,27 @@ function ExtensionRow({
               }}
             >
               确认移除
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={styles.btn}
+              variant="outline"
               disabled={busy}
               onClick={() => setConfirm(false)}
             >
               取消
-            </button>
+            </Button>
           </span>
         ) : (
-          <button
+          <Button
             type="button"
-            className={`${styles.btn} ${styles.btnDanger}`}
+            variant="destructive"
             disabled={busy}
             title="移除扩展"
             onClick={() => setConfirm(true)}
           >
             <Trash2 size={12} aria-hidden />
             移除
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -157,7 +156,7 @@ export function BrowserExtensions({
   bridge,
   pageId,
 }: {
-  bridge: LocalAgentBridge;
+  bridge: Pick<LocalAgentBridge, "browser">;
   pageId?: string;
 }) {
   const [extensions, setExtensions] = useState<Extension[]>(
@@ -288,7 +287,7 @@ export function BrowserExtensions({
   };
 
   return (
-    <div className={styles.wrap} data-browser-extensions="">
+    <div className={styles.wrap} data-browser-extensions="" data-density="compact">
       <div className={styles.section}>
         <div className={styles.sectionTitle}>已安装的扩展</div>
         {loading ? (
@@ -310,7 +309,7 @@ export function BrowserExtensions({
         <div className={styles.sectionTitle}>安装扩展</div>
         <div className={styles.installForm}>
           <div className={styles.inputRow}>
-            <input
+            <Input
               className={styles.input}
               type="text"
               aria-label="商店链接或扩展 ID"
@@ -319,42 +318,41 @@ export function BrowserExtensions({
               spellCheck={false}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                   event.preventDefault();
                   void installStore();
                 }
               }}
             />
-            <button
+            <Button
               type="button"
-              className={`${styles.btn} ${styles.btnPrimary}`}
               disabled={busy || !query.trim()}
               onClick={() => void installStore()}
             >
               安装
-            </button>
+            </Button>
           </div>
           <div className={styles.inputRow}>
-            <button
+            <Button
               type="button"
-              className={styles.btn}
+              variant="outline"
               disabled={busy}
               title="由系统选择已解压的扩展目录"
               onClick={() => void installFolder()}
             >
               <FolderOpen size={12} aria-hidden />
               从本机文件夹安装
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={styles.btn}
+              variant="outline"
               disabled={loading}
               title="刷新扩展列表"
               onClick={() => void refresh()}
             >
               <RefreshCw size={12} aria-hidden />
               刷新
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -377,13 +375,15 @@ export function ExtensionButton({
   onNavigate,
   open: controlledOpen,
   onOpenChange,
+  hideTrigger = false,
 }: {
-  bridge: LocalAgentBridge;
+  bridge: Pick<LocalAgentBridge, "browser">;
   pageId: string;
   currentUrl: string;
   onNavigate: (url: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -422,7 +422,8 @@ export function ExtensionButton({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
         e.stopPropagation();
         close();
       }
@@ -509,19 +510,21 @@ export function ExtensionButton({
 
   return (
     <>
-      <button
-        type="button"
-        aria-label="扩展"
-        title="扩展"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => {
-          if (open) close();
-          else setOpen(true);
-        }}
-      >
-        <Puzzle aria-hidden />
-      </button>
+      {!hideTrigger && (
+        <IconButton
+          type="button"
+          aria-label="扩展"
+          title="扩展"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            if (open) close();
+            else setOpen(true);
+          }}
+        >
+          <Puzzle aria-hidden />
+        </IconButton>
+      )}
       {open && (
         <LiveMenu kind="extensions" pageId={pageId} onClose={close}>
         <div
@@ -532,37 +535,40 @@ export function ExtensionButton({
           aria-modal="true"
           tabIndex={-1}
           data-extensions-menu=""
+          data-density="compact"
         >
           <div className={styles.head}>
             <strong>{manage ? "管理扩展" : "扩展"}</strong>
-            <div style={{ display: "flex", gap: 4 }}>
+            <div className={styles.actions}>
               {manage ? (
-                <button
+                <IconButton
                   type="button"
+                  autoFocus
                   aria-label="返回扩展菜单"
                   title="返回扩展菜单"
                   onClick={backToList}
                 >
                   <ChevronLeft size={14} aria-hidden />
-                </button>
+                </IconButton>
               ) : (
-                <button
+                <IconButton
                   type="button"
+                  autoFocus
                   aria-label="管理扩展"
                   title="管理扩展"
                   onClick={() => setManage(true)}
                 >
                   <Settings2 size={14} aria-hidden />
-                </button>
+                </IconButton>
               )}
-              <button
+              <IconButton
                 type="button"
                 aria-label="关闭扩展菜单"
                 title="关闭"
                 onClick={close}
               >
                 <X size={14} aria-hidden />
-              </button>
+              </IconButton>
             </div>
           </div>
           <div className={styles.body}>
@@ -575,24 +581,24 @@ export function ExtensionButton({
                 ) : error ? (
                   <div className={styles.feedback} role="alert">
                     {error}
-                    <button
+                    <Button
                       type="button"
-                      className={styles.btn}
+                      variant="outline"
                       style={{ marginLeft: 8 }}
                       onClick={() => void load()}
                     >
                       <RefreshCw size={12} aria-hidden />
                       重试
-                    </button>
+                    </Button>
                   </div>
                 ) : enabled.length === 0 ? (
                   <div className={styles.empty}>没有已启用的扩展。</div>
                 ) : (
                   enabled.map((ext) => (
-                    <button
+                    <Button
                       key={ext.id}
                       type="button"
-                      className={styles.menuItem}
+                      variant="ghost" className={styles.menuItem}
                       disabled={busy || !ext.popup}
                       title={
                         ext.popup ? "打开扩展弹出窗口" : "该扩展没有弹出窗口"
@@ -601,36 +607,36 @@ export function ExtensionButton({
                     >
                       <Package size={14} aria-hidden />
                       <span>{ext.name || "未命名扩展"}</span>
-                    </button>
+                    </Button>
                   ))
                 )}
                 {canInstallCurrent && (
                   <>
                     <div className={styles.divider} />
-                    <button
+                    <Button
                       type="button"
-                      className={styles.menuItem}
+                      variant="ghost" className={styles.menuItem}
                       disabled={busy}
                       title="从当前网上应用店页面安装扩展"
                       onClick={() => void installCurrent()}
                     >
                       <Package size={14} aria-hidden />
                       {busy ? "正在安装…" : "安装当前扩展"}
-                    </button>
+                    </Button>
                   </>
                 )}
                 <div className={styles.divider} />
-                <button
+                <Button
                   type="button"
-                  className={styles.menuItem}
+                  variant="ghost" className={styles.menuItem}
                   onClick={() => setManage(true)}
                 >
                   <Settings2 size={14} aria-hidden />
                   管理扩展
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className={styles.menuItem}
+                  variant="ghost" className={styles.menuItem}
                   onClick={() => {
                     close();
                     onNavigate(STORE_URL);
@@ -638,7 +644,7 @@ export function ExtensionButton({
                 >
                   <Store size={14} aria-hidden />
                   访问网上应用店
-                </button>
+                </Button>
               </>
             )}
           </div>

@@ -1,6 +1,9 @@
 import type { CloudAttachment, CloudGeneratedFile } from "@best/contracts";
 import { ApiError } from "@best/api-client";
-import { Download, FileText, Plus, RefreshCw } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Download, Plus } from "lucide-react";
+import { fileExtension, fileIcon } from "./file-kind";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useWorkspaceApi } from "../../../api";
 import { libraryAttachmentId, markLibraryAttachment } from "../../_lib/library-attachments";
@@ -12,6 +15,7 @@ import {
   saveLibraryFile,
 } from "./api";
 import { FilePreview } from "./file-preview";
+import library from "./file-library.module.css";
 import styles from "./generated-files.module.css";
 
 type Props = {
@@ -28,6 +32,10 @@ type Ui = {
   notice?: { id: string; text: string };
   removed: ReadonlySet<string>;
 };
+function stillListed(files: readonly CloudGeneratedFile[], file: CloudGeneratedFile) {
+  return files.some(item => item.id === file.id && item.name === file.name && item.sizeBytes === file.sizeBytes);
+}
+
 const READ_ERROR = "无法读取此文件。";
 const GONE_ERROR = "该文件已删除或不可用。";
 const SAVE_ERROR = "下载已取消或未能保存。";
@@ -36,13 +44,17 @@ const SAVE_FAILED = "下载失败，请稍后重试。";
 export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Props) {
   const { api, auth } = useWorkspaceApi();
   const [owner] = useState(() => auth.getSnapshot());
-  const dialog = useRef<HTMLDialogElement>(null);
+  const returnFocus = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
   const latest = useRef({ attachments, onAttachmentsChange });
   const filesRef = useRef(files);
   const request = useRef<Request | null>(null);
   const [ui, setUi] = useState<Ui>(() => ({ removed: new Set() }));
   const { busy = null, preview, notice, removed } = ui;
+  if ((preview && !stillListed(files, preview.file)) ||
+      (busy && !files.some(file => file.id === busy.id))) {
+    setUi({ ...ui, preview: undefined, busy: null });
+  }
   const patch = (next: Partial<Ui>) => setUi((prev) => ({ ...prev, ...next }));
   const authorized = useCallback(
     () => owner.user !== null && auth.getSnapshot().user === owner.user,
@@ -51,7 +63,12 @@ export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Prop
   useLayoutEffect(() => {
     latest.current = { attachments, onAttachmentsChange };
     filesRef.current = files;
-  }, [attachments, onAttachmentsChange, files]);
+    const pending = request.current;
+    if (pending && (!busy || pending.id !== busy.id)) {
+      pending.controller.abort();
+      request.current = null;
+    }
+  }, [attachments, onAttachmentsChange, files, busy]);
 
   function stop(id?: string) {
     const req = request.current;
@@ -97,7 +114,6 @@ export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Prop
       stop(id);
       setUi((prev) => (prev.preview?.file.id === id ? { ...prev, preview: undefined } : prev));
     };
-    const node = dialog.current;
     const unsubscribe = auth.subscribe(check);
     window.addEventListener(LIBRARY_REMOVED, onRemoved);
     return () => {
@@ -105,16 +121,8 @@ export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Prop
       unsubscribe();
       window.removeEventListener(LIBRARY_REMOVED, onRemoved);
       stopAll();
-      if (node?.open) node.close();
     };
   }, [auth, authorized]);
-
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (preview && !removed.has(preview.file.id)) { if (!node.open) node.showModal(); }
-    else if (node.open) node.close();
-  }, [preview, removed]);
 
   const blocked = Boolean(busy) || Boolean(preview);
   const usable = (file: CloudGeneratedFile) =>
@@ -138,6 +146,7 @@ export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Prop
         signal: controller.signal,
       });
       if (!active(controller)) return;
+      if (!stillListed(filesRef.current, file)) return;
       if (!matchesFile(file, attachment))
         return patch(
           action === "preview"
@@ -150,10 +159,6 @@ export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Prop
       }
       const current = latest.current;
       if (!active(controller)) return;
-      if (!filesRef.current.some((item) => item.id === file.id)) {
-        patch({ notice: { id: file.id, text: GONE_ERROR } });
-        return;
-      }
       if (current.attachments.some((item) => libraryAttachmentId(item) === file.id)) {
         patch({ notice: { id: file.id, text: "该文件已在草稿中。" } });
         return;
@@ -217,57 +222,84 @@ export function GeneratedFiles({ files, attachments, onAttachmentsChange }: Prop
   const shown = files.filter((file) => !removed.has(file.id));
   if (!shown.length) return null;
   return (
-    <div className={styles.wrap}>
-      <ul className={styles.list} aria-label="生成的文件">
-        {shown.map((file) => {
-          const dot = file.name.lastIndexOf(".");
-          const ext = dot > 0 ? file.name.slice(dot + 1).toUpperCase() : "";
-          const text = notice?.id === file.id ? notice.text : "";
-          const spin = busy?.id === file.id ? busy.kind : "";
-          return (
-            <li key={file.id} className={styles.row}>
-              <button type="button" className={styles.file} title={`预览 ${file.name}`}
-                aria-label={`预览 ${file.name}`} disabled={blocked} onClick={() => void openFile(file, "preview")}>
-                <span className={styles.icon} aria-hidden="true"><FileText /></span>
-                <span className={styles.info}>
-                  <bdi className={styles.name} title={file.name}>{file.name}</bdi>
-                  <small className={styles.meta}>
-                    {ext && <><span className={styles.ext}>{ext}</span>{" · "}</>}
-                    {formatBytes(file.sizeBytes)}
-                  </small>
-                </span>
-              </button>
-              <div className={styles.actions}>
-                {onAttachmentsChange && (
-                  <button type="button" className={styles.iconButton} title="加入当前草稿"
-                    aria-label={`将 ${file.name} 加入当前草稿`} disabled={blocked}
-                    onClick={() => add(file)}>
-                    {spin === "attach"
-                      ? <RefreshCw className={styles.spin} aria-hidden="true" />
-                      : <Plus aria-hidden="true" />}
-                  </button>
-                )}
-                <button type="button" className={styles.iconButton} title="下载文件"
-                  aria-label={`下载 ${file.name}`} disabled={blocked} onClick={() => download(file)}>
-                  {spin === "download"
-                    ? <RefreshCw className={styles.spin} aria-hidden="true" />
-                    : <Download aria-hidden="true" />}
-                </button>
-              </div>
-              {text && <small className={styles.notice} role="alert">{text}</small>}
-            </li>
-          );
-        })}
-      </ul>
-      <dialog ref={dialog} className={styles.dialog} aria-label="文件预览"
-        onCancel={(e) => { e.preventDefault(); closePreview(); }}
-        onClick={(e) => { if (e.target === e.currentTarget) closePreview(); }}>
-        {preview && (
-          <FilePreview file={preview.file} attachment={preview.attachment} loading={preview.loading}
-            failed={preview.failed} closeOnly onBack={closePreview}
-            onRetry={() => void openFile(preview.file, "preview")} />
-        )}
-      </dialog>
-    </div>
+    <>
+      <GeneratedFileList files={shown} busy={busy} blocked={blocked} notice={notice}
+        onPreview={(file, button) => {
+          returnFocus.current = button;
+          void openFile(file, "preview");
+        }}
+        onAdd={onAttachmentsChange ? add : undefined}
+        onDownload={download}
+      />
+      {preview && (
+        <GeneratedFileDialog {...preview} returnFocus={returnFocus}
+          onClose={closePreview} onRetry={() => void openFile(preview.file, "preview")} />
+      )}
+    </>
+  );
+}
+
+export function GeneratedFileDialog({
+  file, attachment, loading, failed, onClose, onRetry, returnFocus,
+}: NonNullable<Ui["preview"]> & {
+  onClose(): void;
+  onRetry(): void;
+  returnFocus?: React.RefObject<HTMLElement | null>;
+}) {
+  return (
+    <Dialog title={<bdi title={file.name}>{file.name}</bdi>} className={library.dialog}
+      onClose={onClose} closeLabel="关闭预览" dismissOnBackdrop returnFocus={returnFocus}>
+      <FilePreview embedded file={file} attachment={attachment} loading={loading}
+        failed={failed} onBack={onClose} onRetry={onRetry} />
+    </Dialog>
+  );
+}
+
+export function GeneratedFileList({
+  files, busy, blocked = false, notice, onPreview, onAdd, onDownload,
+}: {
+  files: readonly CloudGeneratedFile[];
+  busy?: Busy | null;
+  blocked?: boolean;
+  notice?: Ui["notice"];
+  onPreview(file: CloudGeneratedFile, trigger: HTMLButtonElement): void;
+  onAdd?(file: CloudGeneratedFile): void;
+  onDownload?(file: CloudGeneratedFile): void;
+}) {
+  return (
+    <ul className={styles.list} aria-label="生成的文件">
+      {files.map(file => {
+        const Icon = fileIcon(file.name, file.kind);
+        const ext = fileExtension(file.name);
+        const action = busy?.id === file.id ? busy.kind : undefined;
+        return (
+          <li key={file.id} className={styles.row}>
+            <Button type="button" variant="ghost" className={styles.file} title={"预览 " + file.name}
+              aria-label={"预览 " + file.name} disabled={!!busy && busy.kind !== "preview"}
+              aria-disabled={blocked || undefined}
+              onClick={event => { if (!blocked) onPreview(file, event.currentTarget); }}>
+              <Icon aria-hidden />
+              <span>
+                <bdi>{file.name}</bdi>
+                <small>{ext && ext + " · "}{formatBytes(file.sizeBytes)}</small>
+              </span>
+            </Button>
+            {onAdd && (
+              <IconButton type="button" title="加入当前草稿" aria-label={"将 " + file.name + " 加入当前草稿"}
+                disabled={blocked} loading={action === "attach"} onClick={() => onAdd(file)}>
+                <Plus aria-hidden />
+              </IconButton>
+            )}
+            {onDownload && (
+              <IconButton type="button" title="下载文件" aria-label={"下载 " + file.name}
+                disabled={blocked} loading={action === "download"} onClick={() => onDownload(file)}>
+                <Download aria-hidden />
+              </IconButton>
+            )}
+            {notice?.id === file.id && <span role="alert" className={styles.notice}>{notice.text}</span>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

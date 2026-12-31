@@ -1,6 +1,13 @@
 /// <reference types="vite/client" />
 import { useId, useState, type ReactNode } from "react";
 import type { LocalTask } from "@best/desktop-sdk";
+import { Button } from "@best/ui/button";
+import {
+  ChatActivityGroup,
+  ChatActivityList,
+  ChatActivityRepeat,
+  activityStateLabels as stepStates,
+} from "@best/workspace/chat-activity";
 import { ReasoningSummary } from "@best/workspace";
 import {
   Brain,
@@ -11,6 +18,7 @@ import {
   FolderOpen,
   LoaderCircle,
   Minimize2,
+  MessageSquare,
   Search,
   Terminal,
   Wrench,
@@ -30,57 +38,10 @@ export const actionIcons = {
   compact: Minimize2,
   diff: FileDiff,
   summary: Brain,
+  background: MessageSquare,
 };
 
-export const stepStates = {
-  pending: "等待中",
-  running: "执行中",
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已取消",
-  interrupted: "已中断",
-};
-
-function heading(steps: ExecutionStep[]) {
-  const calls = steps.filter(
-    ({ action }) => action !== "summary" && action !== "diff",
-  );
-  const active =
-    calls.findLast((s) => s.state === "running") ??
-    calls.find((s) => s.state === "pending");
-  const failed = calls.filter((s) => s.state === "failed").length;
-  const stopped = calls.find(
-    (s) => s.state === "cancelled" || s.state === "interrupted",
-  )?.state;
-  let label;
-  if (active) {
-    label =
-      (active.state === "running" ? "正在" : "等待") +
-      actionLabels[active.action];
-    if (calls.length > 1) label += " · 共 " + calls.length + " 步";
-  } else if (calls.length === 1 && (failed || stopped)) {
-    label =
-      actionLabels[calls[0].action] + (stopped ? stepStates[stopped] : "失败");
-  } else if (failed) {
-    label = calls.length + " 个步骤，" + failed + " 个失败";
-  } else if (stopped) {
-    label = calls.length + " 个步骤，" + stepStates[stopped];
-  } else if (!calls.length) {
-    label = [...new Set(steps.map((s) => actionLabels[s.action]))].join("与");
-  } else if (calls.length === 1) {
-    const call = calls[0];
-    label =
-      (call.state === "completed" ? "已" : "") + actionLabels[call.action];
-  } else {
-    const actions = [...new Set(calls.map((s) => actionLabels[s.action]))];
-    label =
-      (calls.every((s) => s.state === "completed") ? "已完成 " : "") +
-      calls.length +
-      " 个步骤";
-    label += " · " + actions.slice(0, 3).join("、") + (actions.length > 3 ? "等" : "");
-  }
-  return { label, active, problem: !!(failed || stopped) };
-}
+export { stepStates };
 
 function Step({ item, ordinal, holdOpen }: { item: ExecutionStep; ordinal?: number; holdOpen(): void }) {
   const { action, state, title, output, note, command } = item;
@@ -133,16 +94,11 @@ function RepeatedStep({ series, holdOpen }: { series: StepSeries; holdOpen(): vo
   const { entries, label } = series;
   const action = entries[0].step.action;
   const Icon = actionIcons[action];
-  const failed = entries.filter(({ step }) => step.state === "failed").length;
-  const state = entries.find(({ step }) => step.state === "running")?.step.state ??
-    entries.find(({ step }) => step.state === "pending")?.step.state ??
-    entries.find(({ step }) => step.state && step.state !== "completed")?.step.state ??
-    (entries.every(({ step }) => step.state === "completed") ? "completed" : undefined);
   const title = display(label);
   return (
-    <li>
-      <button
-        type="button"
+    <li className={styles.repeat}>
+      <Button
+        variant="ghost"
         data-step-group={action}
         className={styles.series}
         aria-expanded={open}
@@ -155,11 +111,9 @@ function RepeatedStep({ series, holdOpen }: { series: StepSeries; holdOpen(): vo
         <Icon aria-hidden />
         <bdi title={title}>{title}</bdi>
         <span>· {entries.length} 次</span>
-        {!!failed && <span data-state="failed">{failed} 次失败</span>}
-        {state && state !== "failed" && (!failed || state === "running" || state === "pending") &&
-          <span data-state={state}>{stepStates[state]}</span>}
+        <ChatActivityRepeat states={entries.map(({ step }) => step.state ?? "unknown")} />
         <ChevronRight aria-hidden />
-      </button>
+      </Button>
       <ol id={id} className={styles.details} hidden={!open}>
         {open && entries.map(({ step, ordinal }) => (
           <Step key={step.seq} item={step} ordinal={ordinal} holdOpen={holdOpen} />
@@ -271,6 +225,20 @@ export function ActivityGroup({
   // and translation never receives the command, output or a following reply.
   for (let start = 0; start < steps.length;) {
     const step = steps[start];
+    if (step.action === "background") {
+      const pending = step.state === "running" || step.state === "pending";
+      const Icon = pending ? LoaderCircle : MessageSquare;
+      groups.push(
+        <div key={step.seq} className={styles.wake} role="status" data-wake={step.state}>
+          <Icon aria-hidden className={pending ? styles.spinner : undefined} size={13} />
+          {step.state === "pending" ? "等待后台回复" :
+            step.state === "running" ? "正在接收后台回复" :
+              step.state === "completed" ? "后台回复" : "后台回复已中断"}
+        </div>,
+      );
+      start++;
+      continue;
+    }
     if (compactRows && step.action === "compact") {
       groups.push(
         <CompactionRow key={step.seq} state={step.state} text={step.title} />,
@@ -282,6 +250,7 @@ export function ActivityGroup({
     let end = start + 1;
     while (
       end < steps.length &&
+      steps[end].action !== "background" &&
       (steps[end].action === "summary") === summary &&
       !(compactRows && steps[end].action === "compact")
     ) end++;
@@ -312,48 +281,32 @@ export function ActivityGroup({
 }
 
 function ToolGroup({ steps, completed, latestCommand }: GroupProps) {
-  const [manual, setManual] = useState<boolean>();
-  const holdOpen = () => setManual(true);
-  const id = useId();
-  const { label, active, problem } = heading(steps);
   const command = steps.findLast(isCommand);
-  const open = manual ?? (!command && (!completed || problem));
-  const preview = !open && command && command.seq === latestCommand
-    ? display(command.title.trim().replace(/\s+/g, " "))
-    : undefined;
+  const calls = steps.filter((step) => step.action !== "diff");
   return (
-    <section
-      className={styles.group}
-      data-activity-group=""
-      data-problem={problem}
+    <ChatActivityGroup
+      steps={calls.length
+        ? calls.map(({ action, state }) => ({
+            state: state ?? "unknown",
+            label: actionLabels[action],
+          }))
+        : [{ state: "unknown", label: actionLabels.diff }]}
+      command={!!command}
+      commandPreview={command && command.seq === latestCommand
+        ? display(command.title.trim().replace(/\s+/g, " "))
+        : undefined}
+      defaultOpen={!command && !completed ? true : undefined}
     >
-      <button
-        type="button"
-        className={styles.toggle}
-        data-activity-trigger=""
-        aria-label={"执行过程，" + label + (preview ? "，" + preview : "")}
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setManual(!open)}
-      >
-        {active ? (
-          <LoaderCircle aria-hidden className={styles.spinner} />
-        ) : (
-          problem ? <CircleAlert aria-hidden /> : command && <Terminal aria-hidden />
-        )}
-        <span>{label}</span>
-        {preview && <code className={styles.latest} data-latest-command="">{preview}</code>}
-        <ChevronRight aria-hidden />
-      </button>
-      <ol id={id} className={styles.steps} hidden={!open}>
-        {open &&
-          groupSteps(steps).map((series) => {
+      {(holdOpen) => (
+        <ChatActivityList>
+          {groupSteps(steps).map((series) => {
             const first = series.entries[0].step;
             return series.entries.length === 1
               ? <Step key={first.seq} item={first} holdOpen={holdOpen} />
               : <RepeatedStep key={first.seq} series={series} holdOpen={holdOpen} />;
           })}
-      </ol>
-    </section>
+        </ChatActivityList>
+      )}
+    </ChatActivityGroup>
   );
 }

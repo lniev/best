@@ -1,6 +1,10 @@
 "use client";
 
+import { Button } from "@best/ui/button";
+import { FeedbackState } from "@best/workspace/feedback";
+import Image from "next/image";
 import Link from "next/link";
+import appIcon from "../icon.svg";
 import { useRef, useState } from "react";
 import { useSession } from "../query-provider";
 
@@ -32,23 +36,17 @@ export default function Account() {
   }
 
   return (
-    <header className="flex w-full flex-wrap items-center justify-between gap-3 border-b border-zinc-200 pb-5 text-sm dark:border-zinc-800">
+    <header className="flex w-full flex-wrap items-center justify-between gap-3 pt-8 text-sm sm:pt-12">
       <span className="flex items-center gap-2">
-        <strong className="text-xl tracking-tight">Best</strong> 用户端
+        <Image src={appIcon} alt="" width={32} height={32} unoptimized />
+        <strong className="text-lg tracking-tight">Everon</strong>
       </span>
       {session.status === "loading" && (
-        <span role="status">正在恢复登录状态…</span>
+        <FeedbackState compact tone="loading" title="正在恢复登录状态…" />
       )}
       {session.status === "error" && (
-        <span role="alert">
-          暂时无法恢复登录状态，
-          <button
-            className="cursor-pointer underline"
-            onClick={() => auth?.restore()}
-          >
-            重试
-          </button>
-        </span>
+        <FeedbackState compact tone="error" title="暂时无法恢复登录状态"
+          actions={<Button variant="outline" type="button" onClick={() => auth?.restore()}>重试</Button>} />
       )}
       {(session.status === "anonymous" || session.status === "error") && (
         <Link
@@ -65,27 +63,12 @@ export default function Account() {
               当前账号{" "}
               <bdi className="font-medium">{session.user.username}</bdi>
             </span>
-            <Link
-              href="/chat"
-              className="shrink-0 rounded-full bg-foreground px-4 py-2 font-medium text-background hover:opacity-80"
-            >
-              进入聊天
-            </Link>
-            <button
-              className="shrink-0 cursor-pointer rounded-full border border-zinc-300 px-4 py-2 hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-900"
-              onClick={logout}
-              disabled={busy}
-            >
+            <Button type="button" variant="outline" loading={busy} onClick={logout}>
               {busy ? "正在退出…" : "退出登录"}
-            </button>
+            </Button>
           </div>
           {failure?.session === session && (
-            <p
-              role="alert"
-              className="w-full text-right text-red-600 dark:text-red-400"
-            >
-              {failure.message}
-            </p>
+            <FeedbackState compact tone="error" title={failure.message} />
           )}
         </>
       )}

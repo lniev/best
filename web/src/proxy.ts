@@ -22,7 +22,7 @@ export function proxy(request: NextRequest) {
   );
   if (!web) return rejectApi(503);
   if (headers.get("host")?.toLowerCase() !== web.host) {
-    return new Response(`请通过 ${web.origin} 访问 Best 用户端。`, {
+    return new Response(`请通过 ${web.origin} 访问 Everon 用户端。`, {
       status: 421,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });

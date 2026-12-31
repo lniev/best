@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
+import { Button, IconButton } from "@best/ui/button";
 import { BookOpen, X, ChevronDown } from "lucide-react";
 import type { LocalSkillSummary, LocalTask } from "@best/contracts";
 import { useLocalSkills } from "@best/workspace/context";
@@ -48,17 +49,17 @@ function SkillBar({
         ) : skipped ? (
           <>
             <span className={styles.tag}>本轮不自动使用技能</span>
-            <button
+            <Button variant="outline"
               type="button"
               className={styles.restore}
               onClick={reset}
               disabled={disabled}
             >
               恢复
-            </button>
+            </Button>
           </>
         ) : automatic ? (
-          <button
+          <Button variant="ghost"
             type="button"
             className={styles.chip}
             title={
@@ -77,13 +78,13 @@ function SkillBar({
             <small className={styles.source}>
               {automatic.sources.join("、")}
             </small>
-          </button>
+          </Button>
         ) : null}
         {suggestions.length > 0 ? (
           <>
             <span className={styles.tag}>推荐技能</span>
             {suggestions.map((row) => (
-              <button
+              <Button variant="ghost"
                 key={row.id}
                 type="button"
                 className={styles.chip}
@@ -97,13 +98,13 @@ function SkillBar({
                 <small className={styles.source}>
                   {row.sources.join("、")}
                 </small>
-              </button>
+              </Button>
             ))}
           </>
         ) : null}
       </div>
       {manual && (
-        <button
+        <IconButton
           type="button"
           className={styles.close}
           aria-label="移除技能"
@@ -111,10 +112,10 @@ function SkillBar({
           disabled={disabled}
         >
           <X aria-hidden="true" size={14} />
-        </button>
+        </IconButton>
       )}
       {!manual && !skipped && (
-        <button
+        <IconButton
           type="button"
           className={styles.close}
           title="本轮关闭推荐和自动匹配"
@@ -123,7 +124,7 @@ function SkillBar({
           disabled={disabled}
         >
           <X aria-hidden="true" size={14} />
-        </button>
+        </IconButton>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@best/ui/button";
 import { Expand, Image as ImageIcon } from "lucide-react";
 import type { LocalTask, TaskImage } from "@best/desktop-sdk";
 import { formatBytesOneDecimal } from "./chat-link-preview";
@@ -87,9 +88,9 @@ function ImageList({ host, task }: { host: Host; task: LocalTask }) {
       <div className={styles.missing} role="status">
         <ImageIcon size={15} aria-hidden />
         原图已移动、已删除或暂时无法预览
-        <button type="button" onClick={() => setUnavailable(false)}>
+        <Button variant="ghost" type="button" onClick={() => setUnavailable(false)}>
           重试
-        </button>
+        </Button>
       </div>
     );
   if (!groups) return <span ref={anchor} hidden />;
@@ -166,8 +167,9 @@ function ImageTile({
 
   return (
     <div className={styles.tile}>
-      <button
+      <Button variant="ghost"
         className={styles.preview}
+        aria-haspopup="dialog"
         ref={target}
         data-image-preview={path}
         type="button"
@@ -189,7 +191,7 @@ function ImageTile({
           <ImageIcon aria-hidden />
         )}
         <Expand aria-hidden className={styles.expand} />
-      </button>
+      </Button>
       <div className={styles.info}>
         <div>
           <bdi title={path}>{imageName(path)}</bdi>
@@ -200,7 +202,7 @@ function ImageTile({
             {images.map((item, i) => {
               const format = imageFormat(item.path);
               return (
-                <button
+                <Button variant="ghost"
                   key={item.path}
                   type="button"
                   disabled={disabled}
@@ -214,7 +216,7 @@ function ImageTile({
                   }}
                 >
                   {format.toUpperCase()}
-                </button>
+                </Button>
               );
             })}
           </div>

@@ -2,35 +2,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin-block-start: 6px;
-  color: var(--message-muted, var(--label));
-  font-size: 12px;
-  line-height: 1.6;
+  gap: var(--ev-space-1) var(--ev-space-2);
+  margin-block-start: var(--ev-space-2);
+  color: var(--message-muted, var(--ev-text-secondary));
+  font: var(--ev-type-caption);
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.translation button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 5px;
-  min-height: 26px;
-  font: inherit;
-  color: inherit;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-}
-.translation button:hover,
-.translation button.confirm {
-  color: var(--message-ink, var(--text));
-  background: var(--hover);
-}
-.translation button.confirm:hover {
-  background: var(--select);
-}
-.translation button:focus-visible {
-  outline: 2px solid var(--ring);
 }

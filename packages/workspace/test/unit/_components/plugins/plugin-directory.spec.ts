@@ -79,7 +79,7 @@ const management: PluginManagement = {
 };
 
 function Directory({ state }: { state: PluginManagement }) {
-  const directory = usePluginDirectory("101", false, useRef(null), state);
+  const directory = usePluginDirectory("101", useRef(null), state);
   return directory
     ? createElement(
         "div",
@@ -140,6 +140,25 @@ test("loading, empty, failed and retained snapshots remain distinct", () => {
   assert.match(render({ error: "刷新失败" }), /刷新失败.*重试.*打开应用/);
 });
 
+test("the application drawer keeps its submit button tied to the editable form", () => {
+  const html = renderToStaticMarkup(
+    createElement(PluginDialog, {
+      panel: { mode: "create" },
+      management,
+      data,
+      close: unexpected,
+      saved: unexpected,
+    }),
+  );
+  const form = html.match(/<form[^>]* id="([^"]+)"/)?.[1];
+  assert.ok(form);
+  assert.match(html, /data-size="drawer"/);
+  assert.match(html, /aria-label="关闭应用编辑器"/);
+  assert.match(html, /<button[^>]*type="submit"[^>]*>保存<\/button>/);
+  assert.ok(html.includes('form="' + form + '"'));
+  assert.doesNotMatch(html, /<iframe|href=|src=/);
+});
+
 test("stale edit and removal retain the original address but cannot commit over another version", () => {
   for (const mode of ["edit", "remove"] as const) {
     const newer = { ...data, list: [{ ...item, version: 2, name: "更新" }] };
@@ -148,7 +167,6 @@ test("stale edit and removal retain the original address but cannot commit over 
         panel: { mode, item },
         management: { ...management, data: newer },
         data: newer,
-        mobile: true,
         close: unexpected,
         saved: unexpected,
       }),
@@ -284,7 +302,6 @@ function renderPackage(
       panel,
       management: { ...management, data, packageSupported: supported },
       data,
-      mobile: true,
       close: unexpected,
       open: unexpected,
       saved: unexpected,
@@ -604,7 +621,6 @@ test("only a matching management snapshot enables imports and reveals declaratio
         },
         management: { ...management, data, catalogV2: snapshot },
         data,
-        mobile: false,
         close: unexpected,
         open: unexpected,
         saved: unexpected,

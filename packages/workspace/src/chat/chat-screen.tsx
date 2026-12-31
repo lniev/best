@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Button } from "@best/ui/button";
+import { FeedbackState } from "../_components/feedback";
 import { useSession } from "../session";
 import { useWorkspaceMcp } from "../_hooks/use-workspace-mcp";
 import type { PluginHost } from "../_lib/plugin-host";
@@ -54,21 +56,15 @@ export function ChatScreen({
 
   if (session.status === "error") {
     return (
-      <p role="alert" className="m-auto">
-        暂时无法恢复登录状态，
-        <button className="underline" onClick={() => auth?.restore()}>
-          重试
-        </button>
-      </p>
+      <FeedbackState tone="error" className="m-auto" title="暂时无法恢复登录状态"
+        description="请检查网络和服务连接，然后重试。"
+        actions={<Button type="button" variant="outline" onClick={() => auth?.restore()}>重试</Button>} />
     );
   }
   if (!services || session.status !== "authenticated") {
     return (
-      <p role="status" className="m-auto">
-        {session.status === "anonymous"
-          ? "正在前往登录页…"
-          : "正在恢复登录状态…"}
-      </p>
+      <FeedbackState tone="loading" className="m-auto"
+        title={session.status === "anonymous" ? "正在前往登录页…" : "正在恢复登录状态…"} />
     );
   }
 

@@ -1,0 +1,62 @@
+.chat {
+  --column: 708px;
+  --inset: 0px;
+  max-width: calc(var(--column) + 2 * var(--ev-space-5));
+  margin-inline: auto;
+  padding: 0 var(--ev-space-5) var(--ev-space-5);
+  font: var(--ev-type-body);
+}
+.chat :is(strong, .approval) > svg {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  flex: none;
+}
+.step {
+  display: flex;
+  gap: var(--ev-control-gap);
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: var(--ev-row-height);
+  font: var(--ev-type-control);
+}
+.step span {
+  margin-inline-start: auto;
+  font: var(--ev-type-caption);
+}
+.step[data-state="failed"] span { color: var(--ev-danger); }
+.step[data-state="running"] span { color: var(--ev-progress); }
+.mode {
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ev-text-secondary);
+}
+.attachment {
+  align-self: start;
+  margin-bottom: var(--ev-space-2);
+}
+.approval {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ev-control-gap);
+  padding: var(--ev-space-3);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-panel);
+  background: var(--ev-surface-subtle);
+}
+.approval strong,
+.approval p {
+  flex-basis: 100%;
+  font: var(--ev-type-control);
+}
+.approval strong {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-2);
+  color: var(--ev-warning);
+}
+@container sample (max-width: 380px) {
+  .chat { padding: 0 var(--ev-space-3) var(--ev-space-3); }
+}

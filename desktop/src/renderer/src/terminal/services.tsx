@@ -1,4 +1,11 @@
-import { FileText, RefreshCw, RotateCw, Square, X } from "lucide-react";
+import { Ellipsis, FileText, RefreshCw, RotateCw, Unlink, X } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { Menu } from "@best/ui/menu";
+import { Dialog } from "@best/ui/dialog";
+import { ManagementNotice } from "@best/workspace/management";
+import { PanelFacts } from "@best/workspace/tool-panel";
+import { TerminalOutput, TerminalServiceRow } from "@best/workspace/tools/terminal";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   devServiceRequestSchema,
@@ -15,14 +22,6 @@ type Props = {
 };
 
 type Mutation = Extract<DevServiceRequest, { op: "register" | "restart" | "forget" }>;
-
-const STATE_LABEL: Record<DevService["state"], string> = {
-  running: "运行中",
-  stopped: "已停止",
-  starting: "启动中",
-  occupied: "端口被占用",
-  failed: "启动失败",
-};
 
 const ACTIVITY = {
   list: "正在查找服务…",
@@ -61,6 +60,13 @@ export default function ServicesPanel({ projectId, bridge }: Props) {
   const [logId, setLogId] = useState<string>();
   const [log, setLog] = useState<LogState>({ loading: false });
   const formId = useId();
+  const commandInput = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const dialogTrigger = useRef<HTMLButtonElement | null>(null);
+  const restore = useRef<HTMLButtonElement | null>(null);
+  const logsButton = useRef<HTMLButtonElement | null>(null);
+  const logRegion = useId();
 
   // Call a mutation synchronously from the user's gesture. Even when its
   // result is uncertain, only the read-only list may be requested again.
@@ -69,6 +75,9 @@ export default function ServicesPanel({ projectId, bridge }: Props) {
       if (operation.current) return;
       const current = Symbol();
       operation.current = current;
+      if (document.activeElement instanceof HTMLButtonElement &&
+          refreshButton.current?.closest("section")?.contains(document.activeElement))
+        restore.current = document.activeElement;
       setPending(action?.op ?? "list");
       setError(undefined);
       setMessage(undefined);
@@ -193,6 +202,7 @@ export default function ServicesPanel({ projectId, bridge }: Props) {
       /[\p{Cf}\u2028\u2029]/u.test(command)
     ) {
       setFormError("请输入不超过 4096 个字符的单行启动命令，不含控制字符。");
+      commandInput.current?.focus();
       return;
     }
     void refresh(action);
@@ -203,6 +213,7 @@ export default function ServicesPanel({ projectId, bridge }: Props) {
       logRequest.current = null;
       setLogId(undefined);
       setLog({ loading: false });
+      logsButton.current?.focus({ preventScroll: true });
       return;
     }
     setLogId(service.id);
@@ -211,252 +222,242 @@ export default function ServicesPanel({ projectId, bridge }: Props) {
 
   const busyAny = pending !== undefined;
 
+  const registering = services?.find(s => s.source === "external" && s.id === expandedId);
+  const forgetting = services?.find(s => s.source === "managed" && s.id === forgetId);
+
+  // Refresh can replace a row or temporarily disable its trigger. Only restore
+  // focus when it has not moved elsewhere during the roundtrip.
+  useLayoutEffect(() => {
+    if (busyAny || !restore.current) return;
+    const previous = restore.current;
+    restore.current = null;
+    if (registering) {
+      commandInput.current?.focus();
+    } else if (document.activeElement === document.body) {
+      const target = previous.isConnected && !previous.disabled ? previous : refreshButton.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [busyAny, registering]);
+
   return (
     <section className={styles.services} aria-label="项目服务">
       <div className={styles.toolbar}>
         <span role="status">
           {pending ? ACTIVITY[pending] : "项目服务" + (services ? " · " + services.length : "")}
         </span>
-        <button type="button" disabled={busyAny} onClick={() => void refresh()}>
-          <RefreshCw size={12} aria-hidden />
-          刷新
-        </button>
+        <Button
+          type="button"
+          ref={refreshButton}
+          variant="ghost"
+          disabled={busyAny}
+          loading={pending === "list"}
+          onClick={() => void refresh()}
+        >
+          <RefreshCw aria-hidden />刷新
+        </Button>
       </div>
       <div className={styles.scroll}>
-        {error && (
-          <div role="alert" className={styles.error}>
-            {error}
-          </div>
-        )}
-        {message && (
-          <div role="status" className={styles.notice}>
-            {message}
-          </div>
-        )}
+        {error && !registering && <ManagementNotice tone="danger">{error}</ManagementNotice>}
+        {message && <ManagementNotice tone="success">{message}</ManagementNotice>}
         {services?.length === 0 && (
-          <div className={styles.message}>暂无服务。在项目目录中启动开发服务后，点击刷新。</div>
+          <ManagementNotice>暂无服务。在项目目录中启动开发服务后，点击刷新。</ManagementNotice>
         )}
         {services && services.length > 0 && (
           <ul className={styles.list}>
-            {services.map((service) => {
+            {services.map(service => {
               const managed = service.source === "managed";
-              const canRestart =
-                managed && service.state !== "occupied" && service.state !== "starting" && !busyAny;
-              const formOpen = !managed && expandedId === service.id;
+              const canRestart = service.state !== "occupied" && service.state !== "starting";
               const logsShown = managed && service.canReadLogs && logId === service.id;
               return (
-                <li key={service.id} data-service-port={service.port} className={styles.item}>
-                  <div className={styles.row}>
-                    <div className={styles.summary}>
-                      <bdi className={styles.name}>{service.name}</bdi>
-                      <span className={styles.port}>端口 {service.port}</span>
-                      <span className={styles.meta} data-state={service.state}>
-                        {STATE_LABEL[service.state] ?? service.state}
-                      </span>
-                      <span className={styles.source}>{managed ? "已登记" : "外部进程"}</span>
-                      <bdi className={styles.cwd} title={service.cwd}>
-                        {service.cwd}
-                      </bdi>
-                      {service.command && (
-                        <bdi className={styles.command} title={service.command}>
-                          {managed ? "启动命令" : "可执行文件"} · {service.command}
-                        </bdi>
-                      )}
-                    </div>
-                    <div className={styles.actions}>
-                      {!managed && (
-                        <button
+                <li key={service.id} data-service-port={service.port}>
+                  <TerminalServiceRow service={service} actions={
+                    <>
+                      {!managed ? (
+                        <Button
                           type="button"
-                          aria-expanded={formOpen}
-                          aria-controls={formOpen ? formId : undefined}
+                          variant="outline"
+                          aria-haspopup="dialog"
                           disabled={busyAny}
-                          onClick={() => toggleRegister(service)}
+                          onClick={event => {
+                            dialogTrigger.current = event.currentTarget;
+                            setError(undefined);
+                            toggleRegister(service);
+                          }}
                         >
                           登记
-                        </button>
-                      )}
-                      {managed && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={!canRestart}
-                            title={canRestart ? undefined : "端口被占用或启动中时不可重启"}
-                            onClick={() =>
-                              void refresh({
-                                op: "restart",
-                                projectId,
-                                serviceId: service.id,
-                              })
-                            }
-                          >
-                            <RotateCw size={12} aria-hidden />
-                            重启
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyAny}
-                            aria-expanded={forgetId === service.id}
-                            onClick={() =>
-                              setForgetId(forgetId === service.id ? undefined : service.id)
-                            }
-                          >
-                            <Square size={12} aria-hidden />
-                            取消托管
-                          </button>
-                        </>
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={!canRestart || busyAny}
+                          title={canRestart ? undefined : "端口被占用或启动中时不可重启"}
+                          onClick={() => void refresh({ op: "restart", projectId, serviceId: service.id })}
+                        >
+                          <RotateCw aria-hidden />重启
+                        </Button>
                       )}
                       {managed && service.canReadLogs ? (
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
                           aria-expanded={logsShown}
+                          aria-controls={logsShown ? logRegion : undefined}
                           disabled={busyAny}
-                          onClick={() => toggleLogs(service)}
+                          onClick={event => {
+                            logsButton.current = event.currentTarget;
+                            toggleLogs(service);
+                          }}
                         >
-                          {logsShown ? (
-                            <X size={12} aria-hidden />
-                          ) : (
-                            <FileText size={12} aria-hidden />
-                          )}
+                          {logsShown ? <X aria-hidden /> : <FileText aria-hidden />}
                           {logsShown ? "关闭日志" : "日志"}
-                        </button>
+                        </Button>
                       ) : (
-                        <span className={styles.hint} title="仅可读取由 Best 启动后收集的输出">
+                        <span className={styles.hint} title="仅可读取由 Everon 启动后收集的输出">
                           日志不可用
                         </span>
                       )}
-                    </div>
-                  </div>
-                  {managed && forgetId === service.id && (
-                    <div className={styles.confirm} role="group" aria-label="取消托管确认">
-                      <p>
-                        取消后会移除端口 {service.port} 的登记，并停止由 Best
-                        启动的服务。外部进程不受影响。
-                      </p>
-                      <button
-                        type="button"
-                        disabled={busyAny}
-                        onClick={() =>
-                          void refresh({ op: "forget", projectId, serviceId: service.id })
-                        }
-                      >
-                        确认取消托管
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyAny}
-                        onClick={() => setForgetId(undefined)}
-                      >
-                        返回
-                      </button>
-                    </div>
-                  )}
-                  {formOpen && (
-                    <form
-                      id={formId}
-                      className={styles.form}
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        submitRegister(service);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") {
-                          event.preventDefault();
-                          toggleRegister(service);
-                        }
-                      }}
-                    >
-                      <div className={styles.field}>
-                        <span>工作目录</span>
-                        <output>{service.cwd}</output>
-                      </div>
-                      <div className={styles.field}>
-                        <span>端口</span>
-                        <output>{service.port}</output>
-                      </div>
-                      <label className={styles.field}>
-                        <span>启动命令</span>
-                        <input
-                          aria-label="启动命令"
-                          autoFocus
-                          className={styles["command-input"]}
-                          type="text"
-                          value={command}
-                          onPaste={(event) => {
-                            if (
-                              /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(
-                                event.clipboardData.getData("text/plain"),
-                              )
-                            ) {
-                              event.preventDefault();
-                              setFormError("粘贴已拦截，请使用不含控制字符的单行命令。");
-                            }
-                          }}
-                          onChange={(event) => {
-                            setCommand(event.target.value);
-                            setFormError(undefined);
-                          }}
-                          placeholder="输入实际启动命令"
-                          autoComplete="off"
-                          autoCorrect="off"
-                          autoCapitalize="off"
-                          spellCheck={false}
-                          disabled={busyAny}
-                        />
-                      </label>
-                      <div className={styles.notice}>
-                        请填写实际启动命令，勿含密钥。登记不会中断当前服务。授权后，本项目的 Agent
-                        可直接停止服务，并用你当前的账号在登记目录运行这条命令。
-                      </div>
-                      {formError && <div role="alert">{formError}</div>}
-                      <div className={styles["form-actions"]}>
-                        <button type="submit" disabled={busyAny || !command.trim() || !!formError}>
-                          确认登记
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyAny}
-                          onClick={() => toggleRegister(service)}
-                        >
-                          取消
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                  {logsShown && (
-                    <div className={styles.logs} ref={logPanel}>
-                      <div className={styles["logs-bar"]}>
-                        <span>{service.name} 的日志</span>
-                        <button
-                          type="button"
-                          disabled={busyAny || log.loading}
-                          onClick={() => void loadLogs(service.id)}
-                        >
-                          <RefreshCw size={12} aria-hidden />
-                          刷新日志
-                        </button>
-                        <button type="button" onClick={() => toggleLogs(service)}>
-                          <X size={12} aria-hidden />
-                          关闭
-                        </button>
-                      </div>
-                      {log.error && (
-                        <div role="alert" className={styles["log-error"]}>
-                          {log.error}
-                        </div>
+                      {managed && (
+                        <Menu.Root onOpenChange={(open, details) => {
+                          if (open && details.trigger instanceof HTMLButtonElement)
+                            dialogTrigger.current = details.trigger;
+                        }}>
+                          <Menu.Trigger
+                            render={<IconButton type="button" aria-label={"管理服务 " + service.name} />}
+                            disabled={busyAny}
+                            title="更多操作"
+                          >
+                            <Ellipsis aria-hidden />
+                          </Menu.Trigger>
+                          <Menu.Content aria-label="服务操作" positioner={{ align: "end" }}
+                            finalFocus={() => !document.querySelector("dialog[open]")}>
+                            <Menu.Item tone="danger" onClick={() => setForgetId(service.id)}>
+                              <Unlink aria-hidden />取消托管
+                            </Menu.Item>
+                          </Menu.Content>
+                        </Menu.Root>
                       )}
-                      <pre ref={logOutput} role="region" aria-label="服务日志" tabIndex={0}>
-                        {log.loading
-                          ? "正在读取日志…"
-                          : log.output || (log.error ? "" : "暂无日志输出。")}
-                      </pre>
-                    </div>
-                  )}
+                    </>
+                  }>
+                    {logsShown && (
+                      <div className={styles.logs} ref={logPanel} id={logRegion} onKeyDown={event => {
+                        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing)
+                          return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        toggleLogs(service);
+                      }}>
+                        <div className={styles.toolbar}>
+                          <span>{service.name} 的日志</span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={busyAny || log.loading}
+                            loading={log.loading}
+                            onClick={() => void loadLogs(service.id)}
+                          >
+                            <RefreshCw aria-hidden />刷新日志
+                          </Button>
+                          <IconButton type="button" aria-label="关闭" title="关闭日志" onClick={() => toggleLogs(service)}>
+                            <X aria-hidden />
+                          </IconButton>
+                        </div>
+                        {log.error && <ManagementNotice tone="danger">{log.error}</ManagementNotice>}
+                        <TerminalOutput outputRef={logOutput} label="服务日志">
+                          {log.loading ? "正在读取日志…" : log.output || (log.error ? "" : "暂无日志输出。")}
+                        </TerminalOutput>
+                      </div>
+                    )}
+                  </TerminalServiceRow>
                 </li>
               );
             })}
           </ul>
         )}
       </div>
+      {forgetting && (
+        <Dialog
+          title="取消托管？"
+          size="sm"
+          busy={busyAny}
+          initialFocus={cancel}
+          returnFocus={dialogTrigger}
+          showClose={false}
+          onClose={() => setForgetId(undefined)}
+          description={
+            <>取消后会移除「<bdi>{forgetting.name}</bdi>」的端口 {forgetting.port} 登记，并停止由 Everon 启动的服务。外部进程不受影响。</>
+          }
+          footer={
+            <>
+              <Button ref={cancel} type="button" variant="outline" onClick={() => setForgetId(undefined)}>返回</Button>
+              <Button type="button" variant="destructive" disabled={busyAny}
+                onClick={() => void refresh({ op: "forget", projectId, serviceId: forgetting.id })}>
+                确认取消托管
+              </Button>
+            </>
+          }
+        />
+      )}
+      {registering && (
+        <Dialog
+          title="登记项目服务"
+          initialFocus={commandInput}
+          returnFocus={dialogTrigger}
+          busy={busyAny}
+          onClose={() => toggleRegister(registering)}
+          footer={
+            <>
+              <Button type="button" variant="outline" disabled={busyAny}
+                onClick={() => toggleRegister(registering)}>取消</Button>
+              <Button type="submit" form={formId} loading={busyAny}
+                disabled={!command.trim() || !!formError}>确认登记</Button>
+            </>
+          }
+        >
+          <form id={formId} className={styles.form} onSubmit={event => {
+            event.preventDefault();
+            submitRegister(registering);
+          }}>
+            <PanelFacts>
+              <dt>服务</dt><dd><bdi>{registering.name}</bdi></dd>
+              <dt>工作目录</dt><dd><bdi>{registering.cwd}</bdi></dd>
+              <dt>端口</dt><dd>{registering.port}</dd>
+            </PanelFacts>
+            <label className={styles.field}>
+              启动命令
+              <Input
+                ref={commandInput}
+                type="text"
+                value={command}
+                aria-invalid={!!formError}
+                aria-describedby={formError ? formId + "-error" : formId + "-hint"}
+                onPaste={event => {
+                  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(event.clipboardData.getData("text/plain"))) {
+                    event.preventDefault();
+                    setFormError("粘贴已拦截，请使用不含控制字符的单行命令。");
+                  }
+                }}
+                onChange={event => {
+                  setCommand(event.target.value);
+                  setFormError(undefined);
+                }}
+                placeholder="输入实际启动命令"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                disabled={busyAny}
+              />
+            </label>
+            <p id={formId + "-hint"} className={styles.hint}>
+              请填写实际启动命令，勿含密钥。登记不会中断当前服务。授权后，本项目的 Agent
+              可直接停止服务，并用你当前的账号在登记目录运行这条命令。
+            </p>
+            {formError && <ManagementNotice tone="danger" id={formId + "-error"}>{formError}</ManagementNotice>}
+            {error && <ManagementNotice tone="danger">{error}</ManagementNotice>}
+          </form>
+        </Dialog>
+      )}
     </section>
   );
 }

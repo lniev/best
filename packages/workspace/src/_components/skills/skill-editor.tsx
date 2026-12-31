@@ -1,6 +1,8 @@
-import { useId, useRef } from "react";
-import { Menu } from "@base-ui/react/menu";
-import { Ellipsis, LockKeyhole, Trash2 } from "lucide-react";
+import { useId, useRef, type RefObject } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { ManagementSwitch } from "../management";
+import { Menu } from "@best/ui/menu";
+import { Ellipsis, Trash2 } from "lucide-react";
 import { Input } from "@best/ui/input";
 import { Textarea } from "@best/ui/textarea";
 import type { useSkills } from "./use-skills";
@@ -8,7 +10,12 @@ import type { ToolCatalog } from "./use-skill-tools";
 import { SkillResources } from "./skill-resources";
 import styles from "./skills.module.css";
 
-type EditorProps = { state: ReturnType<typeof useSkills>; tools: ToolCatalog };
+type EditorProps = {
+  state: ReturnType<typeof useSkills>;
+  tools: ToolCatalog;
+  nameRef: RefObject<HTMLInputElement | null>;
+  formId: string;
+};
 
 function SkillMenu({ onDelete }: { onDelete: () => void }) {
   const portal = useRef<HTMLDivElement>(null);
@@ -16,29 +23,28 @@ function SkillMenu({ onDelete }: { onDelete: () => void }) {
     <Menu.Root>
       <Menu.Trigger
         type="button"
-        className={styles.icon}
+        render={<IconButton aria-label="更多操作" />}
         title="更多操作"
-        aria-label="更多操作"
       >
         <Ellipsis aria-hidden />
       </Menu.Trigger>
       <div ref={portal} />
-      <Menu.Portal container={portal}>
-        <Menu.Positioner align="end" sideOffset={4} collisionPadding={8}>
-          <Menu.Popup className={styles.menu} aria-label="技能操作">
-            <Menu.Item onClick={onDelete}>
-              <Trash2 size={15} aria-hidden />
-              删除技能
-            </Menu.Item>
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
+      <Menu.Content
+        container={portal}
+        positioner={{ align: "end", sideOffset: 4 }}
+        aria-label="技能操作"
+      >
+        <Menu.Item tone="danger" onClick={onDelete}>
+          <Trash2 size={15} aria-hidden />
+          删除技能
+        </Menu.Item>
+      </Menu.Content>
     </Menu.Root>
   );
 }
 
-export function SkillEditor({ state, tools }: EditorProps) {
-  const { draft, fields, edit, creating, dirty, failure } = state;
+export function SkillEditor({ state, tools, nameRef, formId }: EditorProps) {
+  const { draft, fields, edit, creating, failure } = state;
   const id = useId();
 
   function inputProps(field: "name" | "slug" | "description" | "instructions") {
@@ -68,6 +74,7 @@ export function SkillEditor({ state, tools }: EditorProps) {
 
   return (
     <form
+      id={formId}
       className={styles.editor}
       autoComplete="off"
       noValidate
@@ -103,7 +110,11 @@ export function SkillEditor({ state, tools }: EditorProps) {
       <div className={styles.duo}>
         <div className={styles.field}>
           <label htmlFor={`${id}-name`}>名称</label>
-          <Input {...inputProps("name")} placeholder="输入技能名称" />
+          <Input
+            ref={nameRef}
+            {...inputProps("name")}
+            placeholder="输入技能名称"
+          />
           {error("name")}
         </div>
         <div className={styles.field}>
@@ -168,23 +179,21 @@ export function SkillEditor({ state, tools }: EditorProps) {
       {error("references")}
       {error("sourceVersion")}
       <div className={styles.matching}>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={draft.autoTrigger}
-          title={
-            creating
-              ? "保存时应用此设置"
-              : "立即更新自动匹配设置，不会提交表单内容"
-          }
-          aria-describedby={`${id}-privacy`}
-          className={styles.toggle}
-          disabled={state.busy}
-          onClick={() => state.toggle("autoTrigger")}
-        >
+        <div className={styles.matchSetting}>
           允许自动匹配
-          <span aria-hidden />
-        </button>
+          <ManagementSwitch
+            label="允许自动匹配"
+            checked={draft.autoTrigger}
+            title={
+              creating
+                ? "保存时应用此设置"
+                : "立即更新自动匹配设置，不会提交表单内容"
+            }
+            aria-describedby={`${id}-privacy`}
+            disabled={state.busy}
+            onCheckedChange={() => state.toggle("autoTrigger")}
+          />
+        </div>
         <p id={`${id}-privacy`}>
           选中的技能指令和按需读取的引用会发给当前会话模型。未手选时，只有已启用且允许自动匹配的技能才会参与。
           当候选较多、需要 Zev
@@ -196,28 +205,12 @@ export function SkillEditor({ state, tools }: EditorProps) {
         <p role="alert" className={styles.error}>
           {failure.message}
           {state.stale && (
-            <button type="button" onClick={state.reload}>
+            <Button type="button" variant="link" onClick={state.reload}>
               重新加载
-            </button>
+            </Button>
           )}
         </p>
       )}
-      <div className={styles.footer}>
-        <span role="status">
-          <LockKeyhole size={13} aria-hidden />
-          {state.saved ? "已保存 · " : dirty ? "未保存 · " : ""}当前账号
-        </span>
-        <button type="button" onClick={state.cancel} disabled={state.busy}>
-          {state.saved && !dirty ? "完成" : "取消"}
-        </button>
-        <button
-          type="submit"
-          className={styles.primary}
-          disabled={state.busy || (!creating && !dirty)}
-        >
-          {creating ? "保存技能" : "保存更改"}
-        </button>
-      </div>
     </form>
   );
 }

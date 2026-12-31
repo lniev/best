@@ -1,29 +1,10 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
-import {
-  executionImageSchema,
-  type ExecutionImage,
-  type ExecutionImageVariant,
-  type GeneratedImageAction,
-} from "@best/contracts";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleAlert,
-  ImageOff,
-  Maximize,
-  X,
-} from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ExecutionImage, ExecutionImageVariant, GeneratedImageAction } from "@best/contracts";
+import { Button } from "@best/ui/button";
+import { ImageAssetDialog, useImageAsset, type ImageSelection } from "@best/workspace/execution-images";
+import { CircleAlert, ImageOff, Maximize } from "lucide-react";
 import { Motion } from "./motion";
 import { ImageTools } from "./tools";
-import { ZoomableImage } from "./zoom";
 import styles from "./images.module.css";
 
 export type GeneratedImagesProps = {
@@ -120,76 +101,20 @@ function Status({
         <Elapsed start={startedAt} end={busy ? undefined : finishedAt} />
       )}
       {!busy && (!complete || count < (total ?? count)) && onRetry && (
-        <button type="button" onClick={onRetry}>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           重新填写提示词
-        </button>
+        </Button>
       )}
     </div>
   );
 }
 
-// Keep one request per mounted image, even when a streaming update changes
-// the loader function or appends another image to the turn.
-function useImage(
-  id: string,
-  variant: ExecutionImageVariant,
-  load: GeneratedImagesProps["load"],
-  slot?: RefObject<HTMLElement | null>,
-) {
-  const [image, setImage] = useState<ExecutionImage>();
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const read = useEffectEvent(async (signal: AbortSignal) => {
-    try {
-      const result = await load(id, variant, signal);
-      if (!signal.aborted) setImage(executionImageSchema.parse(result));
-    } catch {
-      if (!signal.aborted) setError(true);
-    }
-  });
-  useEffect(() => {
-    const controller = new AbortController();
-    const node = slot?.current;
-    let observer: IntersectionObserver | undefined;
-    if (node && typeof IntersectionObserver !== "undefined") {
-      observer = new IntersectionObserver(
-        ([entry]) => {
-          if (!entry.isIntersecting || controller.signal.aborted) return;
-          observer?.disconnect();
-          void read(controller.signal);
-        },
-        { rootMargin: "120px" },
-      );
-      observer.observe(node);
-    } else {
-      // An immediately closed viewer must not issue an original-image IPC read.
-      queueMicrotask(() => {
-        if (!controller.signal.aborted) void read(controller.signal);
-      });
-    }
-    return () => {
-      observer?.disconnect();
-      controller.abort();
-    };
-  }, [id, variant, slot, attempt]);
-  return {
-    image,
-    error,
-    fail: () => setError(true),
-    retry() {
-      setImage(undefined);
-      setError(false);
-      setAttempt((n) => n + 1);
-    },
-  };
-}
-
 function Retry({ retry }: { retry(): void }) {
   return (
-    <button className={styles.retry} type="button" onClick={retry}>
+    <Button variant="ghost" className={styles.retry} type="button" onClick={retry}>
       <ImageOff aria-hidden />
       加载失败，点击重试
-    </button>
+    </Button>
   );
 }
 
@@ -213,12 +138,12 @@ function Tile({
 }: Selected & {
   single: boolean;
   reveal: boolean;
-  open(): void;
+  open(original?: ExecutionImage): void;
 }) {
   const slot = useRef<HTMLElement>(null);
   // Keep a loaded image when an initially single result grows into a grid.
   const [variant] = useState<ExecutionImageVariant>(single ? "original" : "thumbnail");
-  const { image, error, fail, retry } = useImage(id, variant, load, slot);
+  const { image, error, fail, retry } = useImageAsset(id, variant, load, slot);
   const [ready, setReady] = useState(false);
   // Keep the moving background during decoding and the crossfade, never on
   // reopened historical turns. This timer releases a canvas, not a result.
@@ -240,11 +165,13 @@ function Tile({
         <Retry retry={retry} />
       ) : (
         image && (
-          <button
+          <Button
+            variant="ghost"
             type="button"
+            aria-haspopup="dialog"
             className={styles.open}
             aria-label={"放大第 " + (index + 1) + " 张图片"}
-            onClick={open}
+            onClick={() => open(variant === "original" ? image : undefined)}
             disabled={!ready}
           >
             <img
@@ -255,7 +182,7 @@ function Tile({
               onError={fail}
             />
             {!single && <Maximize aria-hidden />}
-          </button>
+          </Button>
         )
       )}
       {single && ready && !error && (
@@ -263,164 +190,12 @@ function Tile({
           id={id}
           load={load}
           original={variant === "original" ? image : undefined}
-          zoom={open}
+          zoom={() => open(variant === "original" ? image : undefined)}
           onAction={onAction}
           onReference={onReference}
         />
       )}
     </figure>
-  );
-}
-
-function Original({
-  id,
-  index,
-  load,
-  onAction,
-  onReference,
-  close,
-}: Selected & { close(): void }) {
-  const { image, error, fail, retry } = useImage(id, "original", load);
-  if (error) return <Retry retry={retry} />;
-  if (!image) return <span role="status">正在加载原图…</span>;
-  return (
-    <>
-      <ZoomableImage
-        src={image.dataUrl}
-        onError={fail}
-        alt={"生成的原图 " + (index + 1)}
-      />
-      {(onAction || onReference) && (
-        <ImageTools
-          id={id}
-          load={load}
-          original={image}
-          onAction={onAction}
-          onReference={onReference}
-          close={close}
-        />
-      )}
-    </>
-  );
-}
-
-function Viewer({
-  ids,
-  index,
-  open,
-  close,
-  load,
-  onAction,
-  onReference,
-}: Pick<GeneratedImagesProps, "ids" | "load" | "onAction" | "onReference"> & {
-  index: number;
-  open(id: string): void;
-  close(): void;
-}) {
-  const modal = useRef<HTMLDialogElement>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
-  useLayoutEffect(() => {
-    const dialog = modal.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-  const current = ids[index];
-  useLayoutEffect(() => {
-    // Replacing a focused image removes its button. Keep subsequent arrow
-    // and zoom keys in the dialog without moving focus off a nav control.
-    const dialog = modal.current;
-    if (dialog?.open && !dialog.contains(document.activeElement))
-      dialog.focus({ preventScroll: true });
-  }, [current]);
-  function step(direction: number) {
-    open(ids[(index + direction + ids.length) % ids.length]);
-  }
-  return (
-    <dialog
-      ref={modal}
-      className={styles.viewer}
-      aria-label="图片预览"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onKeyDown={(event) => {
-        if (
-          event.defaultPrevented ||
-          event.currentTarget.querySelector('[role="menu"]')
-        )
-          return;
-        if (event.key === "Escape") close();
-        else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
-          step(event.key === "ArrowLeft" ? -1 : 1);
-        else return;
-        event.stopPropagation();
-        event.preventDefault();
-      }}
-      onTouchStart={({ touches, target }) => {
-        start.current =
-          touches.length === 1 &&
-          !(target instanceof Element && target.closest('[data-zoom="true"]'))
-            ? { x: touches[0].clientX, y: touches[0].clientY }
-            : null;
-      }}
-      onTouchCancel={() => {
-        start.current = null;
-      }}
-      onTouchEnd={({ changedTouches }) => {
-        const origin = start.current;
-        start.current = null;
-        if (!origin || !changedTouches.length) return;
-        const dx = changedTouches[0].clientX - origin.x;
-        const dy = changedTouches[0].clientY - origin.y;
-        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.35)
-          step(dx < 0 ? 1 : -1);
-      }}
-    >
-      <button
-        className={styles.close}
-        type="button"
-        onClick={close}
-        aria-label="关闭大图"
-      >
-        <X aria-hidden />
-      </button>
-      <Original
-        key={current}
-        id={current}
-        index={index}
-        load={load}
-        onAction={onAction}
-        onReference={onReference}
-        close={close}
-      />
-      {ids.length > 1 && (
-        <>
-          <button
-            className={styles.previous}
-            type="button"
-            onClick={() => step(-1)}
-            aria-label="上一张"
-          >
-            <ChevronLeft aria-hidden />
-          </button>
-          <span className={styles.number} aria-live="polite">
-            {index + 1} / {ids.length}
-          </span>
-          <button
-            className={styles.next}
-            type="button"
-            onClick={() => step(1)}
-            aria-label="下一张"
-          >
-            <ChevronRight aria-hidden />
-          </button>
-        </>
-      )}
-    </dialog>
   );
 }
 
@@ -436,8 +211,8 @@ function Gallery(props: GeneratedImagesProps) {
         ? undefined
         : ids.length;
   const count = busy ? Math.max(1, total ?? ids.length) : ids.length;
-  const [selected, open] = useState<string>();
-  const index = selected ? ids.indexOf(selected) : -1;
+  const [selected, open] = useState<ImageSelection>();
+  const index = selected ? ids.indexOf(selected.id) : -1;
   if (selected && index < 0) open(undefined);
   return (
     <section
@@ -465,7 +240,7 @@ function Gallery(props: GeneratedImagesProps) {
                   id={ids[i]}
                   single={count === 1}
                   reveal={reveal && (busy || status === "completed")}
-                  open={() => open(ids[i])}
+                  open={(original) => open({ id: ids[i], original })}
                   load={load}
                   onAction={onAction}
                   onReference={onReference}
@@ -482,15 +257,18 @@ function Gallery(props: GeneratedImagesProps) {
           </div>
         </div>
       )}
-      {index >= 0 && (
-        <Viewer
-          ids={ids}
-          index={index}
-          open={open}
-          close={() => open(undefined)}
-          load={load}
-          onAction={onAction}
-          onReference={onReference}
+      {selected && index >= 0 && (
+        <ImageAssetDialog
+          ids={ids} index={index} original={selected.original} load={load}
+          onSelect={open} onClose={() => open(undefined)}
+          actions={image => (onAction || onReference) && (
+            <ImageTools
+              key={selected.id}
+              id={selected.id} load={load} original={image}
+              onAction={onAction} onReference={onReference}
+              close={() => open(undefined)}
+            />
+          )}
         />
       )}
     </section>

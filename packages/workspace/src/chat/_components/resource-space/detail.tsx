@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Menu } from "@best/ui/menu";
+import { ManagementNotice } from "../../../_components/management";
 import type { CloudAttachment } from "@best/contracts";
 import {
   ArrowLeft,
+  Ellipsis,
   Link2,
   Pencil,
   RotateCcw,
@@ -55,6 +60,21 @@ export function ResourceDetail({
   const quoteKey = useRef(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const cancel = useRef<HTMLButtonElement>(null);
+  const returnButton = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const askButton = useRef<HTMLButtonElement>(null);
+  const chatPanel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    returnButton.current?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    if (chatOpen)
+      chatPanel.current
+        ?.querySelector("textarea")
+        ?.focus({ preventScroll: true });
+  }, [chatOpen]);
 
   if (prevItem !== item || prevAttempt !== attempt) {
     setPrevItem(item);
@@ -95,9 +115,15 @@ export function ResourceDetail({
     setChatOpen(true);
   };
 
+  const closeChat = () => {
+    setChatOpen(false);
+    requestAnimationFrame(() =>
+      askButton.current?.focus({ preventScroll: true }),
+    );
+  };
   const askAI = () => {
     if (chatOpen) {
-      setChatOpen(false);
+      closeChat();
       return;
     }
     setQuote(undefined);
@@ -138,135 +164,145 @@ export function ResourceDetail({
 
   const doDelete = async () => {
     if (deleting) return;
+    setDeleteError("");
     setDeleting(true);
     try {
       await store.removeLocal(item.id, item.version);
       back();
     } catch {
-      setError("删除失败，请稍后重试");
-      setConfirmDelete(false);
+      setDeleteError("删除失败，请核对资料后重试。");
     } finally {
       setDeleting(false);
     }
   };
 
+  const remove = store.native ? "移至回收站" : "删除本机副本";
+
   return (
     <div className={styles.detail}>
       <div className={styles.detailMain}>
         <div className={styles.detailToolbar}>
-          <button
+          <IconButton
+            ref={returnButton}
             type="button"
-            className={styles.iconButton}
             onClick={back}
+            aria-label="返回资料"
             title="返回资料"
           >
-            <ArrowLeft size={16} />
-            <span>返回资料</span>
-          </button>
-          <h2 className={styles.detailTitle}>{item.name}</h2>
-          <button
+            <ArrowLeft aria-hidden />
+          </IconButton>
+          <h2 title={item.name}>{item.name}</h2>
+          <IconButton
             type="button"
-            className={styles.iconButton}
             onClick={() =>
               store.change((c) => ({
                 ...c,
-                stars: starred
-                  ? c.stars.filter((s) => s !== item.id)
+                stars: c.stars.includes(item.id)
+                  ? c.stars.filter((id) => id !== item.id)
                   : [...c.stars, item.id],
               }))
             }
+            aria-pressed={starred}
             title={starred ? "取消收藏" : "收藏"}
+            aria-label={starred ? "取消收藏" : "收藏"}
           >
-            <Star size={16} fill={starred ? "currentColor" : "none"} />
-          </button>
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={organize}
-          >
-            <Link2 size={16} />
-            <span>关联分组</span>
-          </button>
+            <Star fill={starred ? "currentColor" : "none"} aria-hidden />
+          </IconButton>
           {item.page && value && (
-            <button
+            <IconButton
               type="button"
-              className={styles.iconButton}
+              title="编辑"
+              aria-label="编辑"
               onClick={() => edit(item.name, currentText, item.id)}
             >
-              <Pencil size={16} />
-              <span>编辑</span>
-            </button>
+              <Pencil aria-hidden />
+            </IconButton>
           )}
-          {deletable &&
-            (confirmDelete ? (
-              <span className={styles.confirmInline}>
-                <span>
-                  {store.native ? "移到 .best/Trash？" : "确认删除本机副本?"}
-                </span>
-                <button
+          <Menu.Root modal={false}>
+            <Menu.Trigger
+              ref={moreButton}
+              render={
+                <IconButton
                   type="button"
-                  className={styles.dangerButton}
-                  disabled={deleting}
+                  title="更多操作"
+                  aria-label="更多操作"
+                />
+              }
+            >
+              <Ellipsis aria-hidden />
+            </Menu.Trigger>
+            <Menu.Content
+              aria-label="资料操作"
+              positioner={{ align: "end" }}
+              finalFocus={() => !document.querySelector("dialog[open]")}
+            >
+              <Menu.Item
+                onClick={() => {
+                  moreButton.current?.focus({ preventScroll: true });
+                  organize();
+                }}
+              >
+                <Link2 aria-hidden />
+                关联分组
+              </Menu.Item>
+              {attach && value && (
+                <Menu.Item onClick={() => attach([value])}>
+                  <UploadCloud aria-hidden />
+                  添加到主聊天
+                </Menu.Item>
+              )}
+              {deletable && (
+                <Menu.Item
+                  tone="danger"
                   onClick={() => {
-                    void doDelete();
+                    setDeleteError("");
+                    setConfirmDelete(true);
                   }}
                 >
-                  确认
-                </button>
-                <button
-                  type="button"
-                  className={styles.iconButton}
-                  onClick={() => setConfirmDelete(false)}
-                >
-                  取消
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className={styles.iconButton}
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 size={16} />
-                <span>{store.native ? "移至回收站" : "删除本机副本"}</span>
-              </button>
-            ))}
-          <span className={styles.toolbarSpacer} />
-          {attach && value && (
-            <button
-              type="button"
-              className={styles.iconButton}
-              onClick={() => attach([value])}
-            >
-              <UploadCloud size={16} />
-              <span>添加到主聊天</span>
-            </button>
-          )}
-          <button type="button" className={styles.iconButton} onClick={askAI}>
-            <Sparkles size={16} />
-            <span>问 AI</span>
-          </button>
+                  <Trash2 aria-hidden />
+                  {remove}
+                </Menu.Item>
+              )}
+            </Menu.Content>
+          </Menu.Root>
+          <Button
+            ref={askButton}
+            type="button"
+            variant="outline"
+            onClick={askAI}
+            aria-pressed={chatOpen}
+          >
+            <Sparkles aria-hidden />问 AI
+          </Button>
         </div>
         <div className={styles.detailMeta}>
-          <span>来源：{sources[item.source]}</span>
-          <span>路径：{item.path}</span>
-          <span>类型：{categoryLabels[item.type]}</span>
-          {sizeLabel && <span>大小：{sizeLabel}</span>}
+          <bdi title={item.path}>{item.path}</bdi>
+          <span>
+            {[sources[item.source], categoryLabels[item.type], sizeLabel]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         </div>
         <div className={styles.detailPreview}>
-          {loading && <div className={styles.detailLoading}>加载中…</div>}
+          {loading && (
+            <ManagementNotice tone="progress">正在加载资料…</ManagementNotice>
+          )}
           {!loading && error && (
-            <div className={styles.detailError}>
-              <span>预览加载失败，请稍后重试</span>
-              <button
-                type="button"
-                className={styles.iconButton}
-                onClick={() => setAttempt((a) => a + 1)}
-              >
-                <RotateCcw size={16} />
-                <span>重试</span>
-              </button>
-            </div>
+            <ManagementNotice
+              tone="danger"
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setAttempt((a) => a + 1)}
+                >
+                  <RotateCcw aria-hidden />
+                  重试
+                </Button>
+              }
+            >
+              {error}
+            </ManagementNotice>
           )}
           {!loading && !error && value && (
             <ResourcePreview
@@ -280,16 +316,57 @@ export function ResourceDetail({
         </div>
       </div>
       {chatMounted && (
-        <aside
-          className={chatOpen ? styles.detailChat : styles.detailChatHidden}
-          aria-hidden={!chatOpen}
-        >
+        <aside ref={chatPanel} className={styles.detailChat} hidden={!chatOpen}>
           <CloudSideChat
             resource={chatResource}
-            back={() => setChatOpen(false)}
+            back={closeChat}
             active={chatOpen}
           />
         </aside>
+      )}
+      {deletable && confirmDelete && (
+        <Dialog
+          size="sm"
+          title={remove + "？"}
+          description={
+            <>
+              「<bdi>{item.name}</bdi>」
+              {store.native
+                ? "将移到本机 .best/Trash。"
+                : "的本机副本将被删除。"}
+            </>
+          }
+          initialFocus={cancel}
+          returnFocus={moreButton}
+          onClose={() => setConfirmDelete(false)}
+          showClose={false}
+          busy={deleting}
+          footer={
+            <>
+              <Button
+                ref={cancel}
+                type="button"
+                variant="outline"
+                disabled={deleting}
+                onClick={() => setConfirmDelete(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                loading={deleting}
+                onClick={() => void doDelete()}
+              >
+                {remove}
+              </Button>
+            </>
+          }
+        >
+          {deleteError && (
+            <ManagementNotice tone="danger">{deleteError}</ManagementNotice>
+          )}
+        </Dialog>
       )}
     </div>
   );

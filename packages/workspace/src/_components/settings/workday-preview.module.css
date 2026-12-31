@@ -1,0 +1,27 @@
+.tabs {
+  padding: var(--ev-space-2) var(--ev-space-4);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.stage {
+  padding: var(--ev-space-5);
+  container: autoMain / inline-size;
+  font: var(--ev-type-body);
+}
+.files { container: resources / inline-size; }
+.tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ev-control-gap);
+  margin-block-end: var(--ev-space-3);
+}
+.time {
+  display: grid;
+  gap: var(--ev-space-2);
+  font: var(--ev-type-control);
+}
+@container sample (width < 520px) {
+  .tabs { padding-inline: var(--ev-space-2); }
+  .tabs > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage { padding: var(--ev-space-3); }
+}

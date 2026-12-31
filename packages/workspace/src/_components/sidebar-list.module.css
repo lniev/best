@@ -1,0 +1,131 @@
+.heading,
+.row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--ev-row-height);
+  color: var(--ev-text-secondary);
+}
+.heading {
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2) 0;
+  margin-bottom: var(--ev-space-1);
+}
+.heading h2 {
+  margin-inline-end: auto;
+  font: var(--ev-type-caption);
+  font-weight: 550;
+}
+.row {
+  container: sidebar-row / inline-size;
+  flex: 1;
+  border-radius: var(--ev-radius-row);
+  transition: background-color var(--ev-motion-fast) var(--ev-ease);
+}
+.row:is(:hover, :focus-within, :has(.actions [aria-expanded="true"])) {
+  background: var(--ev-surface-hover);
+  color: var(--ev-text-primary);
+}
+.row[data-selected] {
+  background: var(--ev-surface-selected);
+  color: var(--ev-text-primary);
+}
+.row .entry {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: var(--ev-row-height);
+  padding: 0 var(--ev-space-2);
+  border: none;
+  border-radius: inherit;
+  background: transparent;
+  text-align: start;
+  font: var(--ev-type-control);
+  font-weight: 400;
+  color: inherit;
+}
+.row[data-sidebar-row="project"] .entry {
+  color: var(--ev-text-primary);
+  font-weight: 600;
+}
+.row[data-selected] .entry { font-weight: 550; }
+.content {
+  min-width: 0;
+}
+.content bdi,
+.content small,
+.trailing,
+.heading h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.content bdi,
+.content small {
+  display: block;
+}
+.content:has(small) {
+  padding-block: var(--ev-space-1);
+}
+.content small,
+.trailing {
+  font: var(--ev-type-caption);
+  color: var(--ev-text-muted);
+}
+.trailing {
+  flex: none;
+  margin-inline-start: auto;
+  max-width: 35%;
+  font-variant-numeric: tabular-nums;
+}
+.disclosure {
+  display: inline-flex;
+  flex: none;
+}
+.disclosure > .chevron { display: none; }
+.entry:is([aria-expanded="false"], :hover, :focus-visible) .disclosure > :not(.chevron) {
+  display: none;
+}
+.entry:is([aria-expanded="false"], :hover, :focus-visible) .chevron {
+  display: block;
+}
+.entry[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-1);
+  flex: none;
+  padding-inline-end: var(--ev-space-1);
+}
+.actions button,
+.heading button {
+  border-radius: var(--ev-radius-row);
+}
+.actions button:is(:hover, [aria-expanded="true"]) {
+  background: var(--ev-surface-selected);
+  color: var(--ev-text-primary);
+}
+.row button:focus-visible,
+.heading button:focus-visible {
+  outline-offset: calc(-1 * var(--ev-focus-width));
+}
+@media (hover: hover) {
+  /* Keep triggers in tab order. Their row opens on focus and stays open
+     while a portalled menu has focus. */
+  .row:not(:hover, :focus-within, :has(.actions [aria-expanded="true"])) .actions {
+    width: 0;
+    padding: 0;
+    overflow: clip;
+  }
+  .row:has(.actions):is(:hover, :focus-within, :has(.actions [aria-expanded="true"])) .trailing {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .row:has(.actions) .trailing { display: none; }
+}
+@container sidebar-row (max-width: 165px) {
+  .trailing { display: none; }
+  .row .entry { padding-inline: var(--ev-space-1); }
+  .actions { gap: 0; }
+}

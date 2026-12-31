@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
-import { Popover } from "@base-ui/react/popover";
+import { Popover } from "@best/ui/popover";
+import { Button, IconButton } from "@best/ui/button";
+import { Input } from "@best/ui/input";
 import { Archive, Search, Trash2, X } from "lucide-react";
 import type { RefObject } from "react";
 import type { LocalSnapshot } from "@best/desktop-sdk";
@@ -78,9 +80,8 @@ export function ArchiveList({
     >
       <Popover.Trigger
         type="button"
-        className={styles.trigger}
+        render={<IconButton aria-label="已归档" />}
         title="已归档"
-        aria-label="已归档"
         disabled={disabled}
       >
         <Archive aria-hidden />
@@ -104,16 +105,15 @@ export function ArchiveList({
             <header className={styles.header}>
               <Popover.Title>已归档</Popover.Title>
               <Popover.Close
-                className={styles.iconButton}
+                render={<IconButton size="xs" aria-label="关闭已归档" />}
                 title="关闭"
-                aria-label="关闭已归档"
               >
                 <X aria-hidden />
               </Popover.Close>
             </header>
             <div className={styles.search}>
               <Search aria-hidden />
-              <input
+              <Input
                 ref={search}
                 type="search"
                 autoComplete="off"
@@ -151,9 +151,8 @@ export function ArchiveList({
                     </small>
                   </div>
                   <div className={styles.actions}>
-                    <button
+                    <Button variant="ghost" size="xs"
                       type="button"
-                      className={styles.restore}
                       disabled={disabled}
                       title={
                         (record.count > 1 ? "恢复会话及分支 " : "恢复 ") +
@@ -171,8 +170,8 @@ export function ArchiveList({
                       }
                     >
                       恢复
-                    </button>
-                    <button
+                    </Button>
+                    <IconButton size="xs"
                       type="button"
                       className={styles.remove}
                       disabled={disabled}
@@ -192,7 +191,7 @@ export function ArchiveList({
                       }
                     >
                       <Trash2 aria-hidden />
-                    </button>
+                    </IconButton>
                   </div>
                 </article>
               ))}

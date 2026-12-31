@@ -15,6 +15,7 @@
     "@best/api-client": "workspace:*",
     "@best/auth-client": "workspace:*",
     "@best/contracts": "workspace:*",
+    "@best/ui": "workspace:*",
     "@best/workspace": "workspace:*",
     "@tanstack/react-query": "5.108.8",
     "next": "16.5.3",

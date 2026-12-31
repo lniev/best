@@ -44,11 +44,5 @@ html[data-best-desktop] #root > main {
 }
 
 html[data-best-desktop] #root:has(> main) {
-  background: var(--color-zinc-50);
-}
-
-@media (prefers-color-scheme: dark) {
-  html[data-best-desktop] #root:has(> main) {
-    background: black;
-  }
+  background: var(--ev-surface-sidebar);
 }

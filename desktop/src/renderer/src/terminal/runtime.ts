@@ -1,9 +1,10 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type IDisposable } from "@xterm/xterm";
 import type { LocalAgentBridge, TerminalEvent } from "@best/desktop-sdk";
+import type { TerminalPhase } from "@best/workspace/tools/terminal";
 
 export type TerminalView = {
-  phase: "idle" | "starting" | "running" | "stopping" | "exited";
+  phase: TerminalPhase;
   terminalId?: string;
   exitCode?: number;
   error?: string;
@@ -141,15 +142,16 @@ export function mountTerminal(
   const observer = new ResizeObserver(measure);
   observer.observe(host);
   function theme() {
+    // xterm needs resolved RGB values, not CSS variables containing light-dark().
     const colors = getComputedStyle(host);
-    const background = colors.getPropertyValue("--base").trim() || "#1a1b1d";
-    const foreground = colors.getPropertyValue("--fg").trim() || "#f2f2f2";
+    const background = colors.backgroundColor || undefined;
+    const foreground = colors.color || undefined;
     return {
       background,
       foreground,
       cursor: foreground,
       cursorAccent: background,
-      selectionBackground: "#5085da66",
+      selectionBackground: getComputedStyle(host, "::selection").backgroundColor || undefined,
     };
   }
   const surface = host.closest("[data-light]");
@@ -205,12 +207,15 @@ export function mountTerminal(
     disposeScreen();
     show({ phase: "starting" });
     try {
+      const type = getComputedStyle(host);
       terminal = new Terminal({
         theme: theme(),
+        minimumContrastRatio: 4.5,
         scrollback: 3000,
-        fontFamily: "Menlo, Consolas, monospace",
-        fontSize: 12,
-        lineHeight: 1.22,
+        fontFamily: type.fontFamily,
+        fontSize: Number.parseFloat(type.fontSize),
+        // xterm applies this ratio to measured cell height, not font size.
+        lineHeight: 1.35,
         cursorBlink: true,
         allowProposedApi: false,
         allowTransparency: false,
@@ -279,7 +284,9 @@ export function mountTerminal(
           if (!attempted) void start();
         });
       } else if (view.phase === "running") {
-        terminal?.focus();
+        // Returning via the mode tabs should leave arrow keys on that tablist.
+        const tab = host.closest("[data-terminal-frame]")?.querySelector('[role="tab"]:focus');
+        if (!tab) terminal?.focus();
       }
     },
     dispose() {

@@ -1,0 +1,66 @@
+button.quick[data-chat-link] {
+  display: inline-flex;
+  gap: var(--ev-space-2);
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ev-button-height);
+  padding: var(--ev-space-1) var(--ev-space-2);
+  vertical-align: middle;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-subtle);
+  border: 1px solid var(--ev-border-default);
+  font: var(--ev-type-control);
+  text-align: start;
+}
+.quick[data-chat-link]:enabled:hover { background: var(--ev-surface-hover); }
+button.quick[data-chat-link="local"] {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  min-height: 0;
+  color: var(--ev-link);
+}
+.quick[aria-busy="true"] { cursor: progress; }
+.quick > svg:first-child, .quick .name span { color: var(--accent, var(--ev-link)); }
+.quick > svg.small { width: var(--ev-space-3); height: var(--ev-space-3); color: var(--ev-text-secondary); }
+.quick > img {
+  width: var(--ev-space-8);
+  height: var(--ev-space-8);
+  border-radius: var(--ev-radius-inline);
+  flex: none;
+  object-fit: cover;
+}
+.name, .parent, .document small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.document { display: grid; min-width: 0; }
+.document small, .parent { font: var(--ev-type-caption); color: var(--ev-text-secondary); }
+.parent { max-width: 32%; }
+.quick[data-chat-link="code"] .name { font: var(--ev-type-code); }
+.quick[data-chat-link="folder"] { --accent: var(--ev-warning); }
+.quick[data-chat-link="image"] { --accent: var(--ev-success); }
+.quick[data-chat-link="app"] { --accent: var(--ev-code-property); }
+.start {
+  display: inline-flex;
+  gap: var(--ev-space-1);
+  align-items: center;
+  color: var(--accent);
+  flex: none;
+  font: var(--ev-type-caption);
+}
+.start svg { width: var(--ev-space-3); height: var(--ev-space-3); }
+button.quick[data-inline-file="true"] {
+  min-height: 0;
+  max-width: min(100%, 30ch);
+  padding: 0 var(--ev-space-1);
+  gap: var(--ev-space-1);
+  border-radius: var(--ev-radius-inline);
+  border-color: transparent;
+  line-height: 1.4;
+  vertical-align: text-bottom;
+}
+.quick[data-inline-file] > svg { width: var(--ev-space-3); height: var(--ev-space-3); }
+.quick[data-inline-file] .name { line-height: inherit; }

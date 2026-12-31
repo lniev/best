@@ -1,0 +1,117 @@
+.root {
+  container: knowledge / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-body);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.overview, .controls, .body {
+  flex: none;
+  min-width: 0;
+  padding: var(--ev-space-2) var(--ev-space-3);
+}
+.overview, .controls, .stats, .info, .actions, .picker, .branch summary, .meta {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-2);
+}
+.overview, .stats, .info, .controls, .actions { flex-wrap: wrap; }
+.overview {
+  padding-block-start: var(--ev-space-3);
+  background: var(--ev-surface-sidebar);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.summary { flex: 1 1 156px; min-width: 0; }
+.stats, .partial, .meta { color: var(--ev-text-secondary); font: var(--ev-type-caption); }
+.stats { gap: var(--ev-space-1) var(--ev-space-3); }
+.stats strong { color: var(--ev-text-primary); font: var(--ev-type-control); font-weight: 600; }
+.progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: var(--ev-space-1);
+  margin-block: var(--ev-space-2) var(--ev-space-1);
+  border: 0;
+  border-radius: var(--ev-radius-round);
+  overflow: hidden;
+  background: var(--ev-surface-selected);
+  accent-color: var(--ev-success);
+}
+.progress::-webkit-progress-bar { background: var(--ev-surface-selected); }
+.progress::-webkit-progress-value { background: var(--ev-success); }
+.progress::-moz-progress-bar { background: var(--ev-success); }
+.settings {
+  display: grid;
+  gap: var(--ev-space-3);
+  font: var(--ev-type-control);
+  overflow-wrap: anywhere;
+}
+.settings h2 { font: var(--ev-type-section); }
+.settings p { font: var(--ev-type-caption); color: var(--ev-text-secondary); }
+.settings label { display: flex; gap: var(--ev-space-2); align-items: center; justify-content: space-between; }
+.settings select { width: 54%; }
+.controls .search { flex: 1 1 196px; width: 100%; }
+.controls .select { display: none; }
+.filters { max-width: 100%; }
+.body { padding-block-start: 0; }
+.body:focus-visible, .branch summary:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: calc(-1 * var(--ev-focus-width));
+}
+.picker { padding-block-end: var(--ev-space-2); }
+.picker select { flex: 1; }
+.tree, .treeGroup { min-width: 0; padding: 0; margin: 0; border: 0; list-style: none; }
+.partial { padding-block: var(--ev-space-1); }
+.branch summary {
+  min-width: 0;
+  min-height: var(--ev-row-height);
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-1);
+  list-style: none;
+  border-radius: var(--ev-radius-row);
+  cursor: pointer;
+  font: var(--ev-type-control);
+}
+.branch summary::-webkit-details-marker { display: none; }
+.branch summary:hover { background: var(--ev-surface-hover); }
+.branch summary svg {
+  flex: none;
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  color: var(--ev-text-secondary);
+}
+.chev { transition: transform var(--ev-motion-fast) var(--ev-ease); }
+.branch[open] > summary .chev { transform: rotate(90deg); }
+.name, .origin { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.name { flex: 1; min-width: 0; }
+.branch[data-project] > summary { font-weight: 600; }
+.branch:not([data-depth="3"]) > .branch { margin-inline-start: var(--ev-space-3); }
+.meta { flex: none; }
+.due { color: var(--ev-warning); }
+.info { gap: var(--ev-space-1) var(--ev-space-3); }
+.origin { display: block; color: var(--ev-text-muted); }
+.actions { gap: var(--ev-space-1); }
+@container knowledge (width < 420px) {
+  .overview, .body, .controls { padding-inline: var(--ev-space-2); }
+  .controls .search { flex: 1; }
+  .controls .select { display: block; flex: none; max-width: 46%; }
+  .filters { display: none; }
+  .branch:not([data-depth="3"]) > .branch { margin-inline-start: var(--ev-space-2); }
+  .actions button { padding-inline: var(--ev-space-2); }
+  .actions button svg { display: none; }
+}
+@container knowledge (width < 320px) {
+  .controls .search { flex: 1 1 128px; }
+  .root [role="tab"] { padding-inline: var(--ev-space-2); }
+  .root [role="tab"] svg, .due { display: none; }
+}

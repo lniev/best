@@ -1,4 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { ToolToolbar } from "@best/workspace/tool-panel";
+import { ManagementBadge } from "@best/workspace/management";
+import { FeedbackState } from "@best/workspace/feedback";
 import {
   Clock,
   Hand,
@@ -62,7 +66,7 @@ function cloudConnected(state?: ComputerUseState) {
 
 function cloudCurrentTaskId(state?: ComputerUseState): string | undefined {
   if (!state) return undefined;
-  if (state.agentName !== "Best Cloud") return undefined;
+  if (state.agentName !== "Everon Cloud") return undefined;
   if (state.phase !== "running" && state.phase !== "waiting") return undefined;
   if (!cloudConnected(state)) return undefined;
   return state.taskId || undefined;
@@ -88,21 +92,19 @@ export function ComputerButton({
   if (!supported || !stopId) return null;
 
   return (
-    <span className={styles.toolbar}>
-      <button
+    <span className={styles.toolbar} data-density="compact">
+      <IconButton
         type="button"
         className={styles.tool}
         aria-label={side ? "侧边聊天电脑操作" : "电脑操作"}
         title={side ? "侧边聊天电脑操作" : "电脑操作"}
         aria-pressed={!!selected}
-        data-selected={selected ? "true" : undefined}
-        data-active="true"
         onClick={open}
       >
         <Monitor size={15} aria-hidden="true" />
         <i className={styles.dot} aria-hidden="true" />
-      </button>
-      <button
+      </IconButton>
+      <IconButton
         type="button"
         className={styles.takeover}
         aria-label="停止并接管"
@@ -110,7 +112,7 @@ export function ComputerButton({
         onClick={() => run({ op: "stop", taskId: stopId })}
       >
         <Hand size={13} aria-hidden="true" />
-      </button>
+      </IconButton>
     </span>
   );
 }
@@ -127,27 +129,17 @@ export function ComputerPane({
   const preview = state?.preview;
   const src = isPreview(preview?.dataUrl) ? preview.dataUrl : undefined;
 
-  const notInstalled = !!state && !state.installed;
   const missingPermissions =
     !!state &&
     state.installed &&
     (!state.accessibility || !state.screenRecording);
-  const disabled = !!state && !state.enabled;
   const cloudError = state?.cloud?.phase === "error";
   const abnormal = !!state && (state.phase === "error" || !!state.error);
-  const needsSettings =
-    !supported || notInstalled || missingPermissions || disabled;
-  const settingsButton = (label = "前往设置") =>
-    onOpenSettings ? (
-      <button type="button" onClick={onOpenSettings}>
-        {label}
-      </button>
-    ) : (
-      <span className={styles.hint}>
-        请在侧栏的“设置 → 电脑操作”中调整。
-      </span>
-    );
-  const showSettingsAction = !needsSettings;
+  const settingsAction = onOpenSettings ? (
+    <Button type="button" variant="outline" onClick={onOpenSettings}>前往设置</Button>
+  ) : (
+    <span className={styles.hint}>请在「设置 → 电脑操作」中调整。</span>
+  );
 
   let statusLabel: string;
   let statusTone: "off" | "ok" | "busy" | "error";
@@ -185,7 +177,6 @@ export function ComputerPane({
   const taskId = state?.taskId;
   const stopId =
     cloudCurrentTaskId(state) ?? (state?.enabled ? taskId : undefined);
-  const canStop = !!stopId;
   const canClear = canRefresh && !taskId;
   const hasPreview = !!src;
   const history = state?.history ?? [];
@@ -211,248 +202,127 @@ export function ComputerPane({
   const cloudPhase = cloud?.phase ?? "off";
   const cloudOn = !!state && cloudPhase !== "off";
 
-  const notices: ReactNode[] = [];
-  if (!supported) {
-    notices.push(
-      <div className={styles.notice} role="status" key="unsupported">
-        <p>当前环境不支持电脑操作。</p>
-        {settingsButton()}
-      </div>,
-    );
-  } else if (state) {
-    const { installed, enabled, accessibility, screenRecording, locked } =
-      state;
-    const missing = [
-      !accessibility && "辅助功能",
-      !screenRecording && "屏幕录制",
-    ].filter(Boolean);
-    const settingText = !installed
-      ? "电脑操作执行器未安装，请前往设置检查。"
-      : missing.length > 0
-        ? `需要系统权限：${missing.join("、")}。请在设置中授权。`
-        : !enabled
-          ? "电脑操作未启用。"
-          : undefined;
-    if (settingText) {
-      notices.push(
-        <div className={styles.notice} role="status" key="setting">
-          <p>{settingText}</p>
-          {settingsButton()}
-        </div>,
-      );
-    }
-    if (installed && locked) {
-      notices.push(
-        <p className={styles.note} key="locked">
-          屏幕已锁定，请先解锁电脑。
-        </p>,
-      );
-    }
-  }
+  const missing = [
+    !state?.accessibility && "辅助功能",
+    !state?.screenRecording && "屏幕录制",
+  ].filter(Boolean);
+  const settingText = !supported ? "当前环境不支持电脑操作。" :
+    !state ? undefined :
+    !state.installed ? "电脑操作执行器未安装，请前往设置检查。" :
+    missing.length ? `请在系统设置中允许${missing.join("、")}。` :
+    !state.enabled ? "电脑操作未启用。" : undefined;
+  const clear = canClear && (hasHistory || hasPreview) && (
+    <Button type="button" variant="outline" onClick={() => run({ op: "clear" })}>
+      清除记录
+    </Button>
+  );
 
   return (
-    <section className={styles.page} aria-label="电脑操作">
-      <header className={styles.head}>
-        <div className={styles.status}>
-          <span
-            className={styles.statusDot}
-            data-tone={statusTone}
-            aria-hidden="true"
-          />
-          <span className={styles.phase}>{statusLabel}</span>
-          {state?.agentName && (
-            <span className={styles.metaText} title={state.agentName}>
-              {state.agentName}
-            </span>
-          )}
-          {state?.action && (
-            <span className={styles.action} title={state.action}>
-              {state.action}
-            </span>
-          )}
-        </div>
-        <div className={styles.headActions}>
-          {canStop && (
-            <button
-              type="button"
-              className={styles.takeover}
-              aria-label="停止并接管"
-              title="停止并接管"
-              onClick={() => stopId && run({ op: "stop", taskId: stopId })}
-            >
-              <Hand size={13} aria-hidden="true" />
-              停止并接管
-            </button>
-          )}
-          <button
-            type="button"
-            className={styles.icon}
-            aria-label="刷新电脑操作状态"
-            title="刷新"
-            disabled={!canRefresh}
-            onClick={refresh}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-          </button>
-        </div>
-      </header>
-
-      {canStop && (
-        <p className={styles.note}>
-          接管仅停止本轮操作，已记住的授权仍然有效。
-        </p>
-      )}
-
-      {cloudOn && (
-        <div
-          className={styles.cloud}
-          role="status"
-          data-error={cloudPhase === "error" ? "true" : undefined}
-        >
-          <span>
-            Best Cloud · {cloudPhases[cloudPhase]}
-            {cloud?.name ? ` · ${cloud.name}` : ""}
-          </span>
-          {cloudPhase === "error" && cloud?.error ? (
-            <span className={styles.error}>{cloud.error}</span>
-          ) : null}
-        </div>
-      )}
-      {cloudError && showSettingsAction && (
-        <div className={styles.inlineAction}>{settingsButton()}</div>
-      )}
-
-      {issue && <p className={styles.note}>{issue}</p>}
-      {state?.error && <p className={styles.error}>{state.error}</p>}
-      {!state && supported && !issue && (
-        <p className={styles.note}>正在读取电脑操作状态…</p>
-      )}
-
-      {notices.length > 0 && <div className={styles.notices}>{notices}</div>}
-
-      {!state ? null : readyIdle ? (
-        <div className={styles.empty}>
-          <Monitor size={30} aria-hidden="true" />
-          <p className={styles.emptyTitle}>等待电脑操作</p>
-          <p className={styles.emptyText}>
-            Agent 操作电脑时，最近的截图和操作记录会显示在这里。
-          </p>
-        </div>
-      ) : (
+    <section className={styles.page} aria-label="电脑操作" data-density="compact">
+      <ToolToolbar className={styles.head} actions={
         <>
-          {hasPreview && (
-            <figure className={styles.preview}>
-              <button
-                type="button"
-                className={styles.shot}
-                data-zoom={zoom ? "true" : "false"}
-                tabIndex={0}
-                aria-label={zoom ? "返回原比例" : "放大截图"}
-                title={zoom ? "返回原比例" : "放大截图"}
-                onClick={() => setZoom((value) => !value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && zoom) setZoom(false);
-                  if (
-                    event.key === "ArrowLeft" ||
-                    event.key === "ArrowRight" ||
-                    event.key === "ArrowUp" ||
-                    event.key === "ArrowDown"
-                  ) {
-                    if (!zoom) return;
-                    event.preventDefault();
-                    const el = event.currentTarget;
-                    const x =
-                      event.key === "ArrowLeft"
-                        ? -32
-                        : event.key === "ArrowRight"
-                          ? 32
-                          : 0;
-                    const y =
-                      event.key === "ArrowUp"
-                        ? -32
-                        : event.key === "ArrowDown"
-                          ? 32
-                          : 0;
-                    el.scrollLeft += x;
-                    el.scrollTop += y;
-                  }
-                }}
-              >
-                <img
-                  src={src}
-                  alt="最近一次观察截图"
-                  data-zoom={zoom ? "true" : "false"}
-                />
-                <span className={styles.shotIcon} aria-hidden="true">
-                  {zoom ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                </span>
-              </button>
-              {!!preview?.at && (
-                <figcaption className={styles.caption}>
-                  <Clock size={12} aria-hidden="true" />
-                  最近截图 {clock.format(preview.at)}
-                  {zoom ? " · 原图比例" : ""}
-                </figcaption>
-              )}
-            </figure>
+          {stopId && (
+            <Button type="button" variant="outline" className={styles.takeover}
+              aria-label="停止并接管" title="停止并接管" onClick={() => run({ op: "stop", taskId: stopId })}>
+              <Hand aria-hidden /><span>停止并接管</span>
+            </Button>
           )}
-
-          {hasApps && (
-            <div className={styles.group}>
-              <h3>允许的应用</h3>
-              <ul className={styles.apps}>
-                {allowedApps.map((app, index) => (
-                  <li key={`${app}-${index}`}>{app}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {hasHistory && (
-            <div className={styles.group}>
-              <div className={styles.groupHead}>
-                <h3>最近操作</h3>
-                {canClear && (
-                  <button
-                    type="button"
-                    disabled={!canClear}
-                    onClick={() => run({ op: "clear" })}
-                  >
-                    清除记录
-                  </button>
-                )}
-              </div>
-              <ol className={styles.history}>
-                {history.map((entry, index) => (
-                  <li key={`${entry.at}-${index}`}>
-                    <bdi className={styles.metaText} title={entry.label}>
-                      {entry.label}
-                    </bdi>
-                    <span className={styles.label}>
-                      {clock.format(entry.at)}
-                    </span>
-                    <span className={styles.badge}>
-                      {statuses[entry.status] ?? entry.status}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-
-          {canClear && hasPreview && !hasHistory && (
-            <div className={styles.foot}>
-              <button
-                type="button"
-                disabled={!canClear}
-                onClick={() => run({ op: "clear" })}
-              >
-                清除记录
-              </button>
-            </div>
-          )}
+          <IconButton type="button" aria-label="刷新电脑操作状态" title="刷新电脑操作状态"
+            disabled={!canRefresh} onClick={refresh}>
+            <RefreshCw aria-hidden />
+          </IconButton>
         </>
-      )}
+      }>
+        <div className={styles.status} role="status">
+          <span className={styles.statusDot} data-tone={statusTone} aria-hidden />
+          <span className={styles.phase}>{statusLabel}</span>
+        </div>
+      </ToolToolbar>
+      <div className={styles.body}>
+        {(state?.agentName || state?.action) && (
+          <p className={styles.activity}>
+            {state.agentName && <bdi>{state.agentName}</bdi>}
+            {state.action && <bdi>{state.action}</bdi>}
+          </p>
+        )}
+        {stopId && <p className={styles.note}>接管会停止本轮任务，保留已记住的授权。</p>}
+        {cloudOn && (
+          <FeedbackState compact tone={cloudError ? "error" : cloudPhase === "connecting" ? "loading" : "success"}
+            title={["Everon Cloud", cloudPhases[cloudPhase], cloud?.name].filter(Boolean).join(" · ")}
+            description={cloudError ? cloud?.error : undefined}
+            actions={cloudError && !settingText && settingsAction} />
+        )}
+        {issue && <FeedbackState compact tone="error" title={issue} />}
+        {state?.error && state.error !== issue && <FeedbackState compact tone="error" title={state.error} />}
+        {!state && supported && !issue && <FeedbackState compact tone="loading" title="正在读取电脑操作状态…" />}
+        {settingText && (
+          <FeedbackState compact tone="warning" title={settingText} actions={settingsAction} />
+        )}
+        {state?.installed && state.locked && <FeedbackState compact tone="warning" title="屏幕已锁定，请先解锁电脑。" />}
+        {readyIdle && (
+          <FeedbackState tone="empty" title="等待电脑操作"
+            description="Agent 操作电脑时，最近的截图和操作记录会显示在这里。" />
+        )}
+        {hasPreview && (
+          <figure className={styles.preview}>
+            <Button type="button" variant="outline" className={styles.shot}
+              data-zoom={zoom} aria-pressed={zoom}
+              aria-label={zoom ? "返回原比例" : "放大截图"}
+              title={zoom ? "返回原比例" : "放大截图"}
+              onClick={() => setZoom(value => !value)}
+              onKeyDown={event => {
+                if (!zoom || event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setZoom(false);
+                  return;
+                }
+                const movement = {
+                  ArrowLeft: [-32, 0], ArrowRight: [32, 0], ArrowUp: [0, -32], ArrowDown: [0, 32],
+                }[event.key];
+                if (!movement) return;
+                event.preventDefault();
+                event.currentTarget.scrollBy(movement[0], movement[1]);
+              }}>
+              <img src={src} alt="最近一次观察截图" />
+              <span className={styles.shotIcon} aria-hidden>{zoom ? <Minimize2 /> : <Maximize2 />}</span>
+            </Button>
+            {!!preview?.at && (
+              <figcaption className={styles.caption}>
+                <Clock aria-hidden /> 最近截图 {clock.format(preview.at)}{zoom ? " · 原图比例" : ""}
+              </figcaption>
+            )}
+          </figure>
+        )}
+        {hasApps && (
+          <section className={styles.group}>
+            <h3>允许的应用</h3>
+            <ul className={styles.apps}>
+              {allowedApps.map((app, index) => <li key={index}><bdi>{app}</bdi></li>)}
+            </ul>
+          </section>
+        )}
+        {hasHistory ? (
+          <section className={styles.group}>
+            <div className={styles.groupHead}>
+              <h3>最近操作</h3>
+              {clear}
+            </div>
+            <ol className={styles.history}>
+              {history.map((entry, index) => (
+                <li key={entry.at + "-" + index}>
+                  <bdi>{entry.label}</bdi>
+                  <span>{clock.format(entry.at)}</span>
+                  <ManagementBadge tone={entry.status === "failed" ? "danger" : entry.status === "running" ? "progress" : "neutral"}>
+                    {statuses[entry.status] ?? entry.status}
+                  </ManagementBadge>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : clear && <div>{clear}</div>}
+      </div>
     </section>
   );
 }

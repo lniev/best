@@ -1,138 +1,77 @@
 .gallery {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 204px), 1fr));
-  gap: 10px;
+  gap: var(--ev-space-2);
   min-width: 0;
-  margin-block: 4px;
+  margin-block: var(--ev-space-1);
 }
 .tile {
   container: tile / inline-size;
   min-width: 0;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 13px;
+  background: var(--ev-surface-canvas);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-panel);
   overflow: hidden;
 }
-.tile:only-child {
-  max-width: 370px;
-}
+.tile:only-child { max-width: 370px; }
 .tile .preview {
-  display: flex;
   width: 100%;
   height: clamp(124px, 55cqi, 192px);
-  align-items: center;
-  justify-content: center;
   position: relative;
-  padding: 14px;
-  border-radius: 0;
-  --square: color-mix(in srgb, var(--text) 4.5%, transparent);
-  background-color: var(--shade);
-  background-image: conic-gradient(
-    var(--square) 25%,
-    transparent 25% 50%,
-    var(--square) 50% 75%,
-    transparent 75%
-  );
-  background-size: 20px 20px;
-}
-.tile .preview:enabled:hover {
+  padding: var(--ev-space-3);
   cursor: zoom-in;
-  background-color: var(--shade);
-  background-image: conic-gradient(
-    var(--square) 25%,
-    transparent 25% 50%,
-    var(--square) 50% 75%,
-    transparent 75%
-  );
-  background-size: 20px 20px;
+  border: none;
+  border-radius: 0;
+  --grid: color-mix(in srgb, var(--ev-text-primary) 4%, transparent);
+  background-color: var(--ev-surface-subtle);
+  background-image: conic-gradient(var(--grid) 25%, transparent 25% 50%, var(--grid) 50% 75%, transparent 75%);
+  background-size: var(--ev-space-5) var(--ev-space-5);
 }
-.preview img {
-  height: 100%;
-  width: 100%;
-  object-fit: contain;
-}
+.tile .preview:focus-visible { outline-offset: calc(-1 * var(--ev-focus-width)); }
+.preview img { height: 100%; width: 100%; object-fit: contain; }
 .tile .preview .expand {
   position: absolute;
-  right: 8px;
-  top: 8px;
-  width: 25px;
-  height: 25px;
-  padding: 5px;
-  border-radius: 8px;
-  color: var(--label);
-  background: var(--field);
+  right: var(--ev-space-2);
+  top: var(--ev-space-2);
+  width: var(--ev-icon-button-size);
+  height: var(--ev-icon-button-size);
+  padding: var(--ev-space-1);
+  border-radius: var(--ev-radius-control);
+  color: var(--ev-text-secondary);
+  background: var(--ev-surface-elevated);
 }
-.tile .preview:hover .expand {
-  color: var(--text);
-}
-.info,
-.formats {
+.tile .preview:hover .expand { color: var(--ev-text-primary); }
+.info, .formats {
   display: flex;
   align-items: center;
+  gap: var(--ev-space-1);
 }
-.info {
-  padding: 8px 12px;
-  gap: 8px;
-}
-.info > div:first-child {
-  min-width: 0;
-  flex: 1;
-}
-.info bdi,
-.info small {
+.info { padding: var(--ev-space-2) var(--ev-space-3); }
+.info > div:first-child { min-width: 0; flex: 1; }
+.info bdi, .info small {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.info bdi {
-  font-size: 13px;
-  font-weight: 500;
+.info bdi { font: var(--ev-type-control); }
+.info small, .tile p, .missing {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
 }
-.info small,
-.tile p {
-  color: var(--label);
-  font-size: 12px;
+.tile .formats button {
+  font: var(--ev-type-caption);
+  min-height: var(--ev-icon-button-size);
+  padding-inline: var(--ev-space-1);
 }
-.formats {
-  gap: 1px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--shade);
+.tile p { padding: 0 var(--ev-space-3) var(--ev-space-2); }
+@container tile (width < 220px) {
+  .info { flex-wrap: wrap; }
+  .info > div:first-child { flex-basis: 100%; }
 }
-.formats button {
-  min-height: 23px;
-  padding: 2px 6px;
-  color: var(--label);
-  font: 500 11px/1.4 var(--font-system-sans);
-  border-radius: 6px;
-}
-.formats button[aria-pressed="true"] {
-  background: var(--field);
-  color: var(--text);
-  box-shadow: var(--subtle);
-}
-.tile p {
-  padding: 0 12px 9px;
-}
-@container tile (max-width:185px) {
-  .info {
-    flex-wrap: wrap;
-  }
-  .info > div:first-child {
-    flex-basis: 100%;
-  }
-}
-
 .missing {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--label);
-}
-.missing button {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  gap: var(--ev-space-1);
 }

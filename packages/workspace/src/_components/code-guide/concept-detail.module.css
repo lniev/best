@@ -1,0 +1,70 @@
+.root, .body, .panel, .field, .optionText {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--ev-space-3);
+  overflow-wrap: anywhere;
+  color: var(--ev-text-body);
+  font: var(--ev-type-body);
+}
+.root { padding-block: var(--ev-space-2); }
+.titleRow, .actions, .editActions, .relations li {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-2);
+}
+.titleRow { justify-content: space-between; }
+.title { font: var(--ev-type-section); color: var(--ev-text-primary); }
+.meta, .muted, .defs dt {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.meta, .actions { margin-block-start: var(--ev-space-1); }
+.actions, .editActions, .relations li { flex-wrap: wrap; }
+.defs {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--ev-space-2) var(--ev-space-4);
+  margin: 0;
+}
+.defs dd { min-width: 0; margin: 0; }
+.path, .sourceItem .link { font: var(--ev-type-code); }
+.section, .relations { padding-block-start: var(--ev-space-2); border-top: 1px solid var(--ev-border-default); }
+.relations, .sources { margin: 0; padding-inline: 0; list-style: none; }
+.relations li { min-height: var(--ev-row-height); }
+.link, .toggle { justify-content: flex-start; text-align: start; padding-inline: var(--ev-space-1); }
+.sourceItem { padding-block: var(--ev-space-2); font: var(--ev-type-control); }
+.sourceItem + .sourceItem { border-top: 1px solid var(--ev-border-default); }
+.panel .search { width: 100%; }
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ev-space-3);
+  padding: var(--ev-space-2);
+  min-width: 0;
+  border-radius: var(--ev-radius-control);
+  cursor: pointer;
+}
+.option:hover { background: var(--ev-surface-hover); }
+.option:has(:checked) { background: var(--ev-surface-selected); }
+.option input {
+  flex: none;
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  margin-block-start: var(--ev-space-1);
+  accent-color: var(--ev-link);
+}
+.option input:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: var(--ev-focus-offset);
+}
+.optionName { font-weight: 600; color: var(--ev-text-primary); }
+.field { gap: var(--ev-space-2); }
+.optionText { gap: var(--ev-space-1); }
+.invalid { font: var(--ev-type-caption); color: var(--ev-danger); }
+@container knowledge (width < 380px) {
+  .actions { gap: var(--ev-space-1); }
+  .actions button { padding-inline: var(--ev-space-2); }
+  .defs { gap: var(--ev-space-2); }
+}

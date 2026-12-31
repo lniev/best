@@ -1,0 +1,83 @@
+.root {
+  min-width: 0;
+  color: var(--ev-text-primary);
+  font: var(--ev-type-caption);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.canvas {
+  position: relative;
+  min-width: 0;
+  height: 340px;
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-control);
+  overflow: hidden;
+}
+.legend { margin: var(--ev-space-2) 0; color: var(--ev-text-secondary); overflow-wrap: anywhere; }
+.node { width: 112px; }
+.card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  height: 80px;
+  padding: var(--ev-space-1) var(--ev-space-2);
+  gap: 0;
+  border: 1px solid var(--ev-border-strong);
+  border-radius: var(--ev-radius-control);
+  background: var(--ev-surface-canvas);
+  text-align: start;
+  overflow: hidden;
+  cursor: default;
+  overflow-wrap: anywhere;
+  font: var(--ev-type-control);
+}
+button.card:enabled { cursor: pointer; pointer-events: all; }
+button.card:disabled {
+  opacity: 1;
+  border-style: dashed;
+  color: var(--ev-text-secondary);
+  background: var(--ev-surface-subtle);
+}
+.card.center { border-color: var(--ev-progress); background: color-mix(in srgb, var(--ev-progress) 8%, var(--ev-surface-canvas)); }
+.card.center b { color: var(--ev-progress); font-weight: 600; }
+.card b, .card small, .item b, .item small {
+  max-width: 100%;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.name {
+  max-width: 100%;
+  font-weight: 600;
+  color: var(--ev-text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.node .handle { opacity: 0; pointer-events: none; }
+.more { padding-block-end: var(--ev-space-2); }
+.toggle { width: 100%; }
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ev-space-1);
+  list-style: none;
+  padding: 0;
+  margin: var(--ev-space-2) 0 0;
+}
+.list li { min-width: 0; max-width: 100%; }
+.item {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ev-space-1);
+  min-height: var(--ev-button-height);
+  padding-inline: var(--ev-space-2);
+  max-width: 100%;
+}
+.item span { min-width: 0; overflow-wrap: anywhere; }

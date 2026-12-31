@@ -1,11 +1,4 @@
 .workspace {
-  --fg: #f2f2f2;
-  --mut: #aaaab1;
-  --line: #303034;
-  --base: #1a1b1d;
-  --side: #151618;
-  --nav: #111214;
-  --sel: #292a2d;
   position: fixed;
   inset: 0;
   display: grid;
@@ -14,20 +7,10 @@
   height: 100dvh;
   overflow: hidden;
   isolation: isolate;
-  color-scheme: dark;
-  color: var(--fg);
-  background: var(--base);
-  font: 13px/1.5 var(--font-system-sans);
-}
-.workspace[data-light="true"] {
-  --fg: #171719;
-  --mut: #71717a;
-  --line: #e8e8e9;
-  --base: #fff;
-  --side: #fafafa;
-  --nav: #f6f6f7;
-  --sel: #eaeaec;
-  color-scheme: light;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+  font: var(--ev-type-control);
+  font-weight: 400;
 }
 .panel {
   grid-area: 1 / 2;
@@ -42,25 +25,34 @@
   display: none;
 }
 .rail {
-  --button-size: 34px;
-  --indicator-left: -8.5px;
+  --button-size: var(--ev-row-height);
+  --indicator-left: calc((var(--button-size) - var(--rail-width, 52px) + 1px) / 2);
   grid-area: 1 / 1;
   display: flex;
   align-items: center;
   flex-direction: column;
-  gap: 9px;
+  gap: var(--ev-space-2);
+  min-height: 0;
   z-index: 2;
-  padding: max(16px, env(safe-area-inset-top)) 0
-    max(14px, env(safe-area-inset-bottom));
-  border-right: 1px solid var(--line);
-  background: var(--nav);
+  padding: max(var(--ev-space-4), env(safe-area-inset-top)) 0
+    max(var(--ev-space-4), env(safe-area-inset-bottom));
+  border-right: 1px solid var(--ev-border-default);
+  background: var(--ev-surface-rail);
+}
+.destinations {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: inherit;
 }
 .brand {
-  margin-bottom: 15px;
+  display: flex;
+  margin-bottom: var(--ev-space-2);
+  color: var(--ev-brand-ink);
 }
 .brand svg {
-  width: 24px;
-  height: 24px;
+  width: var(--button-size);
+  height: var(--button-size);
 }
 .action {
   position: relative;
@@ -68,8 +60,8 @@
   place-items: center;
   width: var(--button-size);
   height: var(--button-size);
-  color: var(--mut);
-  border-radius: 9px;
+  color: var(--ev-text-secondary);
+  border-radius: var(--ev-radius-control);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -79,9 +71,14 @@
   right: 2px;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
-  background: #e69426;
-  box-shadow: 0 0 0 2px var(--nav);
+  border-radius: var(--ev-radius-round);
+  background: var(--ev-warning);
+  box-shadow: 0 0 0 2px var(--ev-surface-rail);
+}
+.action[data-slot="icon-button"] {
+  --ev-button-icon: calc(var(--ev-icon-size) + var(--ev-space-1));
+  --ev-icon-button-size: var(--button-size);
+  border: 0;
 }
 .action svg {
   stroke-width: 1.65;
@@ -89,12 +86,12 @@
 .action[aria-current],
 .action[aria-expanded="true"],
 .action:focus-visible {
-  color: var(--fg);
-  background: var(--sel);
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-selected);
 }
 .action:focus-visible {
-  outline: 2px solid var(--mut);
-  outline-offset: 2px;
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: var(--ev-focus-offset);
 }
 .action[aria-current]::before {
   content: "";
@@ -104,39 +101,17 @@
   width: 3px;
   height: 14px;
   border-radius: 0 3px 3px 0;
-  background: var(--fg);
-}
-.action::after {
-  content: attr(aria-label);
-  position: absolute;
-  left: calc(100% + 8px);
-  display: none;
-  max-width: min(240px, 70vw);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  border-radius: 6px;
-  padding: 5px 9px;
-  color: var(--base);
-  background: var(--fg);
-  font-size: 12px;
-  box-shadow: 0 3px 10px #0001;
-  pointer-events: none;
-}
-.action:focus-visible:not([aria-expanded="true"])::after {
-  display: block;
+  background: var(--ev-text-primary);
 }
 @media (hover: hover) {
   .action:hover {
-    color: var(--fg);
-    background: var(--sel);
-  }
-  .action:hover:not([aria-expanded="true"])::after {
-    display: block;
+    color: var(--ev-text-primary);
+    background: var(--ev-surface-selected);
   }
 }
-.settings {
+.accountTrigger {
   margin-top: auto;
+  flex: none;
 }
 .settingsPanel {
   flex-direction: column;
@@ -147,68 +122,43 @@
   place-items: center;
   height: 26px;
   width: 26px;
-  border-radius: 50%;
-  color: #44373a;
-  background: linear-gradient(140deg, #f7e8d9, #e3d0c6);
-  font-size: 12px;
+  border-radius: var(--ev-radius-round);
+  color: var(--ev-avatar-ink);
+  background: var(--ev-avatar-surface);
+  font: var(--ev-type-caption);
   font-weight: 550;
 }
 .placeholder {
-  background: var(--sel);
-  color: var(--mut);
-  border: 1px solid var(--line);
+  background: var(--ev-surface-selected);
+  color: var(--ev-text-secondary);
+  border: 1px solid var(--ev-border-default);
 }
 .accountTrigger:is(:hover, :focus-visible, [aria-expanded="true"]) .placeholder {
-  color: var(--fg);
-  border-color: var(--mut);
+  color: var(--ev-text-primary);
+  border-color: var(--ev-text-secondary);
 }
 .account {
   width: min(192px, var(--available-width));
-  max-height: var(--available-height);
-  overflow: auto;
-  padding: 5px;
-  color: var(--fg);
-  background: var(--base);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 5px 18px #0002;
-  outline: none;
 }
 .account bdi {
   display: block;
   padding: 8px 10px;
   overflow-wrap: anywhere;
   font-weight: 550;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ev-border-default);
 }
 .account p {
   margin: 8px 10px;
-  color: var(--mut);
+  color: var(--ev-text-secondary);
 }
-.account [role="menuitem"] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  margin-top: 4px;
-  padding: 0 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  outline: none;
-}
-.account [role="menuitem"]:first-child {
-  margin-top: 0;
-}
-.account [data-highlighted] {
-  background: var(--sel);
-}
+
 @media (max-width: 540px) {
   .workspace {
     grid-template-columns: 44px minmax(0, 1fr);
   }
-  .rail {
+  .workspace:not([data-caption]) > .rail {
     --button-size: 30px;
-    --indicator-left: -6.5px;
+    --rail-width: 44px;
   }
 }
 @media (max-height: 260px) {
@@ -229,9 +179,9 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  background: var(--base);
-  border-left: 1px solid var(--line);
-  box-shadow: -8px 0 28px #0001;
+  background: var(--ev-surface-canvas);
+  border-left: 1px solid var(--ev-border-default);
+  box-shadow: var(--ev-shadow-popover);
 }
 .taskViewport {
   position: relative;
@@ -259,6 +209,7 @@
 
 .workspace[data-caption] {
   --caption-height: var(--best-caption-height, 44px);
+  --wordmark-width: 91px;
   --caption-left: var(--best-caption-left, 0px);
   --caption-right: var(--best-caption-right, 0px);
   --drawer-top: var(--caption-height);
@@ -271,9 +222,10 @@
 .workspace[data-caption="win32"] {
   --caption-right: var(--best-caption-right, 140px);
 }
-.workspace[data-caption] .rail {
+.workspace[data-caption] > .rail {
+  --rail-width: 52px;
   margin-top: var(--caption-height);
-  padding-top: 10px;
+  padding-top: var(--ev-space-2);
 }
 .chatPanel {
   grid-column: 1 / -1;
@@ -285,19 +237,17 @@
   gap: 7px;
   font-size: 15px;
   font-weight: 650;
-  color: var(--fg);
+  color: var(--ev-text-primary);
   user-select: none;
 }
 .workspace .desktopBrand svg {
-  width: 21px;
-  height: 21px;
+  width: var(--wordmark-width);
+  height: auto;
+  color: var(--ev-brand-ink);
 }
 .workspace[data-caption] .accountTrigger {
   flex: none;
   -webkit-app-region: no-drag;
-}
-.workspace[data-caption] .accountTrigger::after {
-  display: none;
 }
 .workspace[data-caption] .accountPosition {
   z-index: 6;
@@ -312,11 +262,11 @@
   padding-inline: var(--caption-left) var(--caption-right);
   background: linear-gradient(
     to right,
-    var(--nav) calc(var(--caption-left) + 96px),
-    var(--line) 0 calc(var(--caption-left) + 97px),
-    var(--base) 0
+    var(--ev-surface-rail) calc(var(--caption-left) + var(--wordmark-width) + 32px),
+    var(--ev-border-default) 0 calc(var(--caption-left) + var(--wordmark-width) + 33px),
+    var(--ev-surface-canvas) 0
   );
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ev-border-default);
 }
 .captionRow {
   display: flex;

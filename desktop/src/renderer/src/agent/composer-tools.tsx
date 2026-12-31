@@ -1,12 +1,15 @@
-import { Popover } from "@base-ui/react/popover";
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { AttachmentMenu } from "@best/workspace/context";
+import { Popover } from "@best/ui/popover";
 import type {
   AgentEffort,
   LocalAgentBridge,
   LocalProject,
   LocalTask,
 } from "@best/desktop-sdk";
-import { Clock3, FilePlus2, Paperclip, Layers, Plus, X } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Clock3, FilePlus2, Paperclip, Layers, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { PermissionMenu, type SessionPermissions } from "./permission-menu";
 import { FileTree } from "../review/file-tree";
 import review from "../review/review.module.css";
@@ -17,9 +20,9 @@ export type RunSettings = {
   fast?: boolean;
   permission: NonNullable<LocalTask["permission"]>;
 };
-type Props = {
+type SharedTools = {
   project: LocalProject;
-  options: RunSettings;
+  options: Pick<RunSettings, "permission">;
   permissions: SessionPermissions;
   selectPermission(permission: RunSettings["permission"]): void;
   attach(): void;
@@ -27,6 +30,10 @@ type Props = {
   contextUsage: ReactNode;
   disabled: boolean;
   modelPicker: ReactNode;
+};
+
+type MainTools = SharedTools & {
+  side?: false;
   delay: string;
   canDelay: boolean;
   schedule(value: string): void;
@@ -34,64 +41,25 @@ type Props = {
   insert(path: string): void;
 };
 
-function Control({
-  title,
-  icon,
-  disabled,
-  children,
-}: {
-  title: string;
-  icon: ReactNode;
-  disabled?: boolean;
-  children(close: () => void): ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const host = useRef<HTMLDivElement>(null);
-  return (
-    <div className={styles.control} ref={host}>
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger
-          type="button"
-          className={styles.trigger}
-          disabled={disabled}
-          aria-label={title}
-          title={title}
-        >
-          {icon}
-        </Popover.Trigger>
-        <Popover.Portal container={host}>
-          <Popover.Positioner
-            anchor={() =>
-              host.current?.closest('[aria-label="编辑消息"]') ?? null
-            }
-            positionMethod="fixed"
-            side="top"
-            align="start"
-            sideOffset={10}
-            collisionPadding={12}
-            className={styles.position}
-          >
-            <Popover.Popup className={styles.popup} aria-label={title}>
-              {children(() => setOpen(false))}
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-    </div>
-  );
-}
+type Props = MainTools | (SharedTools & {
+  side: true;
+  reading: boolean;
+  agentAvailable: boolean;
+});
 
-function AddMenu({ props, close }: { props: Props; close(): void }) {
+function AddMenu({ props, close }: { props: Props; close(transferFocus?: boolean): void }) {
   const [page, select] = useState<"files" | "timer">();
-  if (page === "files")
+  if (!props.side && page === "files") {
+    const source = props.project;
     return (
       <>
         <Popover.Title>引用项目文件</Popover.Title>
         <p>小型文本会随任务发送，超过 32768 字符的文件只引用路径。</p>
-        <div className={review.review + " " + styles.files}>
+        {source.authorized && <div className={review.review + " " + styles.tree}>
           <FileTree
+            key={source.id}
             context={{
-              project: props.project,
+              project: source,
               review: props.review,
               active: true,
               fileVersion: "",
@@ -102,49 +70,51 @@ function AddMenu({ props, close }: { props: Props; close(): void }) {
               props.insert(target.path);
             }}
           />
-        </div>
+        </div>}
       </>
     );
-  if (page === "timer") return <Timer {...props} close={close} />;
+  }
+  if (!props.side && page === "timer") return <Timer {...props} close={close} />;
   return (
     <>
-      <button
+      <Button variant="ghost"
         type="button"
         onClick={() => {
           close();
           props.attach();
         }}
       >
-        <Paperclip />
-        添加图片和文件
-      </button>
-      <button type="button" onClick={() => select("files")}>
-        <FilePlus2 />
+        <Paperclip aria-hidden />
+        添加图片或文本文件
+      </Button>
+      {!props.side && <Button variant="ghost" type="button" onClick={() => select("files")}>
+        <FilePlus2 aria-hidden />
         引用项目文件
-      </button>
-      <button
+      </Button>}
+      <Button variant="ghost"
         type="button"
+        disabled={props.side && !props.agentAvailable}
         onClick={() => {
-          close();
+          close(true);
           props.skills();
         }}
       >
-        <Layers />
+        <Layers aria-hidden />
         选择技能
-      </button>
-      <button
+      </Button>
+      {!props.side && <Button variant="ghost"
         type="button"
         disabled={!props.canDelay}
         onClick={() => select("timer")}
       >
-        <Clock3 />
+        <Clock3 aria-hidden />
         延时执行
-      </button>
+      </Button>}
     </>
   );
 }
 
-function Timer({ schedule, delay, close }: Props & { close(): void }) {
+function Timer({ schedule, delay, close }: MainTools & { close(): void }) {
   const [value, change] = useState(delay || "15");
   const valid = /^[1-9]\d{0,3}$/.test(value) && Number(value) <= 1440;
   function apply(next: string) {
@@ -156,18 +126,18 @@ function Timer({ schedule, delay, close }: Props & { close(): void }) {
       <Popover.Title>延时执行</Popover.Title>
       <div className={styles.options}>
         {[5, 15, 30, 60].map((n) => (
-          <button
+          <Button variant="ghost"
             type="button"
             key={n}
             aria-pressed={value === String(n)}
             onClick={() => change(String(n))}
           >
             {n} 分
-          </button>
+          </Button>
         ))}
       </div>
       <label>
-        <input
+        <Input
           aria-label="延迟分钟数"
           inputMode="numeric"
           value={value}
@@ -176,7 +146,7 @@ function Timer({ schedule, delay, close }: Props & { close(): void }) {
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              if (valid && !e.nativeEvent.isComposing) apply(value);
+              if (valid && !e.repeat && !e.nativeEvent.isComposing && e.keyCode !== 229) apply(value);
             }
           }}
         />
@@ -185,51 +155,50 @@ function Timer({ schedule, delay, close }: Props & { close(): void }) {
       <p>
         {valid ? "预约期间请保持应用运行。" : "请输入 1 至 1440 之间的整数。"}
       </p>
-      <div className={styles.options}>
-        <button type="button" onClick={() => apply("")}>
+      <div className={styles.actions}>
+        <Button variant="ghost" type="button" onClick={() => apply("")}>
           立即执行
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={styles.confirm}
           disabled={!valid}
           onClick={() => apply(value)}
         >
           设置延时
-        </button>
+        </Button>
       </div>
     </>
   );
 }
 
 export function ComposerTools(props: Props) {
-  const { project, disabled, delay } = props;
+  const { project, disabled, side = false } = props;
   return (
     <div className={styles.tools}>
-      <Control
-        title="添加到任务"
-        icon={<Plus />}
-        disabled={disabled || !project.authorized}
+      <AttachmentMenu
+        label={side ? "添加到侧边聊天" : "添加到任务"}
+        disabled={disabled || !project.authorized || (props.side === true && props.reading)}
       >
         {(close) => <AddMenu props={props} close={close} />}
-      </Control>
+      </AttachmentMenu>
       <PermissionMenu
+        side={side}
         {...props.permissions}
         value={props.options.permission}
         select={props.selectPermission}
-        disabled={disabled || !project.authorized}
+        disabled={disabled || !project.authorized || (props.side === true && !props.agentAvailable)}
       />
-      {delay && (
-        <button
+      {!props.side && props.delay && (
+        <Button variant="ghost"
           type="button"
           className={styles.delay}
           onClick={() => props.schedule("")}
           title="取消延时"
           aria-label="取消延时"
         >
-          <Clock3 />
-          {delay} 分<X />
-        </button>
+          <Clock3 aria-hidden />
+          {props.delay} 分<X />
+        </Button>
       )}
       {props.contextUsage}
       {props.modelPicker}

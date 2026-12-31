@@ -1,0 +1,26 @@
+.source {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: min(200px, 40dvh);
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-control);
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+}
+.source > header > bdi {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.diff {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding: var(--ev-space-2);
+}

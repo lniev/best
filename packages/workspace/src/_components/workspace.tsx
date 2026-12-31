@@ -1,13 +1,6 @@
+import { FeedbackState } from "./feedback";
 import { AccountMenu } from "./account-menu";
-import {
-  Settings as SettingsIcon,
-  CalendarDays,
-  Puzzle,
-  FolderOpen,
-  MessageCircleText,
-  Moon,
-  Sun,
-} from "lucide-react";
+import { WorkspaceRail } from "./workspace-rail";
 import {
   memo,
   lazy,
@@ -30,7 +23,7 @@ import { LeavePlugin, PluginPanel } from "./plugin-workspace/plugin-panel";
 import { usePluginNavigation } from "../_hooks/use-workspace-plugin-navigation";
 import { useWorkspace } from "../_hooks/use-workspace";
 import { type AgentChatSlots, type ProjectFileAccess, useExtensionSlots } from "../session";
-import { BestMark } from "../chat/_components/best-brand";
+import { EveronLogo } from "../brand";
 import { chatPluginTools } from "../chat/_lib/chat-plugins";
 import { ChatView } from "../chat/_components/chat-view";
 import { CloudInspector } from "../chat/_components/cloud-inspector";
@@ -96,18 +89,10 @@ function useWorkspaceViewport() {
   return { root, mobile, desktop };
 }
 
-const views = [
-  { id: "chat", label: "会话", icon: MessageCircleText },
-  { id: "today", label: "今日工作台", icon: CalendarDays },
-  { id: "resources", label: "资料空间", icon: FolderOpen },
-  { id: "skills", label: "插件", icon: Puzzle },
-] as const;
-
 function DesktopBrand() {
   return (
     <span className={styles.desktopBrand}>
-      <BestMark />
-      Best
+      <EveronLogo />
     </span>
   );
 }
@@ -124,12 +109,9 @@ function pageCaption(content: ReactNode) {
 }
 
 function Navigation({
-  desktop,
   view,
   lastChat,
   selectView,
-  light,
-  toggleTheme,
   username,
   logoutStatus,
   onLogout,
@@ -138,7 +120,6 @@ function Navigation({
   apps,
   mobile,
 }: {
-  desktop: boolean;
   awaitingApproval: boolean;
   localAgent?: { pending: boolean };
   apps: ReturnType<typeof usePluginNavigation>;
@@ -150,52 +131,16 @@ function Navigation({
   const rail = useRef<HTMLElement>(null);
 
   return (
-    <nav
-      inert={apps.full}
-      className={styles.rail}
+    <WorkspaceRail
       ref={rail}
-      aria-label="工作区"
+      inert={apps.full}
+      current={apps.active || view === "settings" ? undefined : view === "localAgent" ? "chat" : view}
+      pending={awaitingApproval || localAgent?.pending}
+      navigate={id => {
+        if (id !== "chat") return selectView(id);
+        selectView(localAgent?.pending ? "localAgent" : awaitingApproval ? "chat" : lastChat);
+      }}
     >
-      {!desktop && (
-        <div className={styles.brand} role="img" aria-label="Best">
-          <BestMark />
-        </div>
-      )}
-      {views.map(({ id, label, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          className={styles.action}
-          aria-label={
-            id === "chat" && (awaitingApproval || localAgent?.pending)
-              ? "会话，工具等待确认"
-              : label
-          }
-          aria-current={
-            !apps.active &&
-            (view === id || (id === "chat" && view === "localAgent"))
-              ? "page"
-              : undefined
-          }
-          title={label}
-          onClick={() =>
-            selectView(
-              id === "chat"
-                ? localAgent?.pending
-                  ? "localAgent"
-                  : awaitingApproval
-                    ? "chat"
-                    : lastChat
-                : id,
-            )
-          }
-        >
-          <Icon size={id === "chat" ? 19 : 20} aria-hidden />
-          {id === "chat" && (awaitingApproval || localAgent?.pending) && (
-            <span aria-hidden className={styles.pending} />
-          )}
-        </button>
-      ))}
       {apps.tasks.actions && (
         <PluginTaskButton
           rows={apps.tasks.rows}
@@ -212,32 +157,16 @@ function Navigation({
           onOverlay={apps.onOverlay}
         />
       )}
-      <button
-        type="button"
-        className={`${styles.action} ${styles.settings}`}
-        aria-label="设置"
-        aria-keyshortcuts="Meta+, Control+,"
-        aria-current={!apps.active && view === "settings" ? "page" : undefined}
-        onClick={() => selectView("settings")}
-      >
-        <SettingsIcon size={19} aria-hidden />
-      </button>
-      <button
-        type="button"
-        className={styles.action}
-        aria-label={light ? "切换深色主题" : "切换浅色主题"}
-        onClick={toggleTheme}
-      >
-        {light ? <Moon size={17} aria-hidden /> : <Sun size={17} aria-hidden />}
-      </button>
       <AccountMenu
         container={rail}
+        onSettings={() => selectView("settings")}
+        inSettings={!apps.active && view === "settings"}
         username={username}
         logoutStatus={logoutStatus}
         onLogout={onLogout}
         onOverlay={apps.onOverlay}
       />
-    </nav>
+    </WorkspaceRail>
   );
 }
 
@@ -453,6 +382,7 @@ function WorkspaceContent({
           <div className={`${styles.panel} ${styles.settingsPanel}`}>
             {desktop && pageCaption("设置")}
             <Settings
+              light={light}
               userId={userId}
               models={chatState.modelOptions}
               desktop={!!localAgent}
@@ -492,15 +422,16 @@ function WorkspaceContent({
     <div
       ref={root}
       className={styles.workspace}
+      data-ev-workspace=""
       data-light={light}
       data-caption={desktop}
     >
       <Navigation
         {...navigation}
-        desktop={!!desktop}
         apps={apps}
         mobile={mobile}
         selectView={(next) => {
+          if (next === "settings") setSection("general");
           if(next==="today")setAutomation(undefined);
           apps.select(next);
         }}
@@ -514,7 +445,7 @@ function WorkspaceContent({
       {view==="today" && (
         <div className={styles.panel} inert={!available} hidden={!!active} style={{flexDirection:"column"}}>
           {desktop && pageCaption(<strong>今日工作台</strong>)}
-          <Suspense fallback={<p role="status">正在打开今日工作台…</p>}>
+          <Suspense fallback={<FeedbackState tone="loading" title="正在打开今日工作台…" />}>
             <Today userId={userId} initial={automation}
               onChat={prompt=>{
                 chatState.onDraftChange([chatState.draft,prompt].filter(Boolean).join("\n\n"));
@@ -576,7 +507,6 @@ function WorkspaceContent({
             pluginReturn={pluginReturn}
             userId={userId}
             light={light}
-            mobile={mobile}
           />
         </div>
       )}

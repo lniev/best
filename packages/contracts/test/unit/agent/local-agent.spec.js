@@ -133,6 +133,7 @@ test('subagent metadata survives task snapshots and stream events on progress/to
           state: 'running',
           subagent: {
             key: 'sub-1',
+            recordedAt: 1700000000000,
             name: 'worker',
             model: 'gpt-5-mini',
             task: 'inspect',
@@ -206,6 +207,8 @@ test('subagent metadata rejects forged placement, overlong values, and unknown f
     { key: 'k', task: 't'.repeat(2001) },
     { key: 'k', result: 'r'.repeat(6001) },
     { key: 'k', stage: 'unknown' },
+    { key: 'k', recordedAt: -1 },
+    { key: 'k', recordedAt: 1.5 },
     { key: 'k', extra: true },
   ]) {
     const bad = { ...validEvent, activity: { ...validEvent.activity, subagent } };

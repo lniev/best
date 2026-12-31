@@ -1,9 +1,4 @@
 .view {
-  --paper: var(--base, var(--background));
-  --ink: var(--fg, var(--foreground));
-  --edge: var(--line, var(--border));
-  --quiet: color-mix(in srgb, var(--mut, var(--muted-foreground)) 75%, var(--ink));
-  --bar: var(--side, var(--muted));
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -11,9 +6,10 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: var(--paper);
-  color: var(--ink);
-  font: 13px/1.55 var(--font-system-sans);
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-control);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -24,25 +20,25 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--ev-space-1) var(--ev-space-4);
 }
 .bar {
   flex: none;
   justify-content: space-between;
-  padding: 8px;
-  gap: 4px;
-  background: var(--bar);
-  border-bottom: 1px solid var(--edge);
+  padding: var(--ev-space-2);
+  gap: var(--ev-space-1);
+  background: var(--ev-surface-sidebar);
+  border-bottom: 1px solid var(--ev-border-default);
 }
 nav.bar {
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--ev-border-default);
   border-bottom: 0;
 }
 .bar h2,
 .summary h3,
 .change h4 {
   font-weight: 600;
-  color: var(--ink);
+  color: var(--ev-text-primary);
 }
 .bar h2,
 .summary h3 {
@@ -51,100 +47,85 @@ nav.bar {
 .bar h2:focus {
   outline: none;
 }
-.view button {
-  min-height: 32px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-weight: 500;
-}
-.view button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-.view button:enabled:hover {
-  background: var(--sel, var(--border));
-}
-.view button:focus-visible,
 .body:focus-visible {
-  outline: 2px solid var(--quiet);
-  outline-offset: -2px;
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: calc(-1 * var(--ev-focus-width));
 }
 .body {
   flex: 1 0 80px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 0 16px 16px;
+  padding: 0 var(--ev-space-4) var(--ev-space-4);
 }
 .notice,
 .empty {
-  padding: 12px 16px;
+  padding: var(--ev-space-3) var(--ev-space-4);
   text-align: center;
 }
 .empty {
-  color: var(--quiet);
-  padding-block: 32px;
+  color: var(--ev-text-muted);
+  padding-block: var(--ev-space-8);
 }
 .summary {
-  padding-block: 16px 8px;
+  padding-block: var(--ev-space-4) var(--ev-space-2);
 }
 .legend,
 .change > header {
-  color: var(--quiet);
-  font-size: 12px;
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
 }
 .legend {
-  gap: 2px 12px;
+  gap: 2px var(--ev-space-3);
 }
 .change {
   margin-top: 14px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-control);
   overflow: hidden;
 }
 .change > header {
-  background: var(--bar);
-  padding: 9px 12px;
+  background: var(--ev-surface-sidebar);
+  padding: 9px var(--ev-space-3);
 }
 .change h4 {
   font-size: 13px;
 }
 .row {
-  --accent: #dc4949;
+  --diff-side: var(--ev-diff-remove);
   display: grid;
   grid-template-columns: 9rem minmax(0, 1fr);
-  gap: 4px 12px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--edge);
-  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  gap: var(--ev-space-1) var(--ev-space-3);
+  padding: var(--ev-space-2) var(--ev-space-3);
+  border-top: 1px solid var(--ev-border-default);
+  background: color-mix(in srgb, var(--diff-side) 7%, var(--ev-surface-canvas));
   line-height: 1.7;
 }
 .row[data-side="revision"] {
-  --accent: #159969;
+  --diff-side: var(--ev-diff-add);
 }
 .number {
-  color: color-mix(in srgb, var(--accent) 45%, var(--ink));
+  color: color-mix(in srgb, var(--diff-side) 45%, var(--ev-text-primary));
   font-weight: 600;
 }
 .row code {
-  font: 13px/1.7 var(--font-system-mono);
+  font: var(--ev-type-code);
   white-space: pre-wrap;
   unicode-bidi: isolate;
 }
 .ending,
 .row em {
-  color: var(--quiet);
-  font-size: 12px;
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
   font-style: normal;
 }
 .ending {
   display: inline-block;
-  margin-inline-start: 8px;
+  margin-inline-start: var(--ev-space-2);
   padding: 0 5px;
-  background: var(--paper);
-  border: 1px solid var(--edge);
-  border-radius: 4px;
+  background: var(--ev-surface-canvas);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-inline);
 }
 @container (max-width: 520px) {
   .summary,
@@ -161,9 +142,5 @@ nav.bar {
   }
   .change > header {
     gap: 2px 10px;
-  }
-  .view button {
-    padding-inline: 6px;
-    min-height: 36px;
   }
 }

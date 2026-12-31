@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Button } from "@best/ui/button";
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -139,25 +140,24 @@ export function DocumentDiffView({
       }}
     >
       <header className={styles.bar}>
-        <button type="button" data-slot="button" onClick={view.back} aria-label="返回任务详情">
+        <Button variant="ghost" size="sm" type="button" onClick={view.back} aria-label="返回任务详情">
           <span aria-hidden>←</span> 返回
-        </button>
+        </Button>
         <h2 ref={title} tabIndex={-1}>
           文档对比
         </h2>
         {saveUnavailable ? (
           <span aria-hidden />
         ) : (
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            data-slot="button"
             disabled={!ready || saving || ready.save === "unknown"}
             onClick={(event) => {
               if (event.isTrusted) void view.saveAs();
             }}
           >
             另存为…
-          </button>
+          </Button>
         )}
       </header>
       {ready && saveUnavailable && (
@@ -188,23 +188,21 @@ export function DocumentDiffView({
       </div>
       {ready && (ready.number > 1 || ready.page.hasNext) && (
         <nav aria-label="差异翻页" className={styles.bar}>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            data-slot="button"
             disabled={saving || ready.number === 1}
             onClick={() => void view.move("previous")}
           >
             上一页
-          </button>
+          </Button>
           <span role="status">第 {ready.number} 页</span>
-          <button
+          <Button variant="outline" size="sm"
             type="button"
-            data-slot="button"
             disabled={saving || !ready.page.hasNext}
             onClick={() => void view.move("next")}
           >
             下一页
-          </button>
+          </Button>
         </nav>
       )}
     </section>

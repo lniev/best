@@ -1,10 +1,12 @@
 .chat {
+  position: relative;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  background: var(--paper);
-  color: var(--text);
-  font-size: 13px;
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-control);
+  font-weight: 400;
 }
 .chat[hidden] {
   display: none;
@@ -13,29 +15,23 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 39px;
-  padding: 0 13px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--line);
+  gap: var(--ev-control-gap);
+  min-height: var(--ev-space-10);
+  padding-inline: var(--ev-space-3);
+  font: var(--ev-type-caption);
+  border-bottom: 1px solid var(--ev-border-default);
 }
-.header :is(strong, bdi, select) {
+.header :is(strong, bdi) {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.chat .header select {
-  padding: 4px;
-  background: transparent;
-  font: inherit;
-  color: inherit;
-}
 .header strong {
   font-weight: 550;
 }
 .header bdi {
-  color: var(--label);
+  color: var(--ev-text-secondary);
   margin-left: auto;
   max-width: 48%;
 }
@@ -48,7 +44,7 @@
 }
 .thread {
   flex: 1;
-  padding: 4px 15px 10px;
+  padding: var(--ev-space-1) var(--ev-space-3) var(--ev-space-2);
 }
 .rail {
   position: relative;
@@ -66,47 +62,23 @@
 }
 .welcome {
   max-width: 320px;
-  padding-block: 28px;
-  color: var(--label);
+  padding-block: var(--ev-space-6);
+  color: var(--ev-text-secondary);
 }
 .welcome h3 {
-  margin: 9px 0 6px;
-  font-weight: 550;
-  font-size: 16px;
-  color: var(--text);
-}
-.thread > article {
-  margin-bottom: 16px;
+  margin: var(--ev-space-2) 0 var(--ev-space-1);
+  font: var(--ev-type-section);
+  color: var(--ev-text-primary);
 }
 .composer {
   flex: 0 1 auto;
   max-height: 65%;
-  padding: 5px 12px 12px;
+  padding: var(--ev-space-2) var(--ev-space-3) max(var(--ev-space-4), env(safe-area-inset-bottom));
 }
 .composer > :is(p, section) {
-  margin-bottom: 8px;
+  margin-bottom: var(--ev-space-2);
 }
 .composer > p {
-  font-size: 12px;
-  color: var(--label);
-}
-.chat {
-  position: relative;
-}
-.attach {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--label);
-  border-radius: 6px;
-}
-.attach:hover:not(:disabled) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-.attach:disabled {
-  opacity: 0.45;
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
 }

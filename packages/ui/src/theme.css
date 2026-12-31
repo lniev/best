@@ -1,0 +1,17 @@
+@import "./tokens.css";
+@import "./controls.css";
+@import "./overlays.css";
+@import "./dialog.css";
+
+/* Keep the public stylesheet free of Tailwind and application layout rules. */
+:root {
+  color-scheme: light dark;
+}
+:root:has([data-ev-workspace][data-light="true"]),
+[data-light="true"] {
+  color-scheme: light;
+}
+:root:has([data-ev-workspace][data-light="false"]),
+[data-light="false"] {
+  color-scheme: dark;
+}

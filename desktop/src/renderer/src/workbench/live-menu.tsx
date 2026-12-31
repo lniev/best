@@ -66,7 +66,8 @@ function syncRoot(doc: Document, maxHeight: number, anchor: HTMLElement) {
     const name = computed[i]!;
     if (name.startsWith("--")) root.style.setProperty(name, computed.getPropertyValue(name));
   }
-  for (const prop of ["color", "font-family", "font-size"] as const) {
+  // The child document otherwise resolves light-dark() against its own OS preference.
+  for (const prop of ["color-scheme", "color", "font-family", "font-size"] as const) {
     const value = computed.getPropertyValue(prop);
     if (value) root.style.setProperty(prop, value);
   }
@@ -80,9 +81,9 @@ function prepareDocument(doc: Document, maxHeight: number, anchor: HTMLElement) 
   const base = doc.createElement("style");
   base.dataset.liveMenuBase = "";
   base.textContent = [
-    "html,body{background:transparent!important;margin:0!important;overflow:hidden!important;font-family:\"PingFang SC\",\"Hiragino Sans GB\",\"Microsoft YaHei\",\"Noto Sans CJK SC\",\"Source Han Sans SC\",system-ui,sans-serif;}",
+    "html,body{background:transparent!important;margin:0!important;overflow:hidden!important;font-family:var(--ev-font-sans);}",
     "[data-live-menu-root]{position:relative;width:100%;}",
-    "[data-browser-menu],[data-extensions-menu],[role=listbox]{background-color:var(--paper,var(--base,#222426))!important;color:var(--text,#f4f4f5);}",
+    "[data-browser-menu],[data-extensions-menu],[role=listbox]{background-color:var(--ev-surface-elevated)!important;color:var(--ev-text-primary);}",
     "[data-browser-menu],[data-extensions-menu]{position:relative!important;inset:auto!important;width:100%!important;max-width:100%!important;margin:0!important;max-height:var(--live-menu-max-height,80vh)!important;box-sizing:border-box;}",
     "[data-suggestions-layer]{position:static!important;width:100%;pointer-events:auto;}",
   ].join("\n");
@@ -149,7 +150,8 @@ export function LiveMenu({
       onCloseEvent();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // The inline fallback owns its own Escape handler if the popup was blocked.
+      if (!dead && e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         e.stopPropagation();
         closeChild();
@@ -162,8 +164,8 @@ export function LiveMenu({
       if (!el) return;
       // 复用原有「点外收起」：菜单自身与触发器不处理，其余点击交给现有逻辑。
       if (el.closest("[data-browser-menu], [data-extensions-menu]")) return;
-      // 宿主内任意 pointerdown 都视为点外：若点击的是打开按钮，按钮自身会切换 open，
-      // onClose 只会把 open 置回 false（幂等）；不调用 closeChild，避免关闭宿主状态对应的菜单窗口。
+      // Let the matching button handle its own toggle on click.
+      if (kind === "more" && el.closest<HTMLElement>("[data-more-trigger]")?.dataset.moreTrigger === pageId) return;
       closeSelf();
     };
     const isAlive = () => !dead && !!owner && !!target && token.__liveMenuToken === myToken;
@@ -254,13 +256,15 @@ export function LiveMenu({
       owner.addEventListener("keydown", onKey);
       owner.addEventListener("beforeunload", closeSelf);
       owner.addEventListener("unload", closeSelf);
-      hostObserver = new MutationObserver(() => {
+      hostObserver = new MutationObserver((records) => {
         if (!isAnchorVisible()) closeChild();
+        else if (isAlive() && target && records.some(record => record.attributeName === "data-light"))
+          syncRoot(target, rectRef.current?.height ?? rect.height, anchor);
       });
       hostObserver.observe(anchor.ownerDocument.documentElement, {
         attributes: true,
         subtree: true,
-        attributeFilter: ["hidden", "inert", "aria-hidden", "style", "class"],
+        attributeFilter: ["hidden", "inert", "aria-hidden", "style", "class", "data-light"],
       });
     };
     // StrictMode 重放：延迟到当前 effect 生效之后再真正开窗；cleanup 会取消这次打开。

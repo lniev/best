@@ -1,15 +1,7 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import {
-  Check,
-  CircleAlert,
-  CircleStop,
-  Copy,
-  LoaderCircle,
-  Paperclip,
-  RefreshCw,
-} from "lucide-react";
-import { Bubble, BubbleContent } from "@best/ui/bubble";
-import { Message, MessageContent, MessageHeader } from "@best/ui/message";
+import { useRef, useState } from "react";
+import { FeedbackState } from "../../_components/feedback";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@best/ui/button";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -19,17 +11,19 @@ import {
   MessageScrollerViewport,
 } from "@best/ui/message-scroller";
 import type { ChatMessage } from "@best/contracts";
-import { CopyTextContext } from "../_lib/copy-text";
 import { MessageFind } from "./message-find";
-import { MessageParts } from "./message-parts";
-import { displayParts } from "../_lib/chat-activity";
+import { MessageNotice, MessageParts } from "./message-parts";
+import { ChatQuestion, CloudReply, CopyReply, ReplyBody } from "./message-view";
+import { useCloudViewer } from "../_hooks/use-cloud-viewer";
+import { inlineCloudParts, inlineCloudSubagents } from "../_lib/cloud-subagents";
+import { inProgress, type SubagentItem } from "../_lib/subagent-activity";
+import { SubagentActivity } from "./subagent-activity";
 import { answerBlocks } from "../_lib/activity-groups";
 import type { ChatViewProps } from "../_lib/chat-view";
 import { cloudRailTurns } from "../_lib/rail-turns";
 import { useChatPluginTasks } from "../../_components/plugin-workspace/task-context";
 import { ScrollerTurnRail } from "./scroller-turn-rail";
 import { MessageTasks } from "./message-tasks";
-import { Reply } from "./markdown";
 import { CodeAttachmentContext } from "./markdown-code";
 import { addCodeAttachment } from "./code-attachment";
 import { GeneratedFiles } from "./file-library/generated-files";
@@ -39,128 +33,7 @@ import { MessageActivity } from "./message-activity";
 import { CloudExecutionImages } from "./cloud-execution-images";
 import styles from "./chat.module.css";
 
-export function ChatQuestion({
-  content,
-  attachmentNames,
-}: Pick<ChatMessage, "content" | "attachmentNames">) {
-  return (
-    <Message align="end" role="group" aria-label="你">
-      <Bubble className={styles.bubble} align="end" variant="secondary">
-        <BubbleContent className={styles.question}>
-          {!!attachmentNames?.length && (
-            <span
-              role="group"
-              aria-label="本轮附件"
-              className={contextStyles.names}
-            >
-              {attachmentNames.map((name, index) => (
-                <span key={index} title={name}>
-                  <Paperclip size={13} aria-hidden />
-                  <bdi>{name}</bdi>
-                </span>
-              ))}
-            </span>
-          )}
-          {content}
-        </BubbleContent>
-      </Bubble>
-    </Message>
-  );
-}
-
-export function ChatAnswer({
-  content,
-  streaming,
-  allowLinks = true,
-}: {
-  content: string;
-  streaming: boolean;
-  allowLinks?: boolean;
-}) {
-  return (
-    <Message role="group" aria-label="Agent">
-      <MessageContent className={styles.answer}>
-        <Reply
-          className={styles.reply}
-          content={content}
-          status={streaming ? "generating" : "completed"}
-          allowLinks={allowLinks}
-        />
-      </MessageContent>
-    </Message>
-  );
-}
-
-export function MessageColumn({ children }: { children: React.ReactNode }) {
-  return <div className={styles.log}>{children}</div>;
-}
-
-type ReplyAction = {
-  label: string;
-  icon: React.ReactNode;
-  onClick(): void;
-  disabled?: boolean;
-};
-
-export function CopyReply({
-  content,
-  action,
-  actions = action ? [action] : [],
-}: {
-  content: string;
-  action?: ReplyAction;
-  actions?: readonly (ReplyAction | undefined)[];
-}) {
-  const copyText = useContext(CopyTextContext);
-  const [feedback, setFeedback] = useState("");
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  async function copy() {
-    let result = "已复制回复";
-    try {
-      await copyText(content);
-    } catch {
-      result = "复制失败，请手动选择并复制";
-    }
-    setFeedback(result);
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setFeedback(""), 2200);
-  }
-
-  return (
-    <div className={styles.actions}>
-      <button
-        type="button"
-        className={styles.icon}
-        aria-label="复制回复"
-        title="复制回复"
-        data-best-copy-text=""
-        onClick={copy}
-      >
-        {feedback === "已复制回复" ? (
-          <Check aria-hidden />
-        ) : (
-          <Copy aria-hidden />
-        )}
-      </button>
-      {actions.map((item) => item && (
-        <button
-          key={item.label}
-          type="button"
-          className={styles.icon}
-          aria-label={item.label}
-          title={item.label}
-          disabled={item.disabled}
-          onClick={item.onClick}
-        >
-          {item.icon}
-        </button>
-      ))}
-      <span role="status">{feedback}</span>
-    </div>
-  );
-}
+export { ChatAnswer, ChatAttachments, ChatQuestion, ChatReplyMeta, CopyReply, MessageColumn, ReplyProgress } from "./message-view";
 
 function RetryButton({
   checking,
@@ -176,8 +49,9 @@ function RetryButton({
   // Keep the same target from press to release. Never queue a blocked click.
   return (
     <>
-      <button
-        type="button"
+      <Button
+        variant="outline"
+        size="sm"
         title="使用这条回复原来的模型重试"
         aria-disabled={checking}
         onClick={() => {
@@ -190,7 +64,7 @@ function RetryButton({
           className={checking ? styles.spin : undefined}
         />
         {checking ? (question ? "核对权限中" : "核对中") : label}
-      </button>
+      </Button>
       {missed && (
         <span>{checking ? "尚未发送" : "未发送，请再次点击重试"}</span>
       )}
@@ -198,9 +72,15 @@ function RetryButton({
   );
 }
 
+function hasReplyActions(message: ChatMessage) {
+  return message.role === "assistant" && !message.redacted && !!message.content && message.status !== "generating";
+}
+
 function Answer({
   message,
+  latest = false,
   modelName,
+  subagents,
   confirmation,
   retry,
   checking,
@@ -209,7 +89,9 @@ function Answer({
   active = true,
 }: {
   message: ChatMessage;
+  latest?: boolean;
   modelName?: string;
+  subagents?: readonly SubagentItem[];
   confirmation?: ChatViewProps["confirmation"];
   retry?: () => "checking" | void;
   checking: boolean;
@@ -219,8 +101,10 @@ function Answer({
 }) {
   const { status, content } = message;
   const retryQuestion = !!message.redacted && message.retryable === true;
-  const parts = retryQuestion ? [] : renderParts(message);
-  const blocks = retryQuestion ? [] : answerBlocks(message, confirmation);
+  const { parts, anchor } = retryQuestion
+    ? { parts: [], anchor: undefined }
+    : inlineCloudParts(message, !!subagents?.length);
+  const blocks = retryQuestion ? [] : answerBlocks(message, confirmation, false, anchor);
   const activity = new Map(blocks.flatMap((block) =>
     block.type === "activity-group" ? [[block.id, block] as const] : []));
   const activeGroup =
@@ -233,6 +117,9 @@ function Answer({
       : undefined;
   const activityStatus =
     activeGroup?.type === "activity-group" ? activeGroup.label : undefined;
+  // The inline group announces its own status while children are working.
+  const showGenerating = status === "generating" &&
+    (!!activityStatus || !subagents?.some(inProgress));
   const generatedFiles =
     active &&
     !message.redacted &&
@@ -241,111 +128,62 @@ function Answer({
       ? message.generatedFiles
       : undefined;
   return (
-    <Message role="group" aria-label="Best">
-      <MessageContent className={styles.answer}>
-        {(modelName || message.skill || status === "generating") && (
-          <MessageHeader
-            className={styles.byline}
-            data-announcement-only={
-              activityStatus && !message.skill && !modelName ? "" : undefined
-            }
-          >
-            {modelName && (
-              <bdi className={styles.replyModel} title={modelName}>
-                {modelName}
-              </bdi>
-            )}
-            {message.skill && (
-              <span className={styles.usedSkill} title={message.skill.name}>
-                已使用技能 · <bdi>{message.skill.name}</bdi>
-              </span>
-            )}
-            {status === "generating" && (
-              <span
-                role="status"
-                data-activity-announcement=""
-                className={activityStatus ? "sr-only" : styles.generating}
-              >
-                {!activityStatus && (
-                  <LoaderCircle aria-hidden className={styles.spin} />
-                )}
-                {activityStatus ?? "正在生成…"}
-              </span>
-            )}
-          </MessageHeader>
-        )}
-        <MessageParts
-          parts={parts}
-          renderers={{
-            markdown: (part) => <Reply className={styles.reply} content={part.text} status={status} />,
-            activity: (items) => {
-              const group = activity.get(items[0].id);
-              return group && <MessageActivity group={group} />;
-            },
-            image: (_, items) => active && !message.redacted ? (
-              <CloudExecutionImages messageId={message.id} ids={items.map((item) => item.artifactId)} />
-            ) : null,
-            visualization: (part) => {
-              const file = generatedFiles?.find((item) => item.id === part.artifactId);
-              if (!file) return null;
-              return (
-                <>
-                  {active && !message.redacted && <CloudVisualization file={file} />}
-                  <GeneratedFiles files={[file]} attachments={attachments} onAttachmentsChange={onAttachmentsChange} />
-                </>
-              );
-            },
-            file: (_, items) => {
-              const files = items.flatMap((part) =>
-                generatedFiles?.filter((file) => file.id === part.artifactId) ?? []);
-              return files.length ? (
-                <GeneratedFiles files={files} attachments={attachments} onAttachmentsChange={onAttachmentsChange} />
-              ) : null;
-            },
-            notice: (part) => <p className={styles.status}>{part.text}</p>,
-            approval: (part) => <p className={styles.status}>{part.title}</p>,
-          }}
-        />
-        {!generatedFiles && !parts.length && (message.redacted || status === "completed") && (
-          <p className={retryQuestion ? undefined : styles.status}>
-            {retryQuestion
-              ? "本次回答已隐藏，已选工具仍会正常执行。"
-              : message.redacted
-                ? "当前无权查看此回答"
-                : "未返回内容"}
-          </p>
-        )}
-        {(status === "failed" || status === "stopped") && (
-          <div
-            className={styles.state}
-            role="status"
-            data-failed={status === "failed"}
-          >
-            {status === "failed" ? (
+    <CloudReply
+      model={modelName}
+      skill={message.skill?.name}
+      status={status}
+      generating={showGenerating}
+      activity={activityStatus}
+      retry={retry && (
+        <RetryButton checking={checking} retry={retry} question={retryQuestion} />
+      )}
+      actions={hasReplyActions(message) && <CopyReply content={content} latest={latest} />}
+    >
+      <MessageParts
+        parts={parts}
+        isolate={anchor ? (part) => part.id === anchor : undefined}
+        renderers={{
+          markdown: (part) => <ReplyBody content={part.text} status={status} />,
+          activity: (items) => {
+            if (items[0].id === anchor && subagents)
+              return <SubagentActivity items={subagents} active={active} />;
+            const group = activity.get(items[0].id);
+            return group && <MessageActivity group={group} />;
+          },
+          image: (_, items) => active && !message.redacted ? (
+            <CloudExecutionImages messageId={message.id} ids={items.map((item) => item.artifactId)} />
+          ) : null,
+          visualization: (part) => {
+            const file = generatedFiles?.find((item) => item.id === part.artifactId);
+            if (!file) return null;
+            return (
               <>
-                <CircleAlert aria-hidden />
-                生成失败
+                {active && !message.redacted && <CloudVisualization file={file} />}
+                <GeneratedFiles files={[file]} attachments={attachments} onAttachmentsChange={onAttachmentsChange} />
               </>
-            ) : (
-              <>
-                <CircleStop aria-hidden />
-                已停止生成
-              </>
-            )}
-            {retry && (
-              <RetryButton
-                checking={checking}
-                retry={retry}
-                question={retryQuestion}
-              />
-            )}
-          </div>
-        )}
-        {!message.redacted && content && status !== "generating" && (
-          <CopyReply content={content} />
-        )}
-      </MessageContent>
-    </Message>
+            );
+          },
+          file: (_, items) => {
+            const files = items.flatMap((part) =>
+              generatedFiles?.filter((file) => file.id === part.artifactId) ?? []);
+            return files.length ? (
+              <GeneratedFiles files={files} attachments={attachments} onAttachmentsChange={onAttachmentsChange} />
+            ) : null;
+          },
+          notice: (part) => <MessageNotice level={part.level}>{part.text}</MessageNotice>,
+          approval: (part) => <MessageNotice>{part.title}</MessageNotice>,
+        }}
+      />
+      {!generatedFiles && !parts.length && (message.redacted || status === "completed") && (
+        <p className={retryQuestion ? undefined : styles.status}>
+          {retryQuestion
+            ? "本次回答已隐藏，已选工具仍会正常执行。"
+            : message.redacted
+              ? "当前无权查看此回答"
+              : "未返回内容"}
+        </p>
+      )}
+    </CloudReply>
   );
 }
 
@@ -365,6 +203,7 @@ type MessagesProps = Pick<
   | "confirmation"
   | "pluginHistory"
   | "sending"
+  | "inspectorUnavailable"
   | "loadingMessages"
   | "loadingOlderMessages"
   | "hasOlderMessages"
@@ -376,28 +215,6 @@ type MessagesProps = Pick<
 > & {
   active?: boolean;
 };
-
-function renderParts(message: ChatMessage) {
-  const source = displayParts(message);
-  if (!source.some((part) => part.type === "tool" && part.activity?.data.kind === "subagent"))
-    return source;
-  const result: typeof source = [];
-  let hidden = false;
-  for (const part of source) {
-    if (part.type === "tool" && part.activity?.data.kind === "subagent") {
-      hidden = true;
-      continue;
-    }
-    const previous = result[result.length - 1];
-    if (hidden && part.type === "markdown" && previous?.type === "markdown") {
-      result[result.length - 1] = { ...previous, text: previous.text + part.text };
-    } else {
-      result.push(part);
-    }
-    hidden = false;
-  }
-  return result;
-}
 
 export function ChatMessages({
   userId,
@@ -414,6 +231,7 @@ export function ChatMessages({
   confirmation,
   pluginHistory,
   sending,
+  inspectorUnavailable,
   loadingMessages,
   loadingOlderMessages,
   hasOlderMessages,
@@ -425,6 +243,19 @@ export function ChatMessages({
   active = true,
 }: MessagesProps) {
   const tasks = useChatPluginTasks();
+  const viewer = useCloudViewer(userId);
+  const displayed = searchExcerpt ? [searchExcerpt, ...messages] : messages;
+  const subagents = inlineCloudSubagents(
+    displayed,
+    active && viewer.current && !loadingMessages && !inspectorUnavailable
+      ? conversationId
+      : null,
+    model,
+  );
+  const agentsFor = (message: ChatMessage) =>
+    message.conversationId === conversationId && !message.redacted
+      ? subagents.get(message.id)
+      : undefined;
   const viewport = useRef<HTMLDivElement>(null);
   const names = new Map(
     model?.kind === "select"
@@ -432,6 +263,7 @@ export function ChatMessages({
       : [],
   );
   const last = messages.at(-1);
+  const latestReply = messages.findLast(hasReplyActions);
   const waiting = sending && last?.status !== "generating";
   const activeConfirmation =
     sending &&
@@ -454,14 +286,12 @@ export function ChatMessages({
   const railTurns = cloudRailTurns(messages, conversationId);
   const railScope = JSON.stringify(["cloud", userId, conversationId]);
   if (!messages.length) {
+    // The composer already presents the error and its action. Preserve the
+    // thread's space so a failed history request doesn't move the input.
+    if (error && !loadingMessages && !waiting) return <div className={styles.messageState} aria-hidden />;
     return (
-      <div className={styles.status} role="status">
-        {loadingMessages
-          ? "正在加载消息…"
-          : waiting
-            ? "正在发送…"
-            : !error && "还没有消息"}
-      </div>
+      <FeedbackState className={styles.messageState} tone={loadingMessages || waiting ? "loading" : "empty"}
+        title={loadingMessages ? "正在加载消息…" : waiting ? "正在发送…" : "还没有消息"} />
     );
   }
 
@@ -497,26 +327,32 @@ export function ChatMessages({
           >
             {/* Keep the paging control outside the first message's scroll anchor. */}
             {hasOlderMessages && (
-              <button
+              <Button variant="ghost"
+                type="button"
                 className={styles.more}
                 disabled={loadingOlderMessages}
                 onClick={onOlderMessages}
               >
                 {loadingOlderMessages ? "正在加载…" : "加载更早消息"}
-              </button>
+              </Button>
             )}
             <MessageScrollerContent className={styles.log}>
               {searchExcerpt && (
                 <section className={styles.excerpt} data-message-container={searchExcerpt.id}>
                   <div className={styles.status}>较早的搜索结果 · 以下为命中消息</div>
                   {searchExcerpt.role === "user" ?
-                    <ChatQuestion content={searchExcerpt.content} attachmentNames={searchExcerpt.attachmentNames} /> :
-                    <Answer message={searchExcerpt} checking={false} active={active} />}
-                  <button type="button" className={styles.more} onClick={() => {
+                    <ChatQuestion content={searchExcerpt.content} parts={searchExcerpt.parts} attachmentNames={searchExcerpt.attachmentNames} /> :
+                    <Answer
+                      message={searchExcerpt}
+                      subagents={agentsFor(searchExcerpt)}
+                      checking={false}
+                      active={active}
+                    />}
+                  <Button variant="ghost" type="button" className={styles.more} onClick={() => {
                     onCloseSearch?.();
                     const view = viewport.current;
                     if (view) view.scrollTop = view.scrollHeight;
-                  }}>返回最新消息</button>
+                  }}>返回最新消息</Button>
                 </section>
               )}
               {messages.map((message) => (
@@ -533,11 +369,14 @@ export function ChatMessages({
                   {message.role === "user" ? (
                     <ChatQuestion
                       content={message.parts?.filter((part) => part.type === "markdown").map((part) => part.text).join("") ?? message.content}
-                      attachmentNames={message.parts?.filter((part) => part.type === "file").map((part) => part.name) ?? message.attachmentNames}
+                      parts={message.parts}
+                      attachmentNames={message.attachmentNames}
                     />
                   ) : (
                     <Answer
                       message={message}
+                      latest={message === latestReply}
+                      subagents={agentsFor(message)}
                       active={active}
                       modelName={
                         message.modelId && !message.redacted
@@ -578,22 +417,24 @@ export function ChatMessages({
                 </MessageScrollerItem>
               ))}
               {waiting && (
-                <div role="status" className={styles.generating}>
-                  <LoaderCircle aria-hidden className={styles.spin} />
-                  正在等待回复…
-                </div>
+                <FeedbackState compact tone="loading" title="正在等待回复…" />
               )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageFind
+            key={railScope}
             viewport={viewport}
             target={searchTarget}
             active={active}
             onClose={onCloseSearch}
             onMore={hasOlderMessages && !loadingOlderMessages ? onOlderMessages : undefined}
-            read={() => (searchExcerpt ? [searchExcerpt, ...messages] : messages)
+            read={() => displayed
               .filter((message) => !message.redacted)
-              .map((message) => ({ id: message.id, role: message.role, parts: displayParts(message) }))}
+              .map((message) => ({
+                id: message.id,
+                role: message.role,
+                parts: inlineCloudParts(message, !!agentsFor(message)?.length).parts,
+              }))}
           />
           <ScrollerTurnRail
             turns={railTurns}

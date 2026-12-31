@@ -1,52 +1,47 @@
 .names,
-.names > span {
+.names > :is(span, button) {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--ev-space-1);
+  min-width: 0;
+  max-width: 100%;
 }
 .names {
   flex-wrap: wrap;
   justify-content: flex-end;
-  margin-bottom: 6px;
 }
-.names > span {
-  padding: 3px 8px;
-  min-width: 0;
-  max-width: 100%;
-  background: var(--paper);
-  color: var(--message-muted);
-  font-size: 12px;
-  border: 1px solid var(--message-rule);
-  border-radius: 9px;
+.names > :is(span, button) {
+  padding: var(--ev-space-1) var(--ev-space-2);
+  background: var(--ev-surface-subtle);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-row);
+}
+.names > button {
+  min-height: var(--ev-row-height);
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+}
+.names > button:hover:enabled { background: var(--ev-surface-hover); }
+.names svg {
+  flex: none;
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
 }
 .names bdi {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.messages [data-best-code-header]:has([data-best-code-attach]) {
-  flex-wrap: wrap;
-}
 .messages [data-best-code-action] {
   display: contents;
-}
-.messages [data-best-code-attach] {
-  margin-left: auto;
-  font: inherit;
-  gap: 4px;
-  padding: 5px 6px;
-  min-height: 27px;
-  color: var(--message-muted);
-  white-space: nowrap;
-}
-.messages [data-best-code-attach]:hover {
-  color: var(--message-ink);
-  background: var(--message-hover);
 }
 .messages [data-best-code-action] [role="status"] {
   order: 1;
   flex: 0 0 100%;
-  color: var(--message-muted);
+  color: var(--ev-text-secondary);
   pointer-events: none;
   text-align: right;
   white-space: normal;

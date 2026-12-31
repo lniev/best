@@ -1,51 +1,48 @@
 .dot {
   position: absolute;
   inset: 3px 2px auto auto;
-  width: 8px;
-  height: 8px;
-  background: #e69426;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--nav);
+  width: var(--ev-space-2);
+  height: var(--ev-space-2);
+  background: var(--ev-warning);
+  border-radius: var(--ev-radius-round);
+  box-shadow: 0 0 0 2px var(--ev-surface-rail);
 }
-.panel,
-.approval {
-  --background: var(--base);
-  --foreground: var(--fg);
-  --border: var(--line);
-  --primary: var(--fg);
-  --muted: var(--sel);
-  --muted-foreground: var(--mut);
-  --ring: var(--mut);
-  color: var(--fg);
-  background: var(--base);
+.panel, .approval {
+  min-width: 0;
+  min-height: 0;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
   overflow-wrap: anywhere;
-  line-height: 1.55;
+  font: var(--ev-type-body);
 }
-.panel {
+.panel, .example {
   display: flex;
   flex: 1;
   flex-direction: column;
+  container: tasks / inline-size;
+}
+.panel {
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+}
+.example {
+  height: 100%;
   min-width: 0;
   min-height: 0;
-  padding-bottom: env(safe-area-inset-bottom);
 }
-.panel p,
-.approval p,
-.row h3 span {
-  font-size: 13px;
-  color: color-mix(in srgb, var(--mut) 85%, var(--fg));
-}
-.panel h2,
-.panel h3,
-.panel h4,
-.approval h2 {
-  font-weight: 600;
+.example > [data-feedback] { margin: auto; }
+.bar, .buttons, .state, .approval h2 {
+  display: flex;
+  align-items: center;
   min-width: 0;
+  gap: var(--ev-space-2);
 }
-.panel h2,
-.approval h2,
-.empty h3 {
-  font-size: 15px;
+.bar { justify-content: space-between; }
+.bar[data-caption] { flex: 1; }
+.panel :is(h2, h3, h4), .approval h2 {
+  min-width: 0;
+  margin: 0;
+  font: var(--ev-type-section);
 }
 .panel h2 {
   flex: 1;
@@ -53,242 +50,138 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bar,
-.buttons,
-.state,
-.approval h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.bar[data-caption] {
-  flex: 1;
-  min-width: 0;
-}
-.bar {
-  justify-content: space-between;
+.panel > header, .panel > .tabs {
+  padding: var(--ev-space-2) var(--ev-space-3);
+  border-bottom: 1px solid var(--ev-border-default);
 }
 .panel > header {
-  padding: max(10px, env(safe-area-inset-top)) 12px 10px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--side);
+  padding-top: max(var(--ev-space-2), env(safe-area-inset-top));
+  background: var(--ev-surface-sidebar);
 }
-.panel > header:has(button:first-child) {
-  padding-left: 6px;
-}
-.panel > header button:first-child + h2 {
-  text-align: center;
-}
-.buttons {
-  flex-wrap: wrap;
-}
-.panel button,
-.approval button {
-  cursor: pointer;
-  font-size: 13px;
-}
-.panel button:disabled {
-  cursor: default;
-}
-.panel [data-slot="button"] {
-  color: var(--fg);
-  background: transparent;
-  box-shadow: none;
-}
-.panel [data-slot="button"] svg {
-  width: 16px;
-  height: 16px;
-}
-.panel [data-slot="button"]:hover {
-  background: var(--sel);
-}
-.panel [data-slot="button"][aria-expanded="true"] {
-  background: var(--sel);
-}
-.panel[data-mobile="true"] button {
-  min-height: 38px;
-}
-.panel :focus-visible,
-.approval button:focus-visible {
-  outline: 2px solid var(--mut);
-  outline-offset: -2px;
-}
-.panel h2:focus,
-.panel h4:focus,
-.approval:focus {
-  outline: none;
-}
-.list,
-.detail {
+.panel > .tabs { flex: none; }
+.panel :is(h3, h4) { font: var(--ev-type-body); font-weight: 600; }
+.panel :is(h2, h4):focus, .approval:focus, .state:focus { outline: none; }
+.buttons { gap: var(--ev-control-gap); flex-wrap: wrap; }
+.list, .detail, .empty, .approval {
+  min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.list {
-  flex: 1;
+.list { flex: 1; }
+.detail { max-height: 60%; flex: none; }
+.detail > [data-feedback] { margin-inline: var(--ev-space-4); }
+.empty { margin: auto; }
+.hint, .note, .row h3 span {
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
 }
-.detail {
-  max-height: 60%;
-  flex: none;
+.hint {
+  padding: var(--ev-space-3) var(--ev-space-4);
+  background: var(--ev-surface-sidebar);
+  border-bottom: 1px solid var(--ev-border-default);
 }
-.list > p,
-.detail > p {
-  padding: 12px 16px;
-  background: var(--side);
-  border-bottom: 1px solid var(--line);
-}
-.empty {
-  margin: auto;
-  padding: 24px;
-  max-width: 300px;
-  overflow: auto;
-  text-align: center;
-}
-.empty svg {
-  margin: 0 auto 14px;
-  color: var(--mut);
-}
-.empty p {
-  margin-top: 6px;
-}
+.row h3 span { display: block; }
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 16px;
-  border-bottom: 1px solid var(--line);
+  gap: var(--ev-space-2);
+  padding: var(--ev-space-4);
+  border-bottom: 1px solid var(--ev-border-default);
 }
-.row h3 {
-  font-size: 14px;
-}
-.row h3 span {
-  display: block;
-  font-weight: 400;
-}
+.row > .bar { flex-wrap: wrap; }
+.row > .bar h3 { flex: 1 1 128px; }
 .state {
-  font-size: 13px;
-  font-weight: 500;
+  font: var(--ev-type-control);
+  color: var(--ev-text-secondary);
 }
-.state span {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
+.state svg, .approval h2 svg {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  flex: none;
 }
-.state[data-state="waiting_user"] svg,
-.state[data-state="interrupted"] svg {
-  color: light-dark(#9a5502, #f6bf60);
-}
-.state[data-state="succeeded"] svg {
-  color: light-dark(#007451, #68cfaf);
-}
-.state[data-state="failed"] svg,
-.panel p[role="alert"] {
-  color: light-dark(#b42318, #ff9991);
-}
-.state[data-state="running"] svg {
-  color: light-dark(#225cb2, #9bbaff);
-}
+.state span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.state:is([data-state="waiting_user"], [data-state="interrupted"]) { color: var(--ev-warning); }
+.state[data-state="succeeded"] { color: var(--ev-success); }
+.state[data-state="failed"] { color: var(--ev-danger); }
+.state[data-state="running"] { color: var(--ev-progress); }
 .row progress {
   display: block;
   width: 100%;
-  height: 5px;
-  border-radius: 8px;
+  height: var(--ev-space-1);
+  border-radius: var(--ev-radius-round);
   appearance: none;
   overflow: hidden;
-  background: var(--sel);
-  color: var(--fg);
+  border: none;
+  background: var(--ev-surface-selected);
+  accent-color: var(--ev-progress);
 }
-.row progress::-webkit-progress-bar {
-  background: var(--sel);
-}
-.row progress::-webkit-progress-value {
-  background: var(--fg);
-  border-radius: 8px;
-}
-.row progress::-moz-progress-bar {
-  background: var(--fg);
-}
+.row progress::-webkit-progress-bar { background: var(--ev-surface-selected); }
+.row progress::-webkit-progress-value { background: var(--ev-progress); }
+.row progress::-moz-progress-bar { background: var(--ev-progress); }
+.row[data-task-state="failed"] progress::-webkit-progress-value,
+.row[data-task-state="interrupted"] progress::-webkit-progress-value,
+.row[data-task-state="cancelled"] progress::-webkit-progress-value { background: var(--ev-text-muted); }
 .results {
   display: grid;
-  gap: 8px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ev-space-2);
+  margin-top: var(--ev-space-1);
 }
+.results .bar { flex-wrap: wrap; }
 .table {
-  max-height: 31dvh;
+  max-height: min(32dvh, 312px);
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-control);
   scrollbar-width: thin;
 }
 .table table {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
   width: 100%;
+  text-align: right;
+  font: var(--ev-type-control);
+  font-variant-numeric: tabular-nums;
 }
-.table th,
-.table td {
-  padding: 6px 14px;
-}
+.table :is(th, td) { padding: var(--ev-space-1) var(--ev-space-3); }
 .table th {
   position: sticky;
   top: 0;
-  color: var(--mut);
-  background: var(--side);
+  color: var(--ev-text-secondary);
+  background: var(--ev-surface-sidebar);
   font-weight: 500;
 }
-.table tr + tr td {
-  border-top: 1px solid var(--line);
-}
-/* Keep the last task reachable behind the non-modal prompt. */
+.table tr + tr td { border-top: 1px solid var(--ev-border-default); }
+
+/* Keep the list scrollable behind the non-modal authorization prompt. */
 :has(> [data-plugin-approval]) > * > .panel .list::after {
   content: "";
   display: block;
-  height: calc(55dvh + 12px);
+  height: calc(55dvh + var(--ev-space-3));
 }
 .approval {
   position: absolute;
   z-index: 5;
-  right: 12px;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  right: var(--ev-space-3);
+  bottom: max(var(--ev-space-3), env(safe-area-inset-bottom));
   width: min(380px, calc(100% - 68px));
   max-height: 55%;
   overflow: auto;
-  border: 1px solid var(--line);
-  box-shadow: 0 6px 32px #0002;
-  padding: 16px;
-  border-radius: 16px;
+  border: 1px solid var(--ev-border-default);
+  box-shadow: var(--ev-shadow-popover);
+  background: var(--ev-surface-elevated);
+  padding: var(--ev-space-4);
+  border-radius: var(--ev-radius-dialog);
 }
-.approval p {
-  margin-top: 6px;
+.approval h2 svg { color: var(--ev-warning); }
+.approval p { margin-top: var(--ev-space-2); color: var(--ev-text-secondary); }
+.approval bdi { font-weight: 600; color: var(--ev-text-primary); }
+.approval .buttons { justify-content: flex-end; margin-top: var(--ev-space-4); }
+@container tasks (width < 320px) {
+  .row, .hint, .panel > header, .panel > .tabs { padding: var(--ev-space-2); }
+  .buttons button, .results .bar button { padding-inline: var(--ev-space-2); }
+  .table :is(th, td) { padding-inline: var(--ev-space-2); }
 }
-.approval bdi {
-  font-weight: 550;
-  color: var(--fg);
+@media (prefers-reduced-motion: no-preference) {
+  .state[data-state="running"] svg { animation: run 1s linear infinite; }
 }
-.approval .buttons {
-  justify-content: flex-end;
-  margin-top: 14px;
-}
-.approval button {
-  padding: 7px 14px;
-  min-height: 36px;
-  border-radius: 9px;
-  background: var(--sel);
-  font-weight: 500;
-}
-.approval .primary,
-.panel .buttons button.primary {
-  background: var(--fg);
-  color: var(--base);
-}
-.approval button:hover {
-  opacity: 0.85;
-}
-
-.panel > .buttons[aria-label] {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-}
-.panel > .buttons button[aria-pressed="true"] {
-  background: var(--sel);
-  font-weight: 600;
-}
+@keyframes run { to { transform: rotate(1turn); } }

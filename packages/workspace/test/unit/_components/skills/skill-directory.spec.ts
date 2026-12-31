@@ -68,6 +68,18 @@ test("shows only the supplied summaries, their independent flags and a slug for 
   assert.equal(html.match(/aria-haspopup="menu"/g)?.length, 2);
 });
 
+test("the directory keeps edit and management actions separate when disabled", () => {
+  const html = render({ skills: [skill] }, { disabled: true });
+  const row = html.match(/<li>.*?data-management-row="".*?<\/li>/)?.[0];
+  assert.ok(row);
+  const buttons = row.match(/<button\b[^>]*>/g) ?? [];
+  assert.equal(buttons.length, 2);
+  assert.match(buttons[0], /aria-haspopup="dialog"/);
+  assert.match(buttons[1], /aria-label="管理技能：整理笔记"/);
+  for (const button of buttons) assert.match(button, / disabled=""/);
+  assert.doesNotMatch(row, /<button\b(?:(?!<\/button>)[\s\S])*<button\b/);
+});
+
 test("picks a local icon by name, then slug, with a document fallback", () => {
   const mail = { ...skill, slug: "sort-mail" };
   assert.equal(skillDirectoryIcon({ ...mail, name: "翻译" }).Icon, Languages);
@@ -82,7 +94,7 @@ test("keeps rows during pagination and avoids announcing a partial count as a to
   assert.match(html, /加载更多/);
   assert.match(
     render({ ...state, loadingMore: true }),
-    /disabled="">正在加载…/,
+    /<button\b[^>]* disabled=""[^>]*>正在加载…/,
   );
   const failed = render({ ...state, error: "读取失败", retry: () => {} });
   assert.match(failed, /整理笔记/);
@@ -185,7 +197,7 @@ test("desktop keeps its caption and presents a single shared directory toolbar",
   assert.doesNotMatch(plugins, /新建技能|搜索会话/);
   assert.match(
     render(),
-    /^<main .*<h1>插件<\/h1>.*管理插件、技能和 MCP.*浏览目录/,
+    /^<main .*<h1>插件<\/h1>.*管理插件、应用、MCP 和技能.*浏览目录/,
   );
 });
 

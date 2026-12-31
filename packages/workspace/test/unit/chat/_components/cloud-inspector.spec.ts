@@ -7,6 +7,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { ChatMessage } from "@best/contracts";
 
 register("./activity-view-loader.mjs", import.meta.url);
+const { InspectorHeader } =
+  await import("../../../../src/chat/_components/inspector-header.tsx");
 const { CloudInspector, CloudInspectorBlocked } =
   await import("../../../../src/chat/_components/cloud-inspector.tsx");
 const { createWorkspaceClients } = await import("../../../../src/clients.ts");
@@ -73,6 +75,24 @@ test("cloud inspector distinguishes this turn and the next choice, without mirro
   assert.match(progress, /正在生成回答/);
   assert.match(progress, /正在调用工具「时长换算」/);
   assert.doesNotMatch(info + progress, /不应展示正文/);
+});
+
+test("web toolbar only exposes summary and progress and keeps one tab in the focus order", () => {
+  const html = renderToStaticMarkup(createElement(InspectorHeader, {
+    view: "progress",
+    panelId: "current-view",
+    onChange: () => assert.fail("unexpected tab switch"),
+    onClose: () => assert.fail("unexpected close"),
+  }));
+  const tabs = html.match(/<button\b[^>]*role="tab"[^>]*>/g) ?? [];
+  assert.equal(tabs.length, 2);
+  assert.match(html, /摘要.*执行进度/);
+  assert.doesNotMatch(html, /文件|变更|浏览器|终端/);
+  assert.match(tabs[0], /tabindex="-1"/i);
+  assert.match(tabs[1], /tabindex="0"/i);
+  assert.match(tabs[1], /aria-controls="current-view"/);
+  assert.match(tabs[1], /aria-selected="true"/);
+  assert.match(html, /aria-label="关闭右侧栏"/);
 });
 
 test("cloud inspector keeps window estimates separate from spend and reserves speed for the popup", () => {

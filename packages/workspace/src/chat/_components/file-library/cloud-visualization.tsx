@@ -5,7 +5,7 @@ import { cloudGeneratedFileSchema, type CloudGeneratedFile } from "@best/contrac
 import { useWorkspaceApi } from "../../../api";
 import { LIBRARY_REMOVED } from "./api";
 import { previewDocument, previewSource } from "./cloud-visualization-document";
-import styles from "./cloud-visualization.module.css";
+import { HtmlPreview } from "../html-preview";
 
 export function CloudVisualization({ file }: { file: CloudGeneratedFile }) {
   if (!cloudGeneratedFileSchema.safeParse(file).success || !/\.html$/i.test(file.name)) return null;
@@ -16,12 +16,14 @@ function Preview({ file }: { file: CloudGeneratedFile }) {
   const { auth, api } = useWorkspaceApi();
   const [owner] = useState(() => auth.getSnapshot().user);
   const [source, show] = useState<string | null>();
-  const [expanded, expand] = useState(false);
-  const anchor = useRef<HTMLElement>(null);
+  const [attempt, retry] = useState(0);
+  const [gone, unavailable] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
   const { id, name, sizeBytes, kind } = file;
 
   useLayoutEffect(() => {
     const host = anchor.current;
+    if (gone) return;
     if (!host) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -31,6 +33,7 @@ function Preview({ file }: { file: CloudGeneratedFile }) {
     function revoke() {
       controller.abort();
       observer?.disconnect();
+      unavailable(true);
       show(null);
     }
     function removed(event: Event) {
@@ -67,29 +70,15 @@ function Preview({ file }: { file: CloudGeneratedFile }) {
       unsubscribe();
       window.removeEventListener(LIBRARY_REMOVED, removed);
     };
-  }, [api, auth, id, name, kind, sizeBytes, owner]);
+  }, [api, auth, id, name, kind, sizeBytes, owner, attempt, gone]);
 
   return (
-    <section ref={anchor} className={styles.preview} aria-label={"HTML 预览 " + name} aria-busy={source === undefined}>
-      {source ? (
-        <>
-          <header>
-            <span>静态预览 · 已禁用脚本和外部资源</span>
-            <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-              {expanded ? "收起" : "展开"}
-            </button>
-          </header>
-          <iframe
-            sandbox=""
-            referrerPolicy="no-referrer"
-            title={name + " · 静态预览"}
-            data-expanded={expanded}
-            srcDoc={source}
-          />
-        </>
-      ) : (
-        <span role="status">{source === null ? "预览不可用，请检查文件和访问权限。" : "正在加载预览…"}</span>
-      )}
-    </section>
+    <div ref={anchor}>
+      <HtmlPreview name={name} source={
+        source === undefined ? { kind: "loading" } :
+        source ? { kind: "document", srcDoc: source } :
+        { kind: "unavailable", retry: gone ? undefined : () => { show(undefined); retry(n => n + 1); } }
+      } />
+    </div>
   );
 }

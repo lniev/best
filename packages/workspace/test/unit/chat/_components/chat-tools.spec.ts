@@ -93,7 +93,8 @@ test("one logical tool groups separate personal and plugin origins, never same-n
   );
   assert.equal(html.match(/role="group"/g)?.length, 2);
   assert.equal(html.match(/aria-pressed="true"/g)?.length, 1);
-  assert.equal(html.match(/disabled=""/g)?.length, 1);
+  // The shared button mirrors its native disabled state in data-disabled.
+  assert.equal(html.match(/<button\b[^>]*\sdisabled=""/g)?.length, 1);
   assert.match(html, /插件 · <bdi>日历甲/);
   assert.match(html, /https:\/\/calendar.example/);
   assert.match(html, /个人工具/);

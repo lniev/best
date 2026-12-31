@@ -1,100 +1,72 @@
 .root {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  overflow: auto;
-  background: var(--side);
-  scrollbar-width: thin;
-  overscroll-behavior: contain;
-  padding: 0 16px 16px;
-  font-size: 13px;
-  line-height: 1.55;
   font-variant-numeric: tabular-nums;
-  color: var(--text);
 }
-.root :is(h3, dl, dd, p, ol) {
+.root :is(h3, p) {
   margin: 0;
 }
-.root :is(h3, li, button, .note) svg {
+.root :is(h3, button, .note) svg {
   width: 15px;
   height: 15px;
   flex: none;
-  color: var(--faint);
+  color: var(--ev-text-muted);
   stroke-width: 1.75;
 }
 .group {
-  padding: 16px 0;
+  padding: var(--ev-space-4) 0;
 }
-.root section + section {
-  border-top: 1px solid var(--line);
+.root > .round + .round,
+.group + .group {
+  border-top: 1px solid var(--ev-border-default);
 }
 .group h3 {
   display: flex;
   align-items: center;
   gap: 7px;
   margin-bottom: 12px;
-  font-weight: 550;
-  font-size: 13px;
-}
-.group > dl {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 9px 12px;
-}
-.group > dl dt {
-  color: var(--label);
-}
-.group > dl dd {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.group dd svg {
-  flex: none;
+  font: var(--ev-type-control);
+  font-weight: 600;
 }
 .status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font: var(--ev-type-caption);
   white-space: nowrap;
-  color: var(--label);
+  color: var(--ev-text-secondary);
 }
 .status::before {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--faint);
+  background: var(--ev-text-muted);
 }
 .status[data-status="completed"]::before {
-  background: var(--accent);
+  background: var(--ev-success);
 }
 .status[data-status="running"]::before {
-  background: #5596ed;
+  background: var(--ev-progress);
 }
 .status[data-status="waiting"]::before {
-  background: var(--warn);
+  background: var(--ev-warning);
 }
 .status[data-status="failed"]::before {
-  background: var(--danger);
+  background: var(--ev-danger);
 }
+.round:first-child { padding-top: 0; }
 .round {
-  padding: 10px 0 13px;
+  padding: var(--ev-space-3) 0;
 }
 .round button {
   width: calc(100% + 12px);
   margin-inline: -6px;
   padding: 5px 6px;
   justify-content: flex-start;
-  font: inherit;
-  color: var(--text);
+  font: var(--ev-type-control);
+  color: var(--ev-text-primary);
 }
 .round button:hover {
-  background: var(--hover);
+  background: var(--ev-surface-hover);
 }
 .round strong {
   font-weight: 550;
@@ -104,49 +76,29 @@
   display: flex;
   gap: 10px;
   padding-left: 23px;
-  font-size: 12px;
-  color: var(--faint);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-muted);
   white-space: nowrap;
 }
 .meta bdi {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.steps {
-  list-style: none;
-  padding: 10px 0 0;
-  color: var(--label);
-}
-.steps li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-block: 5px;
-  position: relative;
-}
-.steps li + li::before {
-  content: "";
-  position: absolute;
-  left: 7px;
-  top: -4px;
-  height: 8px;
-  border-left: 1px solid var(--line);
-}
 .empty {
   text-align: center;
   padding: 40px 12px;
-  color: var(--faint);
+  color: var(--ev-text-muted);
 }
 .root .note {
   display: flex;
   align-items: baseline;
   gap: 7px;
   border-radius: 8px;
-  background: var(--hover);
+  background: var(--ev-surface-hover);
   padding: 9px 10px;
-  margin-top: 12px;
-  color: var(--label);
-  font-size: 12px;
+  margin-bottom: var(--ev-space-3);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
 }
 .note svg {
   align-self: flex-start;

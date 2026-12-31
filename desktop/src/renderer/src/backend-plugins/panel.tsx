@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FolderInput, RefreshCw, Search, Trash2, ShieldCheck, X } from "lucide-react";
+import { FolderInput, RefreshCw, Trash2, ShieldCheck, X } from "lucide-react";
 import type {
   BackendGrant,
   BackendPermission,
@@ -8,6 +8,11 @@ import type {
   BackendPluginSummary,
   BackendTool,
 } from "@best/contracts";
+import { Button, IconButton } from "@best/ui/button";
+import {
+  ManagementBadge, ManagementNotice, ManagementRow,
+  ManagementSearch, ManagementSelect, ManagementSwitch,
+} from "@best/workspace/management";
 import styles from "./panel.module.css";
 
 const PERMISSIONS: readonly BackendPermission[] = ["project.read", "project.write", "network"];
@@ -189,13 +194,13 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
       <div className={styles.editor}>
         <div className={styles.editorHead}>
           <strong>管理权限 · {plugin.manifest.name}</strong>
-          <button type="button" className={styles.iconBtn} aria-label="关闭" onClick={closeEditor}>
-            <X size={16} />
-          </button>
+          <IconButton type="button" aria-label="关闭" onClick={closeEditor}>
+            <X aria-hidden />
+          </IconButton>
         </div>
         <label className={styles.field}>
           <span>项目</span>
-          <select
+          <ManagementSelect
             disabled={busy}
             value={draft.projectId}
             onChange={(e) => {
@@ -210,7 +215,7 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
                 {p.authorized ? "" : "（未授权）"}
               </option>
             ))}
-          </select>
+          </ManagementSelect>
         </label>
         {!projectAuthorized && <p className={styles.warn}>请先在聊天中添加并授权一个项目。</p>}
         <div className={styles.section}>
@@ -270,22 +275,22 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
         </p>
         <p className={styles.hint}>结果会发送给所选 Agent 和模型。</p>
         <div className={styles.editorActions}>
-          <button
+          <Button
             type="button"
-            className={styles.primary}
+            variant="default"
             disabled={busy || !projectAuthorized}
             onClick={() => void saveGrant(plugin)}
           >
             保存
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className={styles.ghost}
+            variant="outline"
             disabled={busy || !plugin.grants.some((g) => g.projectId === draft.projectId)}
             onClick={() => void clearGrant(plugin)}
           >
             清除此项目授权
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -299,9 +304,8 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
           <p className={styles.subtitle}>按项目授权 Agent 调用本机工具。停用会清除所有项目授权。</p>
         </div>
         <div className={styles.headerActions}>
-          <button
+          <IconButton
             type="button"
-            className={styles.ghost}
             disabled={busy}
             onClick={() => {
               closeEditor();
@@ -309,33 +313,31 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
             }}
             aria-label="刷新"
           >
-            <RefreshCw size={15} />
-          </button>
-          <button
+            <RefreshCw aria-hidden />
+          </IconButton>
+          <Button
             type="button"
-            className={styles.primary}
+            variant="default"
             disabled={busy || !state?.available}
             onClick={() => {
               closeEditor();
               void run({ op: "preview" });
             }}
           >
-            <FolderInput size={15} /> 导入目录
-          </button>
+            <FolderInput aria-hidden /> 导入目录
+          </Button>
         </div>
       </header>
 
       {error && (
-        <div className={styles.error} role="alert">
-          {error}
-        </div>
+        <ManagementNotice tone="danger">{error}</ManagementNotice>
       )}
 
       {preview && (
         <section className={styles.preview}>
           <div className={styles.previewHead}>
             <strong>{preview.manifest.name}</strong>
-            <span className={styles.badge}>未启动 · 未上传</span>
+            <ManagementBadge>未启动 · 未上传</ManagementBadge>
           </div>
           {preview.manifest.description && (
             <span className={styles.toolDesc}>{preview.manifest.description}</span>
@@ -383,9 +385,9 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
           </p>
           {existing && <p className={styles.warn}>同 id 已安装，升级后将重置该插件的权限。</p>}
           <div className={styles.previewActions}>
-            <button
+            <Button
               type="button"
-              className={styles.primary}
+              variant="default"
               disabled={busy}
               onClick={() => {
                 closeEditor();
@@ -393,10 +395,10 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
               }}
             >
               确认安装
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={styles.ghost}
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 closeEditor();
@@ -404,30 +406,18 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
               }}
             >
               取消
-            </button>
+            </Button>
           </div>
         </section>
       )}
 
-      <div className={styles.search}>
-        <Search size={15} />
-        <input
-          type="search"
-          value={query}
-          placeholder="按名称搜索"
-          aria-label="按名称搜索"
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-
+      <ManagementSearch label="按名称搜索" value={query} onChange={setQuery} />
       {state && !state.available && (
-        <p className={styles.warn}>{state.reason ?? "本机后端当前不可用。"}</p>
+        <ManagementNotice tone="warning">{state.reason ?? "本机后端当前不可用。"}</ManagementNotice>
       )}
-
       {plugins.length === 0 && state?.available && (
-        <p className={styles.empty}>暂无已安装的本机后端插件。</p>
+        <ManagementNotice>{q ? "未找到匹配的本机后端插件。" : "暂无已安装的本机后端插件。"}</ManagementNotice>
       )}
-
       <ul className={styles.list}>
         {plugins.map((plugin) => {
           const { manifest } = plugin;
@@ -438,65 +428,57 @@ export function BackendPlugins({ bridge, userId }: { bridge: BackendPluginBridge
           }).length;
           const editing = editingId === manifest.id;
           return (
-            <li key={manifest.id} className={styles.row}>
-              <div className={styles.rowMain}>
-                <span className={styles.runtime} title={runtimeLabel(manifest.backend.runtime)}>
+            <li key={manifest.id}>
+              <ManagementRow
+                title={manifest.name}
+                icon={<span className={styles.runtime} title={runtimeLabel(manifest.backend.runtime)}>
                   {manifest.backend.runtime === "node" ? "JS" : "PY"}
-                </span>
-                <div className={styles.rowText}>
-                  <span className={styles.name}>{manifest.name}</span>
-                  <span className={styles.metaLine}>
-                    v{manifest.packageVersion} ·{" "}
-                    {plugin.enabled
-                      ? defaultProjectId
-                        ? `${currentProject?.name} · 可用工具 ${usableCount}/${manifest.tools.length}`
-                        : "尚无已授权的项目"
-                      : "未启用"}
-                  </span>
-                </div>
-                <label className={styles.switch}>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    title={plugin.enabled ? "停用并清除所有项目授权" : "启用插件"}
-                    checked={plugin.enabled}
-                    aria-label={`启用 ${manifest.name}`}
-                    disabled={busy}
-                    onChange={(e) => {
-                      closeEditor();
-                      void run({
-                        op: "enable",
-                        id: manifest.id,
-                        digest: plugin.digest,
-                        enabled: e.target.checked,
-                      });
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  aria-label={`管理 ${manifest.name} 权限`}
-                  title={plugin.enabled ? "管理项目授权" : "请先启用插件"}
-                  disabled={busy || !plugin.enabled}
-                  onClick={() => (editing ? closeEditor() : openEditor(plugin))}
-                >
-                  <ShieldCheck size={16} />
-                </button>
-                <button
-                  type="button"
-                  className={styles.iconBtnDanger}
-                  aria-label={`删除 ${manifest.name}`}
-                  disabled={busy}
-                  onClick={() => {
-                    closeEditor();
-                    void run({ op: "remove", id: manifest.id, digest: plugin.digest });
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-              {editing && renderEditor(plugin)}
+                </span>}
+                badges={!plugin.enabled && <ManagementBadge>未启用</ManagementBadge>}
+                description={`v${manifest.packageVersion} · ${plugin.enabled
+                  ? defaultProjectId
+                    ? `${currentProject?.name} · 可用工具 ${usableCount}/${manifest.tools.length}`
+                    : "尚无已授权的项目"
+                  : runtimeLabel(manifest.backend.runtime)}`}
+                actions={
+                  <>
+                    <IconButton
+                      type="button"
+                      aria-label={`管理 ${manifest.name} 权限`}
+                      aria-expanded={editing}
+                      title={plugin.enabled ? "管理项目授权" : "请先启用插件"}
+                      disabled={busy || !plugin.enabled}
+                      onClick={() => (editing ? closeEditor() : openEditor(plugin))}
+                    >
+                      <ShieldCheck aria-hidden />
+                    </IconButton>
+                    <IconButton
+                      type="button"
+                      variant="destructive"
+                      aria-label={`删除 ${manifest.name}`}
+                      disabled={busy}
+                      onClick={() => {
+                        closeEditor();
+                        void run({ op: "remove", id: manifest.id, digest: plugin.digest });
+                      }}
+                    >
+                      <Trash2 aria-hidden />
+                    </IconButton>
+                    <ManagementSwitch
+                      title={plugin.enabled ? "停用并清除所有项目授权" : "启用插件"}
+                      checked={plugin.enabled}
+                      label={`启用 ${manifest.name}`}
+                      disabled={busy}
+                      onCheckedChange={enabled => {
+                        closeEditor();
+                        void run({ op: "enable", id: manifest.id, digest: plugin.digest, enabled });
+                      }}
+                    />
+                  </>
+                }
+              >
+                {editing && renderEditor(plugin)}
+              </ManagementRow>
             </li>
           );
         })}

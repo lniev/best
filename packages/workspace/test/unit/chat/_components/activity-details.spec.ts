@@ -95,6 +95,39 @@ test("terminal-only groups start closed with the last public operation", () => {
   assert.doesNotMatch(trigger, /已执行终端检查/);
 });
 
+test("mixed results mark the failed count, reserving the alert for total failure", () => {
+  const failed = {
+    id: "failed",
+    label: "未能读取技能",
+    activity: { ...tool, status: "failed" },
+  } as const;
+  const mixed = renderGroup("failed", [
+    failed,
+    { id: "ok", label: "已读取技能", activity: { ...tool, status: "completed" } },
+  ]);
+  const trigger = mixed.match(/<button[^>]*>.*?<\/button>/s)?.[0] ?? "";
+  assert.match(mixed, /data-problem="false"/);
+  assert.match(trigger, /aria-label="执行过程，已完成 1 步，1 步失败"/);
+  assert.match(trigger, /data-state="failed">1 步失败<\/span>/);
+  assert.doesNotMatch(trigger, /lucide-circle-alert/);
+  const allFailed = renderGroup("failed", [failed, { ...failed, id: "second" }]);
+  assert.match(allFailed, /data-problem="true"/);
+  assert.match(allFailed, /<button[^>]*>.*lucide-circle-alert.*2 步失败/s);
+});
+
+test("a result awaiting approval remains visible ahead of another running operation", () => {
+  const html = renderGroup("pending", [
+    { id: "release", label: "已收到结果，等待你确认是否发送给模型",
+      activity: { ...tool, status: "running" }, awaitingApproval: true },
+    { id: "active", label: "正在读取技能", activity: { ...tool, status: "running" } },
+    { id: "failed", label: "未能读取技能", activity: { ...tool, status: "failed" } },
+  ]);
+  const trigger = html.match(/<button[^>]*>.*?<\/button>/s)?.[0] ?? "";
+  assert.match(html, /data-status="pending"/);
+  assert.match(trigger, /等待你确认是否发送给模型，1 步失败，1 步执行中，1 步等待中/);
+  assert.doesNotMatch(trigger, /lucide-loader-circle/);
+});
+
 test("consecutive public summaries preview only the last title and fold on completion", () => {
   const entry = { id: "summary", label: "思考摘要", activity: {
     kind: "reasoning-summary", status: "running", summary: "**First****Second**",
@@ -203,4 +236,16 @@ test("maps fixed error codes and preserves literal terminal output and public su
   );
   assert.match(html, /远程 MCP · 个人日历<\/bdi> · <bdi>listEvents<\/bdi>/);
   assert.doesNotMatch(html, /<button>执行<\/button>/);
+});
+
+test("a short tool label is printed once while keeping outcome details", () => {
+  const html = renderGroup("failed", [{
+    id: "conversion",
+    label: "未能调用工具「时长换算」",
+    activity: { ...tool, status: "failed", inputCount: 2, error: "execution" },
+  }]);
+  assert.doesNotMatch(html, /data-activity-source/);
+  assert.match(html, /未能调用工具「时长换算」/);
+  assert.match(html, /参数 2 项/);
+  assert.match(html, /执行失败/);
 });

@@ -10,6 +10,8 @@ import type { Confirmation } from "./chat-approvals";
 export type ActivityStep = {
   readonly id: string;
   readonly label: string;
+  readonly actionLabel?: string;
+  readonly awaitingApproval?: boolean;
   readonly activity: ChatActivity;
 };
 
@@ -200,6 +202,7 @@ export function answerBlocks(
   message: ChatMessage,
   confirmation?: Confirmation,
   includeSubagents = false,
+  subagentAnchor?: string,
 ): AnswerBlock[] {
   const parts = messageParts(message);
   const confirmed = confirmedActivity(message, parts, confirmation);
@@ -218,7 +221,13 @@ export function answerBlocks(
     } else {
       const { id, data } = part;
       if (data.kind === "subagent" && !includeSubagents) {
-        hiddenSubagent = true;
+        // An inline delegation is its own row. Keep ordinary tool groups
+        // on either side distinct without duplicating the delegated steps.
+        hiddenSubagent = id !== subagentAnchor;
+        if (!hiddenSubagent && steps.length) {
+          blocks.push(group(steps, confirmed));
+          steps = [];
+        }
         continue;
       }
       hiddenSubagent = false;
@@ -226,6 +235,8 @@ export function answerBlocks(
       steps.push({
         id,
         label: stepLabel(data, title, id === confirmed),
+        actionLabel: title,
+        ...(id === confirmed && { awaitingApproval: true }),
         activity: data,
       });
     }

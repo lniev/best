@@ -4,7 +4,7 @@ import {
   edgeLocation,
   resolveFlow,
   selectModule,
-} from "../../../../../../src/renderer/src/workbench/code-guide/architecture-state";
+} from "@best/workspace/code-guide/architecture-state";
 
 const guide: CodeGuide = {
   id: "00000000-0000-4000-8000-000000000001",

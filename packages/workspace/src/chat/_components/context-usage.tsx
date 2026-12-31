@@ -1,6 +1,8 @@
-import { Popover } from "@base-ui/react/popover";
+import { Button, IconButton } from "@best/ui/button";
+import { Popover } from "@best/ui/popover";
 import { AUTO_COMPACT_PERCENT, type LiveOutputRate, type LocalAgentUsage } from "@best/contracts";
-import { useRef, useState, type Ref } from "react";
+import { useId, useRef, useState, type Ref } from "react";
+import { ManagementSwitch } from "../../_components/management";
 import styles from "./context-usage.module.css";
 
 type Reading = {
@@ -129,6 +131,12 @@ export function ContextUsageStats({
               <dd>{count(usage.output)}</dd>
             </>
           )}
+          {usage?.reasoning !== undefined && (
+            <>
+              <dt>推理</dt>
+              <dd>{count(usage.reasoning)}</dd>
+            </>
+          )}
           {(popup || cached !== undefined) && (
             <>
               <dt>缓存命中</dt>
@@ -144,12 +152,6 @@ export function ContextUsageStats({
             <>
               <dt>输出速度</dt>
               <dd title={speed.title} data-rate-phase={liveOutputRate?.phase}>{speed.value}</dd>
-            </>
-          )}
-          {!popup && usage?.reasoning !== undefined && (
-            <>
-              <dt>推理</dt>
-              <dd>{count(usage.reasoning)}</dd>
             </>
           )}
         </dl>
@@ -168,6 +170,8 @@ export function ContextUsagePopover(props: ContextUsagePopoverProps) {
     compacting,
   } = props;
   const host = useRef<HTMLDivElement>(null);
+  const autoId = useId();
+  const reasonId = useId();
   const [pane, setPane] = useState<Element>();
   const [open, setOpen] = useState(false);
   const percent = percentage(usage);
@@ -190,11 +194,10 @@ export function ContextUsagePopover(props: ContextUsagePopoverProps) {
         }}
       >
         <Popover.Trigger
-          type="button"
+          render={<IconButton type="button" aria-label="上下文用量" />}
           ref={props.triggerRef}
           className={styles.trigger}
           data-level={level(percent)}
-          aria-label="上下文用量"
           title="上下文用量"
         >
           <svg
@@ -217,81 +220,69 @@ export function ContextUsagePopover(props: ContextUsagePopoverProps) {
             )}
           </svg>
         </Popover.Trigger>
-        <Popover.Portal container={host}>
-          <Popover.Positioner
-            className={styles.position}
-            positionMethod="fixed"
-            side="top"
-            align="center"
-            sideOffset={6}
-            collisionBoundary={pane}
-            collisionPadding={8}
-            collisionAvoidance={{
-              side: "none",
-              align: "shift",
-              fallbackAxisSide: "none",
-            }}
-          >
-            <Popover.Popup className={styles.popup} aria-label="上下文用量">
-              <ContextUsageStats
-                usage={usage}
-                compressed={props.compressed}
-                stale={props.stale}
-                managed={props.managed}
-                measuring={props.measuring}
-                liveOutputRate={props.liveOutputRate}
-                popup
-              />
-              <div className={styles.actions}>
-                {props.managed ? (
-                  <p>上下文压缩由服务自动管理</p>
-                ) : (
-                  <>
-                    {autoCompact !== undefined && (
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-label="自动压缩"
-                        aria-checked={autoCompact}
-                        title={
-                          "上下文用量达到 " +
-                          AUTO_COMPACT_PERCENT +
-                          "% 时自动压缩"
-                        }
-                        disabled={!setAutoCompact}
-                        className={styles.automatic}
-                        onClick={() => setAutoCompact?.(!autoCompact)}
-                      >
-                        自动压缩
-                        <span>{AUTO_COMPACT_PERCENT}%</span>
-                        <i aria-hidden />
-                      </button>
-                    )}
-                    {manual ? (
-                      <button
-                        type="button"
-                        className={styles.compact}
-                        disabled={!compact || compacting}
-                        title={compactDisabledReason}
-                        onClick={() => {
-                          setOpen(false);
-                          compact?.();
-                        }}
-                      >
-                        {compacting ? "正在压缩…" : "立即压缩上下文"}
-                      </button>
-                    ) : (
-                      <p>当前 Agent 不支持手动压缩</p>
-                    )}
-                    {!compacting && compactDisabledReason && (
-                      <p>{compactDisabledReason}</p>
-                    )}
-                  </>
+        <Popover.Content container={host}
+          className={styles.popup}
+          aria-label="上下文用量"
+          positioner={{
+            className: styles.position,
+            side: "top",
+            align: "center",
+            collisionBoundary: pane,
+            collisionAvoidance: { side: "flip", align: "shift", fallbackAxisSide: "none" },
+          }}
+        >
+          <ContextUsageStats
+            usage={usage}
+            compressed={props.compressed}
+            stale={props.stale}
+            managed={props.managed}
+            measuring={props.measuring}
+            liveOutputRate={props.liveOutputRate}
+            popup
+          />
+          <div className={styles.actions}>
+            {props.managed ? (
+              <p>上下文压缩由服务自动管理</p>
+            ) : (
+              <>
+                {autoCompact !== undefined && (
+                  <div className={styles.automatic}>
+                    <label htmlFor={autoId}>自动压缩 <span>{AUTO_COMPACT_PERCENT}%</span></label>
+                    <ManagementSwitch
+                      id={autoId}
+                      label="自动压缩"
+                      checked={autoCompact}
+                      disabled={!setAutoCompact}
+                      title={"上下文用量达到 " + AUTO_COMPACT_PERCENT + "% 时自动压缩"}
+                      onCheckedChange={value => setAutoCompact?.(value)}
+                    />
+                  </div>
                 )}
-              </div>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
+                {manual ? (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    className={styles.compact}
+                    disabled={!compact || compacting || !!compactDisabledReason}
+                    title={compactDisabledReason}
+                    aria-describedby={!compacting && compactDisabledReason ? reasonId : undefined}
+                    onClick={() => {
+                      setOpen(false);
+                      compact?.();
+                    }}
+                  >
+                    {compacting ? "正在压缩…" : "立即压缩上下文"}
+                  </Button>
+                ) : (
+                  <p>当前 Agent 不支持手动压缩</p>
+                )}
+                {!compacting && compactDisabledReason && (
+                  <p id={reasonId}>{compactDisabledReason}</p>
+                )}
+              </>
+            )}
+          </div>
+        </Popover.Content>
       </Popover.Root>
     </div>
   );

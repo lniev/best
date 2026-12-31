@@ -1,0 +1,42 @@
+/* React Flow injects its own palette. Scope the override to this canvas so a
+   settings preview can be light while a second guide stays dark. */
+.canvas {
+  --xy-background-color: var(--ev-surface-canvas);
+  --xy-background-pattern-color: var(--ev-border-strong);
+  --xy-edge-stroke: var(--ev-text-muted);
+  --xy-edge-stroke-selected: var(--ev-link);
+  --xy-attribution-background-color: var(--ev-surface-canvas);
+  --xy-controls-box-shadow: var(--ev-shadow-popover);
+  --xy-controls-button-background-color: var(--ev-surface-elevated);
+  --xy-controls-button-background-color-hover: var(--ev-surface-hover);
+  --xy-controls-button-border-color: var(--ev-border-default);
+  --xy-controls-button-color: var(--ev-text-secondary);
+  --xy-controls-button-color-hover: var(--ev-text-primary);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-caption);
+}
+.canvas :global(.react-flow__controls) {
+  margin: var(--ev-space-2);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-control);
+  overflow: hidden;
+}
+.canvas :global(.react-flow__controls-button) {
+  box-sizing: border-box;
+  width: var(--ev-icon-button-size);
+  height: var(--ev-icon-button-size);
+  padding: 0;
+}
+.canvas :global(.react-flow__controls-button) svg {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  max-width: none;
+  max-height: none;
+}
+.canvas :global(.react-flow__controls-button):focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: calc(-1 * var(--ev-focus-width));
+}
+.canvas :global(.react-flow__attribution) a {
+  color: var(--ev-text-muted);
+}

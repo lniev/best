@@ -1,0 +1,106 @@
+@layer components {
+  dialog[data-slot="dialog"] {
+    --ev-dialog-width: 460px;
+    --ev-dialog-padding: clamp(var(--ev-space-3), 4vw, var(--ev-space-5));
+    box-sizing: border-box;
+    width: min(var(--ev-dialog-width), calc(100vw - 2 * var(--ev-space-4)));
+    max-height: calc(100dvh - 2 * var(--ev-space-4));
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border: 1px solid var(--ev-border-default);
+    border-radius: var(--ev-radius-dialog);
+    box-shadow: var(--ev-shadow-dialog);
+    background: var(--ev-surface-elevated);
+    color: var(--ev-text-primary);
+    font: var(--ev-type-body);
+    overflow-wrap: anywhere;
+    -webkit-app-region: no-drag;
+  }
+
+  dialog[data-slot="dialog"][data-size="sm"] { --ev-dialog-width: 376px; }
+  dialog[data-slot="dialog"][data-size="lg"] { --ev-dialog-width: 560px; }
+  dialog[data-slot="dialog"][data-size="drawer"] {
+    --ev-dialog-width: 600px;
+    position: fixed;
+    inset: var(--drawer-top, 0px) 0 auto auto;
+    margin: 0;
+    width: min(var(--ev-dialog-width), 100vw);
+    height: var(--drawer-height, 100dvh);
+    max-width: none;
+    max-height: none;
+    border: none;
+    border-inline-start: 1px solid var(--ev-border-default);
+    border-radius: 0;
+    background: var(--ev-surface-canvas);
+  }
+  dialog[data-size="drawer"] > [data-slot="dialog-header"] {
+    padding-block: var(--ev-space-3);
+    border-bottom: 1px solid var(--ev-border-default);
+  }
+  dialog[data-size="drawer"] > [data-slot="dialog-body"] {
+    flex: 1;
+    padding-block-start: var(--ev-dialog-padding);
+  }
+  dialog[data-size="drawer"] > [data-slot="dialog-footer"] {
+    padding-block: var(--ev-space-3) max(var(--ev-space-3), env(safe-area-inset-bottom));
+    border-top: 1px solid var(--ev-border-default);
+  }
+  @media (max-width: 729px) {
+    dialog[data-slot="dialog"][data-size="drawer"] {
+      width: 100vw;
+      border-inline-start: 0;
+    }
+  }
+  dialog[data-slot="dialog"][open] {
+    display: flex;
+    flex-direction: column;
+  }
+  dialog[data-slot="dialog"]::backdrop { background: var(--ev-surface-overlay); }
+
+  [data-slot="dialog-header"],
+  [data-slot="dialog-footer"] {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--ev-control-gap);
+    padding: var(--ev-dialog-padding);
+  }
+  [data-slot="dialog-header"] {
+    justify-content: space-between;
+    padding-bottom: var(--ev-space-3);
+  }
+  [data-slot="dialog-actions"] {
+    display: flex;
+    align-items: center;
+    gap: var(--ev-control-gap);
+    margin-inline-start: auto;
+    min-width: 0;
+  }
+  [data-slot="dialog-header"] > h2 {
+    min-width: 0;
+    margin: 0;
+    font: var(--ev-type-section);
+  }
+  [data-slot="dialog-body"] {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: var(--ev-space-1) var(--ev-dialog-padding) var(--ev-dialog-padding);
+  }
+  [data-slot="dialog-description"] {
+    margin: 0;
+    color: var(--ev-text-secondary);
+  }
+  [data-slot="dialog-description"]:not(:last-child) {
+    margin-bottom: var(--ev-space-3);
+  }
+  [data-slot="dialog-footer"] {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-top: 0;
+  }
+}

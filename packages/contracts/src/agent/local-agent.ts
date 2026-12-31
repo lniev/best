@@ -55,6 +55,8 @@ const permission = z.enum(['read-only', 'workspace-write', 'full-access']);
 const count = z.int().nonnegative();
 const subagentSchema = z.strictObject({
   key: z.string().min(1).max(64),
+  // Time observed by the desktop journal, absent on older history.
+  recordedAt: z.int().nonnegative().optional(),
   name: z.string().min(1).max(100).optional(),
   model: z.string().min(1).max(128).optional(),
   task: z.string().min(1).max(2000).optional(),
@@ -76,6 +78,7 @@ const activitySchema = z
       'dispatch',
       'model-wait',
       'image-generation',
+      'background',
       'summary',
     ]),
     state: z.enum(['pending', 'running', 'completed', 'failed', 'cancelled']),
@@ -138,6 +141,7 @@ const taskEventSchema = z
     },
   )
   .refine(event => event.activity?.action !== 'image-generation' || event.kind === 'progress')
+  .refine(event => event.activity?.action !== 'background' || event.kind === 'progress')
   .refine(event => event.activity?.action !== 'summary' || (
     !event.executionImageIds && (event.kind === 'summary' ||
       (event.kind === 'progress' && event.activity.state === 'completed'))
@@ -275,6 +279,9 @@ const localAgentInfo = z.strictObject({
   canListModels: z.boolean().optional(),
   autoListModels: z.boolean().optional(),
   modelsLoaded: z.boolean().optional(),
+  // An invalidated automatic catalog is being checked. Its previous choices
+  // are not authorized for a new turn until the listing returns.
+  modelsRefreshing: z.literal(true).optional(),
   modelRefreshAfter: z.int().nonnegative().optional(),
 });
 export type LocalAgentInfo = z.infer<typeof localAgentInfo>;
@@ -450,7 +457,11 @@ export const localCommandSchema = z.discriminatedUnion('op', [
 export type LocalCommand = z.infer<typeof localCommandSchema>;
 
 export const localTaskSchema = z.strictObject({
+  // Its artifacts must never be resolved relative to the new directory.
+  relocated: z.literal(true).optional(),
   partsVersion: z.literal(1).optional(),
+  // Agent-initiated work has an owner, but no new user message.
+  backgroundOf: id.optional(),
   partMessages: z.array(partMessageSchema).max(256).optional(),
   id,
   conversationId: id,
@@ -553,6 +564,7 @@ export const localSnapshotSchema = z.strictObject({
     .strictObject({
       id,
       taskId: id,
+      expiresAt: z.int().nonnegative().optional(),
       title: z.string(),
       detail: z.string(),
       source: z.string(),

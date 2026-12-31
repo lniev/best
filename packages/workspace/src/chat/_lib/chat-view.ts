@@ -17,6 +17,7 @@ export type ChatModel =
   | { kind: "loading" | "error" | "empty" }
   | {
       kind: "select";
+      refreshing?: boolean;
       options: AvailableModel[];
       selected?: AvailableModel;
       revoked: boolean;

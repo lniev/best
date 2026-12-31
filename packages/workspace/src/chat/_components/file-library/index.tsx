@@ -1,26 +1,24 @@
 import type { CloudAttachment, CloudFile } from "@best/contracts";
 import type { ListCloudFilesParams } from "@best/api-client/generated";
-import {
-  Download,
-  Eye,
-  FileText,
-  ImageIcon,
-  Plus,
-  RefreshCw,
-  Search,
-  Sparkles,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
+import { Download, FileText, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
+  type RefObject,
 } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import {
+  ManagementFilters,
+  ManagementNotice,
+  ManagementRow,
+  ManagementSearch,
+  ManagementSelect,
+} from "../../../_components/management";
+import { fileIcon } from "./file-kind";
 import { useWorkspaceApi } from "../../../api";
 import { attachmentIssue, MAX_ITEMS } from "../cloud-context/attachments";
 import {
@@ -52,7 +50,20 @@ type OriginFilter = "all" | NonNullable<CloudFile["origin"]>;
 const SEARCH_DELAY = 250;
 const BASE = () => ({ baseUrl: window.location.origin });
 
-export function FileLibrary({
+type Busy = "delete" | "attach" | { download: string } | null;
+type Preview = {
+  file: CloudFile;
+  attachment?: CloudAttachment;
+  loading: boolean;
+  failed: boolean;
+};
+
+export function FileLibrary(props: Props) {
+  // Switching conversations also invalidates a pending batch of attachments.
+  return <CloudLibrary key={props.conversationId} {...props} />;
+}
+
+function CloudLibrary({
   onClose,
   onAttach,
   existing = [],
@@ -60,9 +71,7 @@ export function FileLibrary({
 }: Props) {
   const { api, auth } = useWorkspaceApi();
   const [owner] = useState<AuthOwner>(() => auth.getSnapshot());
-  const dialog = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const titleId = useId();
 
   const [files, setFiles] = useState<CloudFile[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -76,21 +85,13 @@ export function FileLibrary({
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [preview, setPreview] = useState<{
-    file: CloudFile;
-    attachment?: CloudAttachment;
-    loading: boolean;
-    failed: boolean;
-  }>();
+  const [preview, setPreview] = useState<Preview>();
   const [selected, setSelected] = useState<CloudFile[]>([]);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [rowNotice, setRowNotice] = useState<{
     id: string;
     text: string;
   } | null>(null);
-  const [busy, setBusy] = useState<"download" | "delete" | "attach" | null>(
-    null,
-  );
+  const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const max = Math.max(0, MAX_ITEMS - existing.length);
@@ -107,10 +108,10 @@ export function FileLibrary({
   const attachRef = useRef<AbortController | null>(null);
   const deleteRef = useRef<AbortController | null>(null);
   const alive = useRef(true);
-  const latest = useRef({ onClose, onAttach });
+  const latest = useRef({ onClose, onAttach, existing });
   useLayoutEffect(() => {
-    latest.current = { onClose, onAttach };
-  }, [onClose, onAttach]);
+    latest.current = { onClose, onAttach, existing };
+  }, [onClose, onAttach, existing]);
 
   const authorized = useCallback(() => {
     const current = auth.getSnapshot().user;
@@ -129,10 +130,7 @@ export function FileLibrary({
   }, []);
 
   useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
     alive.current = true;
-    searchRef.current?.focus();
     const check = () => {
       if (!authorized()) dismiss();
     };
@@ -146,14 +144,10 @@ export function FileLibrary({
       downloadRef.current?.abort();
       attachRef.current?.abort();
       deleteRef.current?.abort();
-      if (node.open) node.close();
     };
   }, [auth, authorized, dismiss]);
 
   const term = search.trim();
-  const originLabel = (file: CloudFile) =>
-    file.origin === "generated" ? "生成" : "上传";
-
   const scopedConversationId = conversationScope ? conversationId : undefined;
 
   const query = useCallback((cursor?: string): ListCloudFilesParams => {
@@ -176,9 +170,7 @@ export function FileLibrary({
     setPreview(undefined);
     setFiles([]);
     setCursor(null);
-    setConfirmId(null);
     setRowNotice(null);
-    setLoadingMore(false);
     setNotice("");
   }
 
@@ -297,7 +289,8 @@ export function FileLibrary({
     if (busy || downloadRef.current || !authorized()) return;
     const controller = new AbortController();
     downloadRef.current = controller;
-    setBusy("download");
+    setBusy({ download: file.id });
+    setNotice("");
     setRowNotice(null);
     try {
       const saved = await saveLibraryFile(
@@ -353,13 +346,11 @@ export function FileLibrary({
           : prev,
       );
       if (preview?.file.id === file.id) setPreview(undefined);
-      setConfirmId(null);
       window.dispatchEvent(
         new CustomEvent(LIBRARY_REMOVED, { detail: file.id }),
       );
     } catch {
       if (!alive.current || !authorized() || controller.signal.aborted) return;
-      setConfirmId(null);
       setRowNotice({ id: file.id, text: "删除失败，文件可能正在使用中。" });
     } finally {
       if (deleteRef.current === controller) {
@@ -367,17 +358,6 @@ export function FileLibrary({
         setBusy(null);
       }
     }
-  }
-
-  function toggle(file: CloudFile) {
-    if (busy || existingIds.has(file.id)) return;
-    setSelected((prev) =>
-      prev.some((item) => item.id === file.id)
-        ? prev.filter((item) => item.id !== file.id)
-        : prev.length >= max
-          ? prev
-          : [...prev, file],
-    );
   }
 
   async function attach() {
@@ -415,8 +395,18 @@ export function FileLibrary({
           return;
         }
       }
-      const deliver = latest.current.onAttach;
+      const { onAttach: deliver, existing: current } = latest.current;
       if (!deliver) return;
+      const ids = new Set(current.map(libraryAttachmentId));
+      if (metas.some(file => ids.has(file.id))) {
+        setNotice("草稿已有所选文件，请清空选择后重选。");
+        return;
+      }
+      const issue = attachmentIssue([...current, ...loaded], true);
+      if (issue) {
+        setNotice(issue);
+        return;
+      }
       deliver(loaded);
       dismiss();
     } catch {
@@ -430,350 +420,324 @@ export function FileLibrary({
     }
   }
 
-  function close() {
-    dismiss();
-  }
+  return (
+    <Dialog
+      title="文件库"
+      closeLabel="关闭文件库"
+      size="lg"
+      className={styles.dialog}
+      headerActions={
+        <span className={styles.quota}>
+          {usage
+            ? `已用 ${formatBytes(usage.usedBytes)} / ${formatBytes(usage.quotaBytes)}`
+            : failed ? "容量不可用" : "容量读取中…"}
+        </span>
+      }
+      initialFocus={searchRef}
+      dismissOnBackdrop
+      onClose={dismiss}
+    >
+      <LibraryPanel
+        files={files}
+        searchRef={searchRef}
+        search={search}
+        origin={origin}
+        scope={conversationId ? scope : undefined}
+        onSearch={value => {
+          if (value.trim() !== term) resetList();
+          setSearch(value);
+        }}
+        onOrigin={value => {
+          if (value !== origin) resetList();
+          setOrigin(value);
+        }}
+        onScope={value => {
+          if (value !== scope) resetList();
+          setScope(value);
+        }}
+        onClose={dismiss}
+        state={loading ? "loading" : failed ? "error" : "ready"}
+        retry={() => {
+          resetList();
+          setReload(value => value + 1);
+        }}
+        loadingMore={loadingMore}
+        loadMore={cursor ? loadMore : undefined}
+        busy={busy}
+        notice={notice}
+        rowNotice={rowNotice}
+        preview={preview}
+        onPreview={openPreview}
+        onBack={backToList}
+        onDownload={download}
+        onRemove={remove}
+        selection={onAttach && { selected, setSelected, existingIds, max, attach }}
+      />
+    </Dialog>
+  );
+}
 
-  const canAttach = Boolean(onAttach);
-  const quotaText =
-    usage === null
-      ? "容量读取中…"
-      : `已用 ${formatBytes(usage.usedBytes)} / ${formatBytes(usage.quotaBytes)}`;
+// A supplied collection can be browsed without an account, a fetch, or a
+// download bridge. Only actions explicitly passed by its owner are exposed.
+export function FileLibraryView({ files, read, onAttach, onRemove }: {
+  files: readonly CloudFile[];
+  read(file: CloudFile): CloudAttachment;
+  onAttach?(files: CloudAttachment[]): void;
+  onRemove?(file: CloudFile): void;
+}) {
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState("");
+  const [origin, setOrigin] = useState<OriginFilter>("all");
+  const [preview, setPreview] = useState<Preview>();
+  const [selected, setSelected] = useState<CloudFile[]>([]);
+  const current = selected.filter(item => files.some(file => file.id === item.id));
+  const term = search.trim().toLowerCase();
+  return (
+    <LibraryPanel
+      files={files.filter(file => file.name.toLowerCase().includes(term) &&
+        (origin === "all" || (file.origin ?? "uploaded") === origin))}
+      searchRef={searchRef}
+      search={search}
+      onSearch={setSearch}
+      origin={origin}
+      onOrigin={setOrigin}
+      preview={preview && files.some(file => file.id === preview.file.id) ? preview : undefined}
+      onPreview={file => setPreview({ file, attachment: read(file), loading: false, failed: false })}
+      onBack={() => setPreview(undefined)}
+      onRemove={onRemove}
+      selection={onAttach && {
+        selected: current, setSelected, max: MAX_ITEMS,
+        attach() {
+          onAttach(current.map(read));
+          setSelected([]);
+        },
+      }}
+    />
+  );
+}
+
+type Scope = "all" | "conversation";
+type PanelProps = {
+  files: readonly CloudFile[];
+  searchRef: RefObject<HTMLInputElement | null>;
+  search: string;
+  onSearch(value: string): void;
+  origin: OriginFilter;
+  onOrigin(value: OriginFilter): void;
+  scope?: Scope;
+  onScope?(value: Scope): void;
+  onClose?(): void;
+  state?: "loading" | "error" | "ready";
+  busy?: Busy;
+  loadingMore?: boolean;
+  loadMore?(): void;
+  retry?(): void;
+  notice?: string;
+  rowNotice?: { id: string; text: string } | null;
+  preview?: Preview;
+  onPreview(file: CloudFile): void;
+  onBack(): void;
+  onDownload?(file: CloudFile): void;
+  onRemove?(file: CloudFile): Promise<void> | void;
+  selection?: {
+    selected: CloudFile[];
+    setSelected(next: CloudFile[]): void;
+    existingIds?: ReadonlySet<string>;
+    max: number;
+    attach(): void;
+  };
+};
+
+function LibraryPanel({
+  files, searchRef, search, onSearch, origin, onOrigin, scope, onScope, onClose,
+  state = "ready", busy = null, loadingMore, loadMore, retry, notice, rowNotice,
+  preview, onPreview, onBack, onDownload, onRemove, selection,
+}: PanelProps) {
+  const [confirm, setConfirm] = useState<CloudFile>();
+  const cancel = useRef<HTMLButtonElement>(null);
+  const afterDelete = useRef<HTMLElement | null>(null);
+  const previous = useRef<HTMLButtonElement | null>(null);
+  const locked = busy !== null;
+  const { selected = [], max = 0 } = selection ?? {};
+
+  useLayoutEffect(() => {
+    // The confirmation may close in the same commit that re-enables search.
+    // Restore focus after the input is enabled, including failed deletions.
+    if (!confirm && !locked && afterDelete.current) {
+      const target = afterDelete.current.isConnected ? afterDelete.current : searchRef.current;
+      target?.focus({ preventScroll: true });
+      afterDelete.current = null;
+    }
+    if (!preview && previous.current) {
+      const target = previous.current.isConnected ? previous.current : searchRef.current;
+      target?.focus({ preventScroll: true });
+      previous.current = null;
+    }
+  }, [preview, searchRef, confirm, locked]);
 
   return (
-    <dialog
-      ref={dialog}
-      className={styles.dialog}
-      aria-label="文件库"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-    >
-      <header className={styles.header}>
-        <div className={styles.heading}>
-          <h2 id={titleId}>文件库</h2>
-          <small className={styles.quota}>{quotaText}</small>
-        </div>
-        <button
-          type="button"
-          className={styles.iconButton}
-          onClick={close}
-          aria-label="关闭文件库"
-        >
-          <X aria-hidden="true" />
-        </button>
-      </header>
-
-      <div className={styles.toolbar}>
-        {conversationId && (
-          <div className={styles.scopeGroup} role="group" aria-label="文件范围">
-            <button
-              type="button"
-              className={styles.scope}
-              aria-pressed={scope === "all"}
-              onClick={() => {
-                if (scope === "all" || busy) return;
-                resetList();
-                setScope("all");
-              }}
-              disabled={busy !== null}
-            >
-              全部文件
-            </button>
-            <button
-              type="button"
-              className={styles.scope}
-              aria-pressed={scope === "conversation"}
-              onClick={() => {
-                if (scope === "conversation" || busy) return;
-                resetList();
-                setScope("conversation");
-              }}
-              disabled={busy !== null}
-            >
-              当前对话
-            </button>
+    <div className={styles.library} data-file-library="">
+      <div className={styles.collection} hidden={!!preview}>
+        <div className={styles.toolbar}>
+          {scope && onScope && (
+            <ManagementFilters
+              label="文件范围"
+              options={[{ value: "all", label: "全部文件" }, { value: "conversation", label: "当前对话" }]}
+              value={scope}
+              onChange={onScope}
+              disabled={locked}
+            />
+          )}
+          <div className={styles.search} onKeyDown={event => {
+            // The library can be mounted inside a chat form. Search never sends a draft.
+            if (event.target === searchRef.current && event.key === "Enter" &&
+                !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}>
+            <ManagementSearch inputRef={searchRef} label="搜索文件名" placeholder="搜索文件名…"
+              maxLength={255} disabled={locked} value={search} onChange={onSearch} onEscape={onClose} />
+            <ManagementSelect aria-label="按来源筛选" value={origin} disabled={locked}
+              onChange={event => onOrigin(event.currentTarget.value as OriginFilter)}>
+              <option value="all">全部来源</option>
+              <option value="uploaded">上传</option>
+              <option value="generated">生成</option>
+            </ManagementSelect>
           </div>
-        )}
-        <div className={styles.search}>
-          <Search aria-hidden="true" />
-          <input
-            ref={searchRef}
-            type="search"
-            value={search}
-            onChange={(event) => {
-              if (event.target.value.trim() !== term) resetList();
-              setSearch(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.stopPropagation();
-              }
-            }}
-            placeholder="搜索文件名…"
-            aria-label="搜索文件名"
-            maxLength={255}
-            disabled={busy !== null}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <select
-            className={styles.originSelect}
-            value={origin}
-            onChange={(event) => {
-              const next = event.target.value as OriginFilter;
-              if (next === origin) return;
-              resetList();
-              setOrigin(next);
-            }}
-            aria-label="按来源筛选"
-            disabled={busy !== null}
-          >
-            <option value="all">全部来源</option>
-            <option value="uploaded">上传</option>
-            <option value="generated">生成</option>
-          </select>
         </div>
-      </div>
-
-      <div className={styles.body}>
-        {preview ? (
-          <FilePreview
-            file={preview.file}
-            attachment={preview.attachment}
-            loading={preview.loading}
-            failed={preview.failed}
-            onBack={backToList}
-            onRetry={() => openPreview(preview.file)}
-          />
-        ) : (
-          <section className={styles.pane} aria-label="文件列表">
-            {canAttach && max === 0 && (
-              <p className={styles.notice} role="status">
-                已达到附件数量上限，删除已有附件后可继续选择。
-              </p>
-            )}
-            <div className={styles.paneBody}>
-              {loading ? (
-                <div className={styles.status} role="status">
-                  <span className={styles.spinner} aria-hidden="true" />
-                  正在加载文件…
-                </div>
-              ) : failed ? (
-                <div className={styles.status} role="alert">
-                  <p>无法加载文件列表。</p>
-                  <button
-                    type="button"
-                    className={styles.secondary}
-                    onClick={() => {
-                      resetList();
-                      setReload((value) => value + 1);
-                    }}
-                    disabled={busy !== null}
-                  >
-                    <RefreshCw aria-hidden="true" />
-                    重试
-                  </button>
-                </div>
-              ) : !files.length ? (
-                <div className={styles.empty}>
-                  <FileText aria-hidden="true" />
-                  <p>
-                    {term || origin !== "all"
-                      ? "没有匹配的文件。"
-                      : conversationScope
-                        ? "这个对话还没有上传或生成的文件。"
-                        : "还没有上传或生成的文件。"}
-                  </p>
-                  <small>
-                    {conversationScope
-                      ? "在当前对话中上传的文件及图片、Agent 生成的文件会显示在这里。"
-                      : "在聊天中上传的文件及图片、Agent 生成的文件会显示在这里。"}
-                  </small>
-                </div>
-              ) : (
-                <ul className={styles.list}>
-                  {files.map((file) => {
-                    const attached = existingIds.has(file.id);
-                    const checked =
-                      attached ||
-                      selected.some((item) => item.id === file.id);
-                    const disabledSelect =
-                      attached || (!checked && selected.length >= max);
-                    const confirming = confirmId === file.id;
-                    const noticeText =
-                      rowNotice?.id === file.id ? rowNotice.text : "";
-                    return (
-                      <li
-                        key={file.id}
-                        className={styles.row}
-                        data-selected={checked ? "" : undefined}
-                      >
-                        {canAttach && (
-                          <input
-                            type="checkbox"
-                            className={styles.check}
-                            checked={checked}
-                            disabled={disabledSelect || busy !== null}
-                            onChange={() => toggle(file)}
-                            aria-label={
-                              attached
-                                ? `已在当前草稿中 ${file.name}`
-                                : `选择 ${file.name}`
-                            }
-                            title={attached ? "已在当前草稿中" : undefined}
-                          />
-                        )}
-                        <span className={styles.kind} aria-hidden="true">
-                          {file.kind === "image" ? <ImageIcon /> : <FileText />}
-                        </span>
-                        <div className={styles.info}>
-                          <p className={styles.name} title={file.name}>
-                            {file.name}
-                          </p>
-                          <small
-                            className={styles.meta}
-                            title={`${originLabel(file)} · ${kindLabel(file.kind)} · ${formatBytes(file.sizeBytes)} · ${formatTime(file.lastUsedAt)}`}
-                          >
-                            <span
-                              className={styles.origin}
-                              data-origin={file.origin ?? "uploaded"}
-                            >
-                              {file.origin === "generated" ? (
-                                <Sparkles aria-hidden="true" />
-                              ) : (
-                                <Upload aria-hidden="true" />
-                              )}
-                              {originLabel(file)}
-                            </span>{" "}
-                            · {kindLabel(file.kind)} ·{" "}
-                            {formatBytes(file.sizeBytes)} ·{" "}
-                            {formatTime(file.lastUsedAt)}
-                          </small>
-                          {noticeText && (
-                            <small className={styles.rowError} role="alert">
-                              {noticeText}
-                            </small>
-                          )}
-                        </div>
-                        <div className={styles.actions}>
-                          {confirming ? (
-                            <span className={styles.confirm}>
-                              <button
-                                type="button"
-                                className={styles.danger}
-                                onClick={() => remove(file)}
-                                disabled={busy !== null || loadingMore}
-                              >
-                                {busy === "delete" ? "删除中…" : "确认删除"}
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.secondary}
-                                onClick={() => setConfirmId(null)}
-                                disabled={busy !== null}
-                              >
-                                取消
-                              </button>
-                            </span>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className={styles.iconButton}
-                                onClick={() => openPreview(file)}
-                                disabled={busy !== null}
-                                aria-label={`预览 ${file.name}`}
-                                title="预览"
-                              >
-                                <Eye aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.iconButton}
-                                onClick={() => download(file)}
-                                disabled={busy !== null}
-                                aria-label={`下载 ${file.name}`}
-                                title="下载"
-                              >
-                                <Download aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.iconButton}
-                                onClick={() => {
-                                  if (busy) return;
-                                  setNotice("");
-                                  setConfirmId(file.id);
-                                }}
-                                disabled={busy !== null}
-                                aria-label={`删除 ${file.name}`}
-                                title="删除"
-                              >
-                                <Trash2 aria-hidden="true" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {!loading && !failed && cursor && (
-                <div className={styles.more}>
-                  <button
-                    type="button"
-                    className={styles.secondary}
-                    onClick={loadMore}
-                    disabled={busy !== null || loadingMore}
-                  >
-                    {loadingMore ? "加载中…" : "加载更多"}
-                  </button>
-                </div>
-              )}
+        {selection && max === 0 && <ManagementNotice>已达到附件数量上限，移除已有附件后可继续选择。</ManagementNotice>}
+        <section className={styles.rows} aria-label="文件列表" aria-busy={state === "loading" || loadingMore || undefined}>
+          {state === "loading" ? (
+            <p className={styles.status} role="status">正在加载文件…</p>
+          ) : state === "error" ? (
+            <ManagementNotice tone="warning" actions={
+              <Button type="button" variant="outline" onClick={retry} disabled={locked}>
+                <RefreshCw aria-hidden />重试
+              </Button>
+            }>无法加载文件列表。</ManagementNotice>
+          ) : !files.length ? (
+            <div className={styles.status} role="status">
+              <FileText aria-hidden />
+              {search.trim() || origin !== "all" ? "没有匹配的文件。" : scope === "conversation"
+                ? "这个对话还没有上传或生成的文件。" : "还没有上传或生成的文件。"}
             </div>
-          </section>
-        )}
+          ) : (
+            <ul className={styles.list}>
+              {files.map(file => {
+                const attached = selection?.existingIds?.has(file.id);
+                const checked = attached || selected.some(item => item.id === file.id);
+                const Icon = fileIcon(file.name, file.kind);
+                const originLabel = file.origin === "generated" ? "生成" : "上传";
+                const meta = [originLabel, kindLabel(file.kind), formatBytes(file.sizeBytes)].join(" · ");
+                const lastUsed = formatTime(file.lastUsedAt);
+                const downloading = !!busy && typeof busy === "object" && busy.download === file.id;
+                return (
+                  <li key={file.id} className={styles.row} data-selected={checked || undefined}>
+                    {selection && (
+                      <input type="checkbox" checked={checked}
+                        disabled={locked || attached || (!checked && selected.length >= max)}
+                        aria-label={attached ? `已在当前草稿中 ${file.name}` : `选择 ${file.name}`}
+                        title={attached ? "已在当前草稿中" : undefined}
+                        onChange={() => selection.setSelected(checked
+                          ? selected.filter(item => item.id !== file.id) : [...selected, file])} />
+                    )}
+                    <ManagementRow
+                      className={styles.file}
+                      icon={<Icon aria-hidden />}
+                      title={<span className={styles.name}>{file.name}</span>}
+                      description={
+                        <span className={styles.meta} title={meta + " · " + lastUsed}>
+                          {meta}<time dateTime={file.lastUsedAt}> · {lastUsed}</time>
+                        </span>
+                      }
+                      trigger={{
+                        "aria-label": `预览 ${file.name}`, title: file.name, disabled: locked,
+                        onClick: event => {
+                          previous.current = event.currentTarget;
+                          onPreview(file);
+                        },
+                      }}
+                      actions={
+                        <>
+                          {onDownload && (
+                            <IconButton type="button" title="下载" aria-label={`下载 ${file.name}`}
+                              loading={downloading} disabled={locked} onClick={() => onDownload(file)}>
+                              <Download aria-hidden />
+                            </IconButton>
+                          )}
+                          {onRemove && (
+                            <IconButton type="button" title="删除" aria-label={`删除 ${file.name}`}
+                              disabled={locked || loadingMore} onClick={event => {
+                                afterDelete.current = event.currentTarget;
+                                setConfirm(file);
+                              }}>
+                              <Trash2 aria-hidden />
+                            </IconButton>
+                          )}
+                        </>
+                      }
+                    >
+                      {rowNotice?.id === file.id && <p className={styles.error} role="alert">{rowNotice.text}</p>}
+                    </ManagementRow>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {state === "ready" && loadMore && (
+            <div className={styles.more}>
+              <Button type="button" variant="ghost" onClick={loadMore} loading={!!loadingMore} disabled={locked}>
+                {loadingMore ? "加载中…" : "加载更多"}
+              </Button>
+            </div>
+          )}
+        </section>
       </div>
 
-      {notice && (
-        <p className={styles.notice} role="alert">
-          {notice}
-        </p>
+      {preview && (
+        <FilePreview {...preview} disabled={locked} onBack={onBack} onRetry={() => onPreview(preview.file)} />
       )}
 
-      {canAttach && (
+      {notice && <p className={styles.error} role="alert">{notice}</p>}
+      {selection && (
         <footer className={styles.footer}>
-          <small className={styles.count}>
-            已选 {selected.length} / {max}
-          </small>
-          <div className={styles.footerActions}>
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={() => setSelected([])}
-              disabled={!selected.length || busy !== null}
-            >
-              清空选择
-            </button>
-            <button
-              type="button"
-              className={styles.primary}
-              onClick={attach}
-              disabled={!selected.length || busy !== null}
-            >
-              <Plus aria-hidden="true" />
-              {busy === "attach" ? "正在添加…" : "添加到聊天"}
-            </button>
+          <span aria-live="polite">已选 {selected.length} / {max}</span>
+          <div className={styles.actions}>
+            <Button type="button" variant="ghost" disabled={locked || !selected.length}
+              onClick={() => selection.setSelected([])}>清空选择</Button>
+            <Button type="button" disabled={locked || !selected.length || selected.length > max}
+              loading={busy === "attach"} onClick={selection.attach}>
+              <Plus aria-hidden />{busy === "attach" ? "正在添加…" : "添加到聊天"}
+            </Button>
           </div>
         </footer>
       )}
-    </dialog>
+
+      {confirm && onRemove && (
+        <Dialog size="sm" title="删除文件？"
+          description={<>将从文件库删除「<bdi>{confirm.name}</bdi>」，此操作无法撤销。</>}
+          onClose={() => setConfirm(undefined)}
+          busy={busy === "delete"}
+          initialFocus={cancel}
+          returnFocus={afterDelete}
+          footer={
+            <>
+              <Button type="button" variant="outline" ref={cancel} disabled={locked} onClick={() => setConfirm(undefined)}>取消</Button>
+              <Button type="button" variant="destructive" loading={busy === "delete"}
+                disabled={locked || loadingMore || !files.some(file => file.id === confirm.id)}
+                onClick={async () => {
+                  if (locked || loadingMore) return;
+                  afterDelete.current = searchRef.current;
+                  await onRemove(confirm);
+                  setConfirm(undefined);
+                }}>
+                {busy === "delete" ? "删除中…" : "确认删除"}
+              </Button>
+            </>
+          }
+        />
+      )}
+    </div>
   );
 }

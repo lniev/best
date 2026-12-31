@@ -1,18 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Folder,
+  ListFilter,
+  FolderOpen,
+  SearchX,
   LayoutGrid,
   LayoutList,
   Pencil,
   Plus,
   Star,
 } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { Popover } from "@best/ui/popover";
+import { sourceAccept } from "../../../_components/tools/source-kind";
+import {
+  ManagementFilters,
+  ManagementNotice,
+  ManagementPage,
+  ManagementRow,
+  ManagementSelect,
+} from "../../../_components/management";
 import type { CloudAttachment } from "@best/contracts";
 import styles from "./space.module.css";
 import { ResourceHeader } from "./resource-header";
 import {
   categoryLabels,
   matchesRule,
+  sources,
   type Category,
   type ProjectSource,
   type Resource,
@@ -37,6 +51,16 @@ export type Props = {
 
 type Tab = "rec" | "all" | "spaces" | Category;
 
+const categories: { value: Tab; label: string }[] = [
+  { value: "rec", label: "推荐" },
+  { value: "all", label: "全部" },
+  { value: "spaces", label: "分组" },
+  ...Object.entries(categoryLabels).map(([key, label]) => ({
+    value: key as Category,
+    label,
+  })),
+];
+
 export function ResourceSpace(props: Props) {
   const store = useCatalog(props.userId, props.projects);
   const { items, catalog, change } = store;
@@ -51,6 +75,10 @@ export function ResourceSpace(props: Props) {
     } catch {}
   }, [props.desktop, props.userId, store.native]);
   const [tab, setTab] = useState<Tab>("rec");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const directory = useRef<HTMLElement>(null);
+  const lastOpened = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [loc, setLoc] = useState<"" | Source>("");
   const [grid, setGrid] = useState<boolean | null>(null);
@@ -99,11 +127,23 @@ export function ResourceSpace(props: Props) {
     return list;
   }, [items, space, rule, typeFilter, loc, fav, query, catalog.stars]);
   const open = (id: string) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && directory.current?.contains(active))
+      lastOpened.current = active;
     change((c) => ({
       ...c,
       recent: [id, ...c.recent.filter((r) => r !== id)].slice(0, 12),
     }));
     setDetailId(id);
+  };
+  const back = () => {
+    setDetailId("");
+    requestAnimationFrame(() => {
+      if (!mounted.current || document.activeElement !== document.body) return;
+      const trigger = lastOpened.current;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else directory.current?.focus({ preventScroll: true });
+    });
   };
   const star = (id: string) =>
     change((c) => ({
@@ -193,19 +233,31 @@ export function ResourceSpace(props: Props) {
     .filter((i): i is Resource => Boolean(i))
     .filter((i, idx, arr) => arr.findIndex((x) => x.id === i.id) === idx)
     .slice(0, 3);
-  const tabs: { key: Tab; label: string }[] = [
-    { key: "rec", label: "推荐" },
-    { key: "all", label: "全部" },
-    ...Object.entries(categoryLabels).map(([key, label]) => ({
-      key: key as Category,
-      label,
-    })),
-  ];
+  const groups = catalog.spaces.filter((s) =>
+    s.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const knownIds = useMemo(
+    () => new Set(items.map((item) => item.id)),
+    [items],
+  );
+  const groupList = tab === "spaces" && !space;
+  const filtering = !!(loc || rule || typeFilter || fav || query.trim());
+  function clearFilters() {
+    setQuery("");
+    setLoc("");
+    setRuleId("");
+    setTypeFilter("");
+    setFav(false);
+  }
+  function editRule(current: boolean) {
+    setFilterOpen(false);
+    filterButton.current?.focus({ preventScroll: true });
+    setEditor(current && rule ? { kind: "rule", rule } : { kind: "rule" });
+  }
   const shown =
     tab === "rec" || tab === "all" || tab === "spaces"
       ? visible
       : visible.filter((i) => i.type === tab);
-  const empty = shown.length === 0 && tab !== "spaces";
   return (
     <div className={styles.space} data-desktop={props.desktop || undefined}>
       <ResourceHeader
@@ -223,292 +275,426 @@ export function ResourceSpace(props: Props) {
         reveal={store.reveal}
         onCreate={onCreate}
       />
-      {!detail && (
-        <div
-          style={{ fontSize: 12, color: "var(--label)", padding: "6px 16px" }}
-        >
-          {!store.ready ? (
-            store.error ? null : store.native ? (
-              "本机迁移中…"
-            ) : (
-              "正在加载云端资料"
-            )
-          ) : store.native ? (
-            <>
-              <div style={{ overflowWrap: "anywhere" }}>
-                资料目录 {store.root} · 自动发现
-              </div>
-              {store.migrationCount > 0 && (
-                <div>已迁移 {store.migrationCount} 项</div>
-              )}
-              {store.partial && <div>部分扫描未完成，结果可能不完整</div>}
-            </>
-          ) : (
-            <div>资料保存在云端，可在其他设备访问</div>
-          )}
-        </div>
-      )}
       <input
         ref={fileRef}
         type="file"
         multiple
         hidden
-        accept=".csv,.tsv,.html,.htm,.md,.txt,.markdown,.json,image/png,image/jpeg,image/webp"
+        accept={`.csv,.tsv,.md,.txt,.markdown,${sourceAccept},image/png,image/jpeg,image/webp`}
         onChange={(e) => void onFiles(e.target.files)}
       />
-      {!detail && (
-        <nav className={styles.tabs}>
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              className={tab === t.key ? styles.active : ""}
-              aria-pressed={tab === t.key}
-              onClick={() => selectTab(t.key)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
-      )}
-      {!detail && (
-        <div className={styles.toolbar} inert={!store.ready}>
-          <button
-            type="button"
-            className={styles.groupTrigger}
-            aria-pressed={tab === "spaces"}
-            onClick={() => selectTab(tab === "spaces" ? "all" : "spaces")}
-          >
-            <Folder size={16} />
-            <span>分组</span>
-          </button>
-          {!(tab === "spaces" && !space) && (
-            <>
-              {store.native && (
-                <select
-                  aria-label="位置"
-                  value={loc}
-                  onChange={(e) => setLoc(e.target.value as "" | Source)}
-                >
-                  <option value="">全部位置</option>
-                  <option value="cloud">云端</option>
-                  <option value="local">本机</option>
-                  <option value="project">项目</option>
-                </select>
-              )}
-              <button
-                title={isGrid ? "切换列表" : "切换网格"}
-                onClick={() => setGrid(!isGrid)}
-              >
-                {isGrid ? <LayoutList size={16} /> : <LayoutGrid size={16} />}
-              </button>
-              <button
-                title="我的收藏"
-                className={fav ? styles.active : ""}
-                aria-pressed={fav}
-                onClick={() => setFav((f) => !f)}
-              >
-                <Star size={16} />
-              </button>
-              <select
-                aria-label="智能分类"
-                value={rule ? ruleId : ""}
-                onChange={(e) => setRuleId(e.target.value)}
-              >
-                <option value="">智能分类</option>
-                {catalog.rules.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                title="新建智能分类"
-                onClick={() => setEditor({ kind: "rule" })}
-              >
-                <Plus size={16} />
-              </button>
-              {rule && (
-                <button
-                  title="编辑智能分类"
-                  onClick={() => setEditor({ kind: "rule", rule })}
-                >
-                  <Pencil size={16} />
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
       {store.error && (
-        <div className={styles.warn} role="status">
-          {store.error}
-        </div>
-      )}
-      {store.ready && store.loading && !store.error && (
-        <div className={styles.warn} role="status">
-          {store.native ? "加载中…" : "正在加载云端资料…"}
-        </div>
-      )}
-      {fileErrors.length > 0 && (
-        <div className={styles.warn} role="status">
-          <p>
-            {store.native
-              ? "以下文件读取失败。导入的文件仅保存在本设备，不会同步到其他设备："
-              : "以下文件上传失败，请稍后重试："}
-          </p>
-          {fileErrors.map((f) => (
-            <p key={f.name}>
-              {f.name}：{f.message}
-            </p>
-          ))}
-          <button onClick={() => setFileErrors([])}>清除记录</button>
-        </div>
-      )}
-      <div className={styles.main} inert={!store.ready}>
-        {detail ? (
-          <ResourceDetail
-            key={detail.id}
-            item={detail}
-            items={items}
-            store={store}
-            back={() => setDetailId("")}
-            attach={props.attach}
-            organize={() => setEditor({ kind: "organize", item: detail })}
-            edit={(name, body, id) =>
-              setEditor({
-                kind: "page",
-                id,
-                name,
-                body,
-                version: id === detail.id ? detail.version : undefined,
-                fromChat: !id,
-              })
+        <div className={styles.warning}>
+          <ManagementNotice
+            tone="warning"
+            actions={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={store.loading}
+                onClick={store.reload}
+              >
+                重试
+              </Button>
             }
-          />
-        ) : tab === "spaces" ? (
-          space ? (
-            <>
+          >
+            {store.error}
+          </ManagementNotice>
+        </div>
+      )}
+      <ManagementPage
+        ref={directory}
+        aria-label="资料目录"
+        tabIndex={-1}
+        hidden={!!detail}
+        contentClassName={styles.content}
+      >
+        {store.ready && (
+          <div className={styles.location}>
+            {store.native ? (
+              <>
+                <span title={store.root}>资料目录 {store.root} · 自动发现</span>
+                {store.migrationCount > 0 && (
+                  <span>已迁移 {store.migrationCount} 项</span>
+                )}
+              </>
+            ) : (
+              <span>资料保存在云端，可在其他设备访问</span>
+            )}
+          </div>
+        )}
+        {store.partial && (
+          <ManagementNotice tone="warning">
+            部分扫描未完成，结果可能不完整
+          </ManagementNotice>
+        )}
+        {store.loading && !store.error && (
+          <ManagementNotice tone="progress">
+            {store.native
+              ? store.ready
+                ? "正在刷新资料…"
+                : "本机迁移中…"
+              : "正在加载云端资料…"}
+          </ManagementNotice>
+        )}
+        {fileErrors.length > 0 && (
+          <ManagementNotice
+            tone="danger"
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setFileErrors([])}
+              >
+                清除记录
+              </Button>
+            }
+          >
+            <p>
+              {store.native
+                ? "部分文件读取失败。导入的文件仅保存在本设备。"
+                : "部分文件上传失败，请稍后重试。"}
+            </p>
+            {fileErrors.map(({ name, message }, index) => (
+              <p key={index}>
+                <bdi>{name}</bdi> · {message}
+              </p>
+            ))}
+          </ManagementNotice>
+        )}
+        {store.ready && (
+          <>
+            <div className={styles.toolbar}>
+              <div className={styles.categories}>
+                <ManagementFilters
+                  label="资料范围"
+                  options={categories.slice(0, 3)}
+                  value={tab}
+                  onChange={(next) => selectTab(next)}
+                />
+                <div className={styles.wideTypes}>
+                  <ManagementFilters
+                    label="资料类型"
+                    options={categories.slice(3)}
+                    value={tab}
+                    onChange={(next) => selectTab(next)}
+                  />
+                </div>
+                <ManagementSelect
+                  className={styles.typePicker}
+                  aria-label="资料类型"
+                  value={tab in categoryLabels ? tab : ""}
+                  onChange={(event) =>
+                    selectTab(event.target.value as Category)
+                  }
+                >
+                  <option value="" disabled>
+                    更多类型
+                  </option>
+                  {categories.slice(3).map((option) => (
+                    <option value={option.value} key={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </ManagementSelect>
+              </div>
+              {!groupList && (
+                <div className={styles.tools}>
+                  <Popover.Root open={filterOpen} onOpenChange={setFilterOpen}>
+                    <Popover.Trigger
+                      ref={filterButton}
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          aria-pressed={!!(loc || rule)}
+                        />
+                      }
+                    >
+                      <ListFilter aria-hidden />
+                      筛选
+                    </Popover.Trigger>
+                    <Popover.Content
+                      aria-label="资料筛选"
+                      className={styles.filterPopup}
+                      positioner={{ align: "end" }}
+                      finalFocus={() => !document.querySelector("dialog[open]")}
+                    >
+                      {store.native && (
+                        <label>
+                          位置
+                          <ManagementSelect
+                            aria-label="位置"
+                            value={loc}
+                            onChange={(e) =>
+                              setLoc(e.target.value as "" | Source)
+                            }
+                          >
+                            <option value="">全部位置</option>
+                            {Object.entries(sources).map(([key, label]) => (
+                              <option key={key} value={key}>
+                                {label}
+                              </option>
+                            ))}
+                          </ManagementSelect>
+                        </label>
+                      )}
+                      <label>
+                        智能分类
+                        <ManagementSelect
+                          aria-label="智能分类"
+                          value={rule ? ruleId : ""}
+                          onChange={(e) => setRuleId(e.target.value)}
+                        >
+                          <option value="">全部资料</option>
+                          {catalog.rules.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </ManagementSelect>
+                      </label>
+                      <div className={styles.tools}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => editRule(false)}
+                        >
+                          <Plus aria-hidden />
+                          新建智能分类
+                        </Button>
+                        {rule && (
+                          <IconButton
+                            type="button"
+                            aria-label="编辑智能分类"
+                            title="编辑智能分类"
+                            onClick={() => editRule(true)}
+                          >
+                            <Pencil aria-hidden />
+                          </IconButton>
+                        )}
+                      </div>
+                    </Popover.Content>
+                  </Popover.Root>
+                  <IconButton
+                    type="button"
+                    title="我的收藏"
+                    aria-label="我的收藏"
+                    aria-pressed={fav}
+                    onClick={() => setFav(!fav)}
+                  >
+                    <Star aria-hidden fill={fav ? "currentColor" : "none"} />
+                  </IconButton>
+                  <IconButton
+                    type="button"
+                    title={isGrid ? "切换列表" : "切换网格"}
+                    aria-label={isGrid ? "切换列表" : "切换网格"}
+                    onClick={() => setGrid(!isGrid)}
+                  >
+                    {isGrid ? (
+                      <LayoutList aria-hidden />
+                    ) : (
+                      <LayoutGrid aria-hidden />
+                    )}
+                  </IconButton>
+                </div>
+              )}
+            </div>
+            {(loc || rule || fav) && (
+              <div className={styles.applied}>
+                <span>
+                  {[loc && sources[loc], rule?.name, fav && "我的收藏"]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="link"
+                  onClick={clearFilters}
+                >
+                  清除筛选
+                </Button>
+              </div>
+            )}
+            {space && (
               <div className={styles.spaceBar}>
-                <strong>{space.name}</strong>
-                <select
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => selectTab("spaces")}
+                >
+                  返回分组列表
+                </Button>
+                <h2>{space.name}</h2>
+                <ManagementSelect
+                  aria-label="组内类型"
                   value={typeFilter}
                   onChange={(e) =>
                     setTypeFilter(e.target.value as "" | Category)
                   }
                 >
                   <option value="">全部类型</option>
-                  {Object.entries(categoryLabels).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
+                  {Object.entries(categoryLabels).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
                     </option>
                   ))}
-                </select>
-                <button onClick={() => setEditor({ kind: "space", space })}>
+                </ManagementSelect>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditor({ kind: "space", space })}
+                >
                   分组管理
-                </button>
-                <button
-                  onClick={() => selectTab("spaces")}
-                >
-                  返回分组列表
-                </button>
+                </Button>
               </div>
-              {visible.length === 0 ? (
-                <div className={styles.empty}>
-                  分组内暂无资料，可打开分组管理添加已有文件
+            )}
+            {groupList ? (
+              <>
+                <div className={styles.spaceBar}>
+                  <h2>我的分组</h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditor({ kind: "space" })}
+                  >
+                    <Plus aria-hidden />
+                    新建分组
+                  </Button>
                 </div>
-              ) : (
-                cards(visible, !isGrid)
-              )}
-            </>
-          ) : (
-            <div className={styles.spaces}>
-              {catalog.spaces
-                .filter((s) => {
-                  const q = query.trim().toLowerCase();
-                  return !q || s.name.toLowerCase().includes(q);
-                })
-                .map((s) => {
-                  const count = s.ids.filter((id) =>
-                    items.some((i) => i.id === id),
-                  ).length;
-                  return (
-                    <div key={s.id} className={styles.spaceCard}>
-                      <button
-                        className={styles.spaceName}
-                        onClick={() => selectTab("spaces", s.id)}
-                      >
-                        {s.name}
-                      </button>
-                      <span>{count} 项</span>
-                      <button
+                {!groups.length && (
+                  <ManagementNotice>
+                    {query.trim()
+                      ? "没有匹配的分组"
+                      : "暂无分组，可新建分组来整理资料。"}
+                  </ManagementNotice>
+                )}
+                {groups.map((group) => (
+                  <ManagementRow
+                    key={group.id}
+                    title={group.name}
+                    icon={<Folder aria-hidden />}
+                    description={
+                      group.ids.filter((id) => knownIds.has(id)).length + " 项"
+                    }
+                    trigger={{
+                      "aria-label": group.name,
+                      onClick: () => selectTab("spaces", group.id),
+                    }}
+                    actions={
+                      <IconButton
+                        type="button"
                         title="编辑分组"
-                        onClick={() => setEditor({ kind: "space", space: s })}
+                        aria-label={"编辑分组 " + group.name}
+                        onClick={() =>
+                          setEditor({ kind: "space", space: group })
+                        }
                       >
-                        <Pencil size={16} />
-                      </button>
-                    </div>
-                  );
-                })}
-              <button
-                className={styles.spaceCard}
-                onClick={() => setEditor({ kind: "space" })}
-              >
-                <Plus size={16} /> 新建分组
-              </button>
-            </div>
-          )
-        ) : empty ? (
-          <div className={styles.empty}>
-            {items.length === 0 ? (
-              <>
-                <p>
-                  {store.native
-                    ? "暂无资料，开始创建或导入"
-                    : "暂无云端资料，开始创建或上传"}
-                </p>
-                <button
-                  onClick={() =>
-                    setEditor({ kind: "page", name: "", body: "" })
-                  }
-                >
-                  新建页面
-                </button>
-                <button onClick={() => fileRef.current?.click()}>
-                  {store.native ? "导入本机文件" : "上传到云端"}
-                </button>
+                        <Pencil aria-hidden />
+                      </IconButton>
+                    }
+                  />
+                ))}
               </>
-            ) : (
-              <p>没有匹配的资料</p>
-            )}
-          </div>
-        ) : tab === "rec" ? (
-          <div className={styles.rec}>
-            <h3>继续浏览</h3>
-            {cards(
-              (recents.length >= 3
-                ? recents
-                : Array.from(new Set([...recents, ...latest]))
-              ).slice(0, 3),
-              false,
-            )}
-            <h3>最近更新</h3>
-            {cards(latest, !isGrid)}
-            {catalog.stars.length > 0 && !fav && (
+            ) : !shown.length ? (
+              <div className={styles.empty}>
+                {filtering || (items.length > 0 && !space) ? (
+                  <>
+                    <SearchX aria-hidden />
+                    <p role="status">没有匹配的资料</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        clearFilters();
+                        selectTab("all");
+                      }}
+                    >
+                      查看全部资料
+                    </Button>
+                  </>
+                ) : space ? (
+                  <p role="status">
+                    分组内暂无资料，可打开分组管理添加已有文件。
+                  </p>
+                ) : (
+                  <>
+                    <FolderOpen aria-hidden />
+                    <p role="status">
+                      {store.native
+                        ? "暂无资料，开始创建或导入"
+                        : "暂无云端资料，开始创建或上传"}
+                    </p>
+                    <div className={styles.tools}>
+                      <Button type="button" onClick={() => onCreate("page")}>
+                        新建页面
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => onCreate("import")}
+                      >
+                        {store.native ? "导入本机文件" : "上传到云端"}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : tab === "rec" ? (
               <>
-                <h3>我的收藏</h3>
+                <h2 className={styles.sectionTitle}>继续浏览</h2>
                 {cards(
-                  visible.filter((i) => catalog.stars.includes(i.id)),
+                  Array.from(new Set([...recents, ...latest])).slice(0, 3),
                   false,
                 )}
+                <h2 className={styles.sectionTitle}>最近更新</h2>
+                {cards(latest, !isGrid)}
+                {!fav &&
+                  visible.some((item) => catalog.stars.includes(item.id)) && (
+                    <>
+                      <h2 className={styles.sectionTitle}>我的收藏</h2>
+                      {cards(
+                        visible.filter((item) =>
+                          catalog.stars.includes(item.id),
+                        ),
+                        false,
+                      )}
+                    </>
+                  )}
               </>
+            ) : (
+              cards(shown, !isGrid)
             )}
-          </div>
-        ) : tab === "all" ? (
-          cards(visible, !isGrid)
-        ) : (
-          cards(shown, !isGrid)
+          </>
         )}
-      </div>
+      </ManagementPage>
+      {detail && (
+        <ResourceDetail
+          key={detail.id}
+          item={detail}
+          items={items}
+          store={store}
+          back={back}
+          attach={props.attach}
+          organize={() => setEditor({ kind: "organize", item: detail })}
+          edit={(name, body, id) =>
+            setEditor({
+              kind: "page",
+              id,
+              name,
+              body,
+              version: id === detail.id ? detail.version : undefined,
+              fromChat: !id,
+            })
+          }
+        />
+      )}
       {editor && (
         <SpaceEditor
           key="editor"

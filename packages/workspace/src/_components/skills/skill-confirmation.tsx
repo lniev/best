@@ -1,4 +1,6 @@
-import { useId, useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
 import styles from "./skills.module.css";
 
 type ConfirmationProps = {
@@ -18,50 +20,41 @@ export function SkillConfirmation({
   onCancel,
   onConfirm,
 }: ConfirmationProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
-  const description = useId();
-
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
+  const cancel = useRef<HTMLButtonElement>(null);
   return (
-    <dialog
-      ref={dialog}
-      className={styles.confirm}
-      aria-labelledby={heading}
-      aria-describedby={description}
-      onCancel={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
-    >
-      <h2 id={heading}>{deleting ? "删除技能？" : "放弃未保存的更改？"}</h2>
-      <p id={description}>
-        {deleting
+    <Dialog
+      title={deleting ? "删除技能？" : "放弃未保存的更改？"}
+      description={
+        deleting
           ? `将从当前账号删除「${name}」，未保存的更改也会丢失。此操作无法撤销。`
-          : "当前输入的内容将丢失。"}
-      </p>
+          : "当前输入的内容将丢失。"
+      }
+      onClose={onCancel}
+      size="sm"
+      showClose={false}
+      initialFocus={cancel}
+      busy={busy}
+      footer={
+        <>
+          <Button
+            ref={cancel}
+            variant="outline"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            {deleting ? "取消" : "继续编辑"}
+          </Button>
+          <Button variant="destructive" loading={busy} onClick={onConfirm}>
+            {deleting ? "确认删除" : "放弃更改"}
+          </Button>
+        </>
+      }
+    >
       {error && (
         <p className={styles.error} role="alert">
           {error}
         </p>
       )}
-      <div>
-        <button disabled={busy} onClick={onCancel}>
-          {deleting ? "取消" : "继续编辑"}
-        </button>
-        <button
-          disabled={busy}
-          className={styles.destructive}
-          onClick={onConfirm}
-        >
-          {deleting ? "确认删除" : "放弃更改"}
-        </button>
-      </div>
-    </dialog>
+    </Dialog>
   );
 }

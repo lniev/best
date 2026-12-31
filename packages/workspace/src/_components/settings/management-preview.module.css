@@ -1,0 +1,15 @@
+.sections {
+  display: flex;
+  padding: var(--ev-space-2) var(--ev-space-4);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.feedback { padding-inline: var(--ev-space-4); }
+.form label {
+  display: grid;
+  gap: var(--ev-space-2);
+  font: var(--ev-type-control);
+}
+@container sample (max-width: 380px) {
+  .sections { padding-inline: var(--ev-space-2); }
+  .sections button { padding-inline: var(--ev-space-2); }
+}

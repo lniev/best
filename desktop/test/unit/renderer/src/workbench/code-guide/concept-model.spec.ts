@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { GuideConceptSource, GuideTopic } from "@best/contracts";
-import { mergeConceptRequest, splitConceptRequest } from "../../../../../../src/renderer/src/workbench/code-guide/concept-edit";
-import { conceptKey, conceptMatches, conceptNames, conceptRelations } from "../../../../../../src/renderer/src/workbench/code-guide/concept-model";
-import { knowledgeMap } from "../../../../../../src/renderer/src/workbench/code-guide/knowledge-model";
+import { mergeConceptRequest, splitConceptRequest } from "@best/workspace/code-guide/concept-edit";
+import { conceptKey, conceptMatches, conceptNames, conceptRelations } from "@best/workspace/code-guide/concept-model";
+import { knowledgeMap } from "@best/workspace/code-guide/knowledge-model";
 
 const P1 = "00000000-0000-4000-8000-000000000031";
 const P2 = "00000000-0000-4000-8000-000000000032";

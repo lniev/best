@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@best/ui/button";
+import { ManagementSwitch } from "../management";
+import { FeedbackState } from "../feedback";
 import { PackageImport } from "./package-import";
 import { useSkillTools, type ToolCatalog } from "./use-skill-tools";
-import { X } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
+import { Dialog } from "@best/ui/dialog";
 import { useMcpDirectory } from "../mcp/mcp-directory";
 import type { McpManagement } from "../mcp/mcp-management";
 import type { PluginManagement } from "../plugins/plugin-management";
@@ -19,7 +23,6 @@ import styles from "./skills.module.css";
 type SkillsViewProps = {
   userId: string;
   light: boolean;
-  mobile: boolean;
   mcp?: SkillDirectoryProps["mcp"];
   mcpManagement?: McpManagement;
   plugins?: PluginManagement;
@@ -35,7 +38,6 @@ export function SkillsView(props: SkillsViewProps) {
 function AccountSkills({
   userId,
   light,
-  mobile,
   mcp,
   mcpManagement,
   plugins,
@@ -51,12 +53,11 @@ function AccountSkills({
   const directory = useRef<HTMLElement>(null);
   const managed = useMcpDirectory(
     userId,
-    mobile,
     directory,
     tools.refresh,
     mcpManagement,
   );
-  const applications = usePluginDirectory(userId, mobile, directory, plugins);
+  const applications = usePluginDirectory(userId, directory, plugins);
   const trigger = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
@@ -136,7 +137,7 @@ function AccountSkills({
           </>
         }
       />
-      {open && <SkillDrawer state={state} tools={tools} mobile={mobile} />}
+      {open && <SkillDrawer state={state} tools={tools} />}
       {confirmation && (
         <SkillConfirmation
           deleting={confirmation.kind === "delete"}
@@ -158,97 +159,108 @@ function AccountSkills({
 function SkillDrawer({
   state,
   tools,
-  mobile,
 }: {
   state: ReturnType<typeof useSkills>;
   tools: ToolCatalog;
-  mobile: boolean;
 }) {
   const { selected, creating, failure, draft, busy } = state;
-  const drawer = useRef<HTMLDialogElement>(null);
-  const focusName = useRef(creating);
-  const heading = useId();
+  const formId = useId();
+  const heading = useRef<HTMLSpanElement>(null);
+  const name = useRef<HTMLInputElement>(null);
+  const [openedForCreation] = useState(creating);
   const title = creating ? "新建技能" : (selected?.name ?? "技能详情");
-
-  useLayoutEffect(() => {
-    const element = drawer.current!;
-    element.showModal();
-    if (focusName.current)
-      element.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
-    else element.querySelector<HTMLElement>("h1")?.focus();
-    return () => element.close();
-  }, []);
+  const editing = creating || !!selected;
 
   return (
-    <dialog
-      ref={drawer}
-      className={styles.drawer}
-      data-mobile={mobile}
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        event.preventDefault();
-        state.cancel();
-      }}
-      onClick={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          event.clientX < event.currentTarget.getBoundingClientRect().left
-        )
-          state.cancel();
-      }}
-    >
-      <header className={styles.header}>
-        <h1 id={heading} title={title} tabIndex={-1}>
-          {title}
-        </h1>
-        {(creating || selected) && (
-          <button
-            role="switch"
-            aria-label="启用技能"
-            aria-checked={draft.enabled}
-            className={styles.toggle}
-            title={
-              creating ? "保存时应用此设置" : "只更新启用状态，不会调用技能"
-            }
-            disabled={busy}
-            onClick={() => state.toggle("enabled")}
-          >
-            {draft.enabled ? "已启用" : "已停用"}
-            <span aria-hidden />
-          </button>
-        )}
-        <button
-          className={styles.icon}
-          aria-label="关闭技能编辑器"
-          title="关闭"
-          disabled={busy}
-          onClick={state.cancel}
+    <Dialog
+      size="drawer"
+      busy={busy}
+      title={
+        <span
+          tabIndex={-1}
+          className={styles.heading}
+          ref={heading}
+          title={title}
         >
-          <X aria-hidden />
-        </button>
-      </header>
+          {title}
+        </span>
+      }
+      closeLabel="关闭技能编辑器"
+      initialFocus={openedForCreation ? name : heading}
+      onClose={state.cancel}
+      dismissOnBackdrop
+      headerActions={
+        editing && (
+          <>
+            <span className={styles.enabled}>
+              {draft.enabled ? "已启用" : "已停用"}
+            </span>
+            <ManagementSwitch
+              label="启用技能"
+              checked={draft.enabled}
+              title={
+                creating ? "保存时应用此设置" : "只更新启用状态，不会调用技能"
+              }
+              disabled={busy}
+              onCheckedChange={() => state.toggle("enabled")}
+            />
+          </>
+        )
+      }
+      footer={
+        editing ? (
+          <>
+            <span role="status" className={styles.saveStatus}>
+              <LockKeyhole size={13} aria-hidden />
+              {state.saved ? "已保存 · " : state.dirty ? "未保存 · " : ""}
+              当前账号
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={state.cancel}
+              disabled={busy}
+            >
+              {state.saved && !state.dirty ? "完成" : "取消"}
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              disabled={busy || (!creating && !state.dirty)}
+            >
+              {creating ? "保存技能" : "保存更改"}
+            </Button>
+          </>
+        ) : null
+      }
+    >
       {failure?.action === "toggle" && (
         <p className={styles.error} role="alert">
           {failure.message}
-          {state.stale && <button onClick={state.reload}>重新加载</button>}
+          {state.stale && (
+            <Button variant="link" onClick={state.reload}>
+              重新加载
+            </Button>
+          )}
         </p>
       )}
       {creating || selected ? (
-        <div className={styles.scroll}>
-          <SkillEditor state={state} tools={tools} />
-        </div>
+        <SkillEditor
+          state={state}
+          tools={tools}
+          formId={formId}
+          nameRef={name}
+        />
       ) : state.detailError ? (
-        <section className={styles.empty}>
-          <p role="alert">{state.detailError}</p>
-          <button className={styles.primary} onClick={state.reload}>
-            重试
-          </button>
-        </section>
+        <FeedbackState
+          tone="error"
+          title="暂时无法加载技能"
+          description={state.detailError}
+          actions={<Button type="button" variant="outline" onClick={state.reload}>重试</Button>}
+        />
       ) : (
-        <section className={styles.empty} role="status">
-          正在加载技能…
-        </section>
+        <FeedbackState tone="loading" title="正在加载技能…" />
       )}
-    </dialog>
+    </Dialog>
   );
 }

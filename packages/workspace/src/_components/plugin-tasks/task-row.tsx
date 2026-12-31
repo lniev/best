@@ -18,6 +18,7 @@ import {
   type Actions,
   type Task,
 } from "./task-display";
+import { FeedbackState } from "../feedback";
 import { TaskResults } from "./task-results";
 import styles from "./tasks.module.css";
 
@@ -125,8 +126,9 @@ function TaskActions({
             ) : (
               [true, false].map((allow) => (
                 <Button
+                  type="button"
                   key={String(allow)}
-                  className={allow ? styles.primary : undefined}
+                  loading={pending?.kind === "decide" && pending.allow === allow}
                   variant={allow ? "default" : "outline"}
                   disabled={!!pending}
                   onClick={() =>
@@ -144,8 +146,9 @@ function TaskActions({
             ))}
           {stoppable && (
             <Button
+              type="button"
               variant="outline"
-              disabled={pending?.kind === "stop"}
+              loading={pending?.kind === "stop"}
               onClick={() => void send({ kind: "stop", taskId })}
             >
               <Square size={14} fill="currentColor" aria-hidden />
@@ -155,6 +158,7 @@ function TaskActions({
           {readable && (
             <>
               <Button
+                type="button"
                 ref={show}
                 variant="outline"
                 disabled={!!pending}
@@ -164,7 +168,9 @@ function TaskActions({
                 {visible ? "收起结果" : "查看结果"}
               </Button>
               <Button
+                type="button"
                 variant="ghost"
+                loading={pending?.kind === "clear"}
                 disabled={!!pending}
                 onClick={() => void send({ kind: "clear", taskId })}
               >
@@ -174,8 +180,8 @@ function TaskActions({
           )}
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
-      {pending && <p role="status">正在等待操作确认和任务更新…</p>}
+      {error && <FeedbackState tone="error" compact title={error} />}
+      {pending && <FeedbackState tone="loading" compact title="正在等待操作确认和任务更新…" />}
       {visible && (
         <TaskResults actions={actions} taskId={taskId} close={close} />
       )}
@@ -202,7 +208,7 @@ export function TaskRow({ row, name, actions, reopen, detail }: Props) {
       ? "你已拒绝继续计算，本次任务未完成。"
       : note;
   return (
-    <article className={styles.row}>
+    <article className={styles.row} data-task-state={state}>
       <div className={styles.bar}>
         <h3>
           {!detail && <bdi>{name}</bdi>}
@@ -212,6 +218,7 @@ export function TaskRow({ row, name, actions, reopen, detail }: Props) {
         </h3>
         {!detail && row.canOpen && (
           <Button
+            type="button"
             variant="outline"
             onClick={(event) => reopen(row.taskId, event.currentTarget)}
           >
@@ -233,7 +240,7 @@ export function TaskRow({ row, name, actions, reopen, detail }: Props) {
       {progress !== undefined && (
         <progress aria-label="任务进度" value={progress} max={100} />
       )}
-      {explanation && <p>{explanation}</p>}
+      {explanation && <p className={styles.note}>{explanation}</p>}
       <TaskActions
         key={JSON.stringify([
           row.canRead,

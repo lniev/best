@@ -93,7 +93,9 @@ it.each(["opening", "open"] as const)(
       pending: webState === "opening" ? "openWeb" : undefined,
     });
     expect(output).toContain(webState === "opening" ? "正在打开" : "运行中");
-    expect(output).toMatch(/<button>停止服务<\/button>/);
+    const stop = output.match(/<button\b([^>]*)>停止服务<\/button>/)?.[1];
+    expect(stop).toContain('data-slot="button"');
+    expect(stop).not.toMatch(/\bdisabled(?:=|\s|$)/);
     expect(output).not.toContain(">打开应用<");
   },
 );

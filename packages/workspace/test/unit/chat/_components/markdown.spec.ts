@@ -220,6 +220,10 @@ test("permits only explicit HTTP(S) links, without opener or referrer", () => {
   assert.match(html, /href="https:\/\/example.org\/docs"/);
   assert.match(html, /target="_blank"/);
   assert.match(html, /rel="noopener noreferrer nofollow"/);
+  assert.match(html, /data-chat-link="web"/);
+  assert.match(html, /<small>example.org<\/small>/);
+  assert.doesNotMatch(render("[阅读](https://user:password@example.org/docs)"), /<a\b/);
+  assert.doesNotMatch(render("[阅读](https://example.org/docs)", "generating"), /href=/);
   assert.doesNotMatch(render("www.example.org"), /<a\b/);
   assert.match(render("[www.example.org](http://www.example.org)"), /<a\b/);
 });

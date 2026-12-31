@@ -1,6 +1,7 @@
-import { Button } from "@best/ui/button";
+import { Button, IconButton } from "@best/ui/button";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { FeedbackState } from "../feedback";
 import { readPage, type Page } from "./result-page";
 import type { Actions } from "./task-display";
 import styles from "./tasks.module.css";
@@ -29,7 +30,8 @@ export function TaskResults({ actions, taskId, close }: Props) {
       aria-label="本次计算结果"
       className={styles.results}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
           event.stopPropagation();
           close();
         }
@@ -39,25 +41,13 @@ export function TaskResults({ actions, taskId, close }: Props) {
         <h4 ref={header} tabIndex={-1}>
           计算结果 · 第 {trail.length + 1} 页
         </h4>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="关闭结果"
-          onClick={close}
-        >
-          <X />
-        </Button>
+        <IconButton type="button" aria-label="关闭结果" onClick={close}><X aria-hidden /></IconButton>
       </div>
-      {!page && <p role="status">正在读取结果…</p>}
+      {!page && <FeedbackState tone="loading" compact title="正在读取结果…" />}
       {page && "error" in page && (
-        <>
-          <p role="alert">{page.error}</p>
-          {page.retry && (
-            <Button variant="outline" onClick={() => move([])}>
-              重新读取首页
-            </Button>
-          )}
-        </>
+        <FeedbackState tone="error" compact title={page.error} actions={page.retry && (
+          <Button type="button" variant="outline" onClick={() => move([])}>重新读取首页</Button>
+        )} />
       )}
       {data && (
         <>
@@ -90,20 +80,22 @@ export function TaskResults({ actions, taskId, close }: Props) {
           )}
           <div className={styles.bar}>
             <Button
+              type="button"
               variant="ghost"
               disabled={!trail.length}
               onClick={() => move(trail.slice(0, -1))}
             >
-              <ChevronLeft />
+              <ChevronLeft aria-hidden />
               上一页
             </Button>
             <Button
+              type="button"
               variant="ghost"
               disabled={!next}
               onClick={() => next && move([...trail, next])}
             >
               下一页
-              <ChevronRight />
+              <ChevronRight aria-hidden />
             </Button>
           </div>
         </>

@@ -43,8 +43,12 @@ import { usePromptContext } from "./context";
 import { attachmentIssue } from "./context/attachments";
 import { useGeneratedDraft } from "./use-generated-draft";
 import { ComposerTools, type RunSettings } from "./composer-tools";
+import { FeedbackState } from "@best/workspace/feedback";
 import { AgentPicker } from "./agent-picker";
-import { ChatModelPicker, ModelCatalog } from "./chat-model-picker";
+import { AgentIcon } from "./management/agent-icon";
+import { AgentChooser } from "@best/workspace/agent-picker";
+import { Button } from "@best/ui/button";
+import { ChatModelPicker, ModelCatalog, useModelLabels } from "./chat-model-picker";
 import { effectiveOptions } from "./model-options";
 import { effortLabel, effortSliderLevels } from "./model-picker/effort-levels";
 import { Workbench } from "../workbench";
@@ -88,7 +92,7 @@ import {
   reconcileCloudProjects,
   restoreCloudProjects,
 } from "./cloud-projects";
-import { TaskTurn } from "./transcript";
+import { hasReplyActions, TaskTurn } from "./transcript";
 import { MessageFind } from "@best/workspace/message-parts";
 import { taskMessages } from "../../../shared/task-parts";
 import { LocalTurnRail } from "./local-turn-rail";
@@ -186,22 +190,16 @@ function LocalAgentContent({
   }, [active, client]);
 
   const issue = error && (
-    <div className={styles.issue} role="alert">
-      {error}
-      <button type="button" onClick={client.reload}>
-        重新加载
-      </button>
-    </div>
+    <FeedbackState compact className={styles.loadError} tone="error" title={error}
+      actions={<Button type="button" variant="outline" onClick={client.reload}>重新加载</Button>} />
   );
   if (!snapshot) {
     const status = issue || (
-      <p role="status" className={styles.notice}>
-        正在读取本机记录…
-      </p>
+      <FeedbackState tone="loading" title="正在读取本机记录…" />
     );
     return props.render({
       title: "本机 Agent",
-      picker: <button onClick={props.requestLogin ?? (() => props.openChat(false))}>Best Cloud</button>,
+      picker: <Button variant="ghost" size="sm" onClick={props.requestLogin ?? (() => props.openChat(false))}>Everon Cloud</Button>,
       manager: status,
       thread: status,
       projects: error ? undefined : () => null,
@@ -219,6 +217,7 @@ function LocalAgentContent({
         snapshot,
         send: client.send,
         reads: state.modelReads,
+        labels: state.labels,
         listing: state.pending === "models",
       }}
     >
@@ -276,6 +275,7 @@ export function AgentWorkspace({
   onReview,
 }: WorkspaceProps) {
   const { agents, projects } = snapshot;
+
   const newPicker = useRef<{ open(): void }>(null);
   const sessions = useRef<SessionActions>(null);
   const [sessionList, showSessions] = useState<SessionList>({ sessions: [] });
@@ -348,7 +348,9 @@ export function AgentWorkspace({
   const focusComposer = useStableAction(() => field.current?.focus());
   const usageTrigger = useRef<HTMLButtonElement>(null);
   const showUsage = useStableAction(() => usageTrigger.current?.click());
-  const resolved = resolveSelection(snapshot, selection);
+  const labels = useModelLabels();
+  const resolved = resolveSelection(snapshot, selection, labels);
+  if (resolved.pinnedDraft) setSelection(resolved.pinnedDraft);
   const {
     project,
     agent,
@@ -369,6 +371,7 @@ export function AgentWorkspace({
     unavailable,
   } = resolved;
   const turns = chatTurns(resolved.turns);
+  const latestReply = turns.findLast(hasReplyActions);
   const disabled = !active || sending;
   const defaultId = defaultChat(snapshot);
   const defaultName = agentLabel(
@@ -515,7 +518,7 @@ export function AgentWorkspace({
       name: "model",
       icon: Cpu,
       label: "模型",
-      description: model?.name ?? "选择或刷新模型",
+      description: model?.name ?? resolved.displayName ?? "选择或刷新模型",
       run: () => toggleControl("选择模型"),
     },
     {
@@ -1398,16 +1401,15 @@ export function AgentWorkspace({
                 : "当前仅可查看本机记录。要继续任务，请重新选择原文件夹"}
               「<bdi>{project.name}</bdi>」。
             </p>
-            <button
+            <Button
               type="button"
-              className={styles.primary}
               disabled={disabled || busy}
               onClick={() =>
                 submitCommand({ op: "grant", projectId: project.id })
               }
             >
               重新授权
-            </button>
+            </Button>
           </section>
         )}
         <div className={styles.rail}>
@@ -1452,24 +1454,17 @@ export function AgentWorkspace({
             {!first && (
               <section className={styles.welcome}>
                 <h2>
-                  {project ? project.alias || project.name : "打开一个项目"}
+                  {project ? project.alias || project.name : "开始新对话"}
                 </h2>
                 {!project?.authorized && (
                   <p>
                     {project
                       ? "重新授权后可以开始任务。"
-                      : "选择可信的项目文件夹，可随时在项目设置中撤销授权。"}
+                      : "可以直接聊天，也可以选择项目文件夹。"}
                   </p>
                 )}
                 {!project ? (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    className={styles.primary}
-                    onClick={pick}
-                  >
-                    选择文件夹
-                  </button>
+                  <Button type="button" disabled={disabled} onClick={pick}>选择文件夹</Button>
                 ) : (
                   project.authorized && (
                     <div className={styles.examples}>
@@ -1478,7 +1473,7 @@ export function AgentWorkspace({
                         "分析项目结构",
                         "运行测试并解释结果",
                       ].map((text) => (
-                        <button
+                        <Button variant="outline" size="sm"
                           key={text}
                           disabled={disabled}
                           onClick={() => {
@@ -1487,7 +1482,7 @@ export function AgentWorkspace({
                           }}
                         >
                           {text}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   )
@@ -1501,11 +1496,13 @@ export function AgentWorkspace({
                   key={task.id}
                   {...generatedDraft}
                   task={task}
+                  latest={task === latestReply}
                   agentName={agentLabel(task.agentId, owner?.name)}
                   modelName={modelLabel(
                     task.agentId,
                     task.modelId,
                     owner?.models ?? [],
+                    labels,
                   )}
                   disabled={disabled || historyOnly}
                   authorized={!!project?.authorized}
@@ -1560,29 +1557,19 @@ export function AgentWorkspace({
               >
                 <p role="status">{unavailable}</p>
                 {historyOnly && !retired && project && (
-                  <select
-                    aria-label="切换 Agent"
-                    value=""
+                  <AgentChooser
+                    intent="switch"
+                    label="选择 Agent"
+                    agents={agents.filter(canStart)}
+                    renderIcon={(id, size) => <AgentIcon agent={id} size={size} />}
                     disabled={disabled || !project.authorized}
-                    onChange={(event) => {
-                      const target = agents.find(
-                        (item) =>
-                          item.id === event.target.value && canStart(item),
-                      );
+                    onChoose={id => {
+                      const target = agents.find(item => item.id === id && canStart(item));
                       if (target) void chooseAgent(target.id);
                     }}
-                  >
-                    <option value="" disabled>
-                      选择 Agent
-                    </option>
-                    {agents.filter(canStart).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 )}
-                <button
+                <Button variant="outline"
                   type="button"
                   disabled={disabled}
                   onClick={startDefault}
@@ -1590,7 +1577,7 @@ export function AgentWorkspace({
                   {defaultId
                     ? "用 " + defaultName + " 新建对话"
                     : "前往 Agent 管理"}
-                </button>
+                </Button>
               </section>
             ) : (
               <>
@@ -1599,7 +1586,7 @@ export function AgentWorkspace({
                   <div className={styles.transfer}>
                     <p>仅将这条回答填入新会话。请核对内容后再发送。</p>
                     {destinations.map((target) => (
-                      <button
+                      <Button type="button" variant="outline"
                         key={target.id}
                         disabled={disabled}
                         onClick={() =>
@@ -1607,31 +1594,25 @@ export function AgentWorkspace({
                         }
                       >
                         {target.name}
-                      </button>
+                      </Button>
                     ))}
-                    <button
+                    <Button type="button" variant="ghost"
                       disabled={disabled}
                       onClick={() => setHandoff(undefined)}
                     >
                       取消
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {unavailable && (
-                  <p className={styles.error} role="alert">
-                    {unavailable}
-                  </p>
+                  <FeedbackState compact tone="warning" role="alert" title={unavailable} />
                 )}
                 {autoGuide.notice && <p className={styles.notice} role="status">{autoGuide.notice}</p>}
                 {selectedTask?.status === "waiting" && !approval && (
-                  <p className={styles.notice} role="status">
-                    此任务正在排队等待确认。
-                  </p>
+                  <FeedbackState compact tone="info" title="此任务正在排队等待确认。" />
                 )}
                 {mismatch && (
-                  <p role="alert" className={styles.error}>
-                    {mismatch}
-                  </p>
+                  <FeedbackState compact tone="error" title={mismatch} />
                 )}
                 <QueuedMessages
                   tasks={queued}
@@ -1714,6 +1695,7 @@ export function AgentWorkspace({
                               agent={agent}
                               models={models}
                               model={model}
+                              displayName={resolved.displayName}
                               disabled={
                                 disabled ||
                                 !project.authorized ||
@@ -1751,9 +1733,7 @@ export function AgentWorkspace({
                     <ChatTextArea
                       {...picker.textareaProps}
                       ref={field}
-                      rows={1}
                       aria-label="任务内容"
-                      autoComplete="off"
                       readOnly={
                         disabled || !project?.authorized || !!unavailable
                       }
@@ -1771,23 +1751,8 @@ export function AgentWorkspace({
                       value={draft}
                       maxLength={8000}
                       onChange={(event) => edit(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (
-                          picker.onKeyDown(event) ||
-                          prediction.onKeyDown(event)
-                        )
-                          return;
-                        if (
-                          event.nativeEvent.isComposing ||
-                          event.keyCode === 229 ||
-                          event.shiftKey
-                        )
-                          return;
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          if (!event.repeat) void submit();
-                        }
-                      }}
+                      onShortcut={event => picker.onKeyDown(event) || prediction.onKeyDown(event)}
+                      onSend={submit}
                     />
                     {draft.length > 8000 && (
                       <p className={styles.error}>请精简至 8000 字以内。</p>

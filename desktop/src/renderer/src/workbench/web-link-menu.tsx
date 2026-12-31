@@ -7,7 +7,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ContextMenu } from "@base-ui/react/context-menu";
+import { Button } from "@best/ui/button";
+import { ContextMenu } from "@best/ui/menu";
 import {
   AppWindow,
   Link2,
@@ -101,14 +102,14 @@ export function WebLinkMenu({
       >
         <ContextMenu.Trigger
           render={
-            <button
+            <Button
+              variant="ghost"
               type="button"
               data-chat-link="web"
               disabled={!usable}
               onClick={() => onWeb(address)}
             />
           }
-          className={styles.quick}
           title={address}
           aria-haspopup="menu"
           aria-keyshortcuts="Shift+F10 ContextMenu"
@@ -119,7 +120,6 @@ export function WebLinkMenu({
         <ContextMenu.Portal container={anchor}>
           <ContextMenu.Positioner
             anchor={open === "keyboard" ? anchor : undefined}
-            className={styles.webPositioner}
             collisionPadding={8}
           >
             <ContextMenu.Popup className={styles.webMenu} aria-label="链接操作">
@@ -129,10 +129,9 @@ export function WebLinkMenu({
               {entries.map(({ key, label, icon: Icon, divider }) => (
                 <Fragment key={key}>
                   {divider && (
-                    <ContextMenu.Separator className={styles.webMenuDivider} />
+                    <ContextMenu.Separator />
                   )}
                   <ContextMenu.Item
-                    className={styles.webMenuItem}
                     onClick={() => void perform(key)}
                   >
                     <Icon aria-hidden />

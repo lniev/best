@@ -4,6 +4,7 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   ListChecks,
   Pause,
   Plus,
@@ -15,7 +16,7 @@ import {
   Star,
   Sun,
   FolderOpen,
-  Menu,
+  Menu as MenuIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type {
@@ -24,13 +25,18 @@ import type {
   AutomationRun,
   AutomationSnapshot,
 } from "@best/contracts";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { Menu } from "@best/ui/menu";
+import { SidebarHeading, SidebarRow } from "../sidebar-list";
+import { ToolToolbar } from "../tool-panel";
+import { ManagementNotice, ManagementPage } from "../management";
+import { FeedbackState } from "../feedback";
 import { Assistant, type AssistantRequest } from "./assistant";
 import { Dialogs } from "./dialogs";
 import {
   BoardContext,
   dayOf,
-  Empty,
-  IconButton,
   SymbolBox,
   useBoard,
   type Modal,
@@ -55,82 +61,73 @@ type Props = {
 
 const empty: AutomationSnapshot = { subscriptions: [], templates: [], items: [], runs: [] };
 
-function Nav({ hide }: { hide: () => void }) {
+function Nav({ hide, floating }: { hide(): void; floating: boolean }) {
   const { page, go, modal, data, today } = useBoard();
-  const open = data.items.filter((i) => i.status === "open");
-  const run = page.page === "run" ? data.runs.find((r) => r.id === page.id) : null;
+  const open = data.items.filter(item => item.status === "open");
+  const pending = new Set(open.map(item => item.subscriptionId));
+  const run = page.page === "run" ? data.runs.find(item => item.id === page.id) : undefined;
   const selected = page.page === "subscription" ? page.id : run?.subscriptionId;
-  return (
-    <nav className={css.nav} aria-label="今日工作台导航">
-      <header>
-        <strong>个人工作台</strong>
-        <IconButton label="收起左侧栏" Icon={PanelLeft} onClick={hide} />
-      </header>
-      <div className={css.navScroll}>
-        <button
-          className={css.navItem}
-          aria-current={page.page === "today" ? "page" : undefined}
-          onClick={() => go({ page: "today", day: today })}
-        >
-          <Sun />
-          今日工作台
-        </button>
-        <button
-          className={css.navItem}
-          aria-current={page.page === "tasks" ? "page" : undefined}
-          onClick={() => go({ page: "tasks" })}
-        >
-          <ListChecks />
-          待我处理{!!open.length && <small className={css.number}>{open.length}</small>}
-        </button>
-        <button
-          className={css.navItem}
-          aria-current={page.page === "saved" ? "page" : undefined}
-          onClick={() => go({ page: "saved" })}
-        >
-          <Star />
-          我的收藏
-        </button>
-        <div className={css.navGroup}>
-          <button onClick={() => go({ page: "subscriptions" })}>我的订阅</button>
-          <span className={css.spacer} />
-          <IconButton
-            label="管理订阅"
-            Icon={SlidersHorizontal}
-            pressed={page.page === "subscriptions"}
-            onClick={() => go({ page: "subscriptions" })}
-          />
-          <IconButton label="添加订阅" Icon={Plus} onClick={() => modal({ type: "new" })} />
-        </div>
-        {data.subscriptions.map((s) => (
-          <button
+  const entries = (
+    <nav className={css.navScroll} aria-label="今日工作台导航" data-density={floating ? "comfortable" : "standard"}>
+      <SidebarRow label="今日工作台" leading={<Sun aria-hidden />} current={page.page === "today"}
+        onClick={() => go({ page: "today", day: today })} />
+      <SidebarRow label="待我处理" leading={<ListChecks aria-hidden />} current={page.page === "tasks"}
+        trailing={open.length > 0 ? open.length : undefined} onClick={() => go({ page: "tasks" })} />
+      <SidebarRow label="我的收藏" leading={<Star aria-hidden />} current={page.page === "saved"}
+        onClick={() => go({ page: "saved" })} />
+      <div className={css.subList} data-density={floating ? "comfortable" : "compact"}>
+        <SidebarHeading
+          label="我的订阅"
+          actions={
+            <>
+              <IconButton
+                aria-label="管理订阅" title="管理订阅"
+                aria-pressed={page.page === "subscriptions"} onClick={() => go({ page: "subscriptions" })}
+              >
+                <SlidersHorizontal aria-hidden />
+              </IconButton>
+              <IconButton aria-label="添加订阅" title="添加订阅" onClick={() => modal({ type: "new" })}>
+                <Plus aria-hidden />
+              </IconButton>
+            </>
+          }
+        />
+        {data.subscriptions.map(s => (
+          <SidebarRow
             key={s.id}
-            type="button"
-            className={css.navItem}
-            aria-current={selected === s.id ? "page" : undefined}
-            title={s.name}
+            label={s.name}
+            leading={<SymbolBox kind={s.kind} plain />}
+            current={selected === s.id}
             onClick={() => go({ page: "subscription", id: s.id })}
-          >
-            <SymbolBox kind={s.kind} plain />
-            <span className={css.cut}>{s.name}</span>
-            {!s.enabled ? (
-              <Pause aria-label="已暂停" className={css.pause} />
-            ) : open.some((item) => item.subscriptionId === s.id) ? (
-              <i className={css.flag} title="待处理" />
-            ) : null}
-          </button>
+            trailing={
+              !s.enabled ? <Pause aria-label="已暂停" /> :
+              pending.has(s.id) ? <span className={css.pending}>待处理</span> : undefined
+            }
+          />
         ))}
         {!data.subscriptions.length && (
-          <button className={css.create} onClick={() => modal({ type: "new" })}>
-            <Plus />
-            新建订阅
-          </button>
+          <Button type="button" variant="ghost" className={css.create} onClick={() => modal({ type: "new" })}>
+            <Plus aria-hidden />新建订阅
+          </Button>
         )}
-        <button className={css.all} onClick={() => go({ page: "subscriptions" })}>
-          全部订阅 <ChevronRight />
-        </button>
+        <SidebarRow label="全部订阅" current={page.page === "subscriptions"}
+          trailing={<ChevronRight aria-hidden />} onClick={() => go({ page: "subscriptions" })} />
       </div>
     </nav>
+  );
+  if (floating) return (
+    <Dialog title="个人工作台" size="drawer" className={css.navDrawer}
+      closeLabel="收起左侧栏" onClose={hide} dismissOnBackdrop>
+      {entries}
+    </Dialog>
+  );
+  return (
+    <aside className={css.nav}>
+      <ToolToolbar actions={<IconButton aria-label="收起左侧栏" title="收起左侧栏" onClick={hide}><PanelLeft aria-hidden /></IconButton>}>
+        <strong>个人工作台</strong>
+      </ToolToolbar>
+      {entries}
+    </aside>
   );
 }
 
@@ -173,9 +170,13 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
   const data = api.data ?? empty;
   const [now, setNow] = useState(() => new Date());
   const today = dayOf(now);
-  const [nav, setNav] = useState<boolean>();
+  const [nav, setNav] = useState(true);
   const [right, setRight] = useState<boolean | undefined>(
     initial?.instruction !== undefined ? true : undefined,
+  );
+  // A docked panel must not become a blocking dialog when the window shrinks.
+  const [drawer, setDrawer] = useState<"nav" | "assistant" | null>(
+    initial?.instruction !== undefined ? "assistant" : null,
   );
   const [assistant, request] = useState<AssistantRequest>({
     instruction: initial?.instruction,
@@ -183,8 +184,10 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
   });
   const [generation, reset] = useState(0);
   const [width, resize] = useState(1100);
+  const expandNav = useRef<HTMLButtonElement>(null);
+  const showAssistant = useRef<HTMLButtonElement>(null);
   const shell = useRef<HTMLDivElement>(null);
-  const section = useRef<HTMLDivElement>(null);
+  const section = useRef<HTMLElement>(null);
   const [modal, setModal] = useState<Modal | null>(
     initial?.draft ? { type: "editor", proposal: initial.draft } : null,
   );
@@ -201,13 +204,33 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
   const page = history.pages[history.i];
   const name = title(page, data);
   const compact = width <= 780;
-  const sidebar = nav ?? !compact;
-  const assistantOpen = right ?? width >= 1120;
-  const overlay = (compact && sidebar) || (assistantOpen && width < 1020);
+  const floatAssistant = width < 1020;
+  const assistantOpen = floatAssistant ? drawer === "assistant" : (right ?? width >= 1120);
+  const sidebar = compact ? drawer === "nav" : nav;
+  const assistantLabel = assistantOpen ? "收起订阅助手" : "打开订阅助手";
+
+  function closeNav() {
+    if (compact) setDrawer(null);
+    else setNav(false);
+    requestAnimationFrame(() => expandNav.current?.focus({ preventScroll: true }));
+  }
+  function closeAssistant() {
+    if (floatAssistant) setDrawer(null);
+    else setRight(false);
+    requestAnimationFrame(() => showAssistant.current?.focus({ preventScroll: true }));
+  }
   useLayoutEffect(() => {
     const root = shell.current;
     if (!root) return;
-    const measure = () => resize(root.clientWidth);
+    const measure = () => {
+      const width = root.clientWidth;
+      resize(width);
+      setDrawer(current => {
+        if (current === "nav" && width > 780) return null;
+        if (current === "assistant" && width >= 1020) return null;
+        return current;
+      });
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
@@ -244,12 +267,8 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
   useLayoutEffect(() => {
     if (section.current) section.current.scrollTop = 0;
   }, [page]);
-  function hideOverlays() {
-    if (compact) setNav(false);
-    if (width < 1020) setRight(false);
-  }
   function go(next: Page) {
-    hideOverlays();
+    setDrawer(null);
     navigate((prev) => {
       const pages = prev.pages.slice(0, prev.i + 1);
       if (JSON.stringify(next) === JSON.stringify(pages[pages.length - 1])) return prev;
@@ -269,13 +288,13 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
   }
   function ask(instruction = "", draft?: AutomationProposal) {
     setModal(null);
-    if (compact) setNav(false);
+    if (floatAssistant) setDrawer("assistant");
     request({ instruction, draft, focus: true });
     reset((v) => v + 1);
     setRight(true);
   }
   function toggle(open: Modal | null) {
-    if (open && compact) setNav(false);
+    if (open && drawer === "nav") setDrawer(null);
     setModal(open);
   }
   async function send(c: AutomationCommand, message?: string) {
@@ -289,7 +308,7 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
     if (ok && (c.op === "create" || c.op === "update")) {
       request({ focus: false });
       reset((v) => v + 1);
-      if (width < 1020) setRight(false);
+      setDrawer(null);
     }
     return ok;
   }
@@ -314,119 +333,120 @@ export function AutomationView({ userId, initial, onChat, onSpace }: Props) {
       <div
         className={css.shell}
         ref={shell}
-        data-compact={compact}
-        data-overlay={width < 1020}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !modal && overlay) hideOverlays();
-        }}
       >
-        {sidebar && <Nav hide={() => setNav(false)} />}
-        <div className={css.main} inert={overlay}>
-          <header className={css.header}>
+        {sidebar && <Nav hide={closeNav} floating={compact} />}
+        <div className={css.main}>
+          <ToolToolbar
+            className={css.header}
+            actions={
+              <>
+                {page.page === "today" && (
+                  <Button type="button" variant="ghost" className={css.manage}
+                    onClick={() => go({ page: "subscriptions" })}>
+                    <CalendarClock aria-hidden />管理订阅
+                  </Button>
+                )}
+                <div className={css.wideActions}>
+                  {onSpace && (
+                    <IconButton aria-label="资料空间" title="资料空间" onClick={onSpace}>
+                      <FolderOpen aria-hidden />
+                    </IconButton>
+                  )}
+                  <IconButton aria-label="刷新工作台" title="刷新工作台" disabled={api.loading || api.busy}
+                    onClick={() => void api.refresh()}
+                  >
+                    <RefreshCw aria-hidden />
+                  </IconButton>
+                </div>
+                <Menu.Root>
+                  <Menu.Trigger
+                    render={<IconButton type="button" className={css.more} aria-label="更多工作台操作" />}
+                  >
+                    <Ellipsis aria-hidden />
+                  </Menu.Trigger>
+                  <Menu.Content aria-label="工作台操作" positioner={{ align: "end" }}>
+                    <Menu.Item disabled={api.loading || api.busy} onClick={() => void api.refresh()}>
+                      <RefreshCw aria-hidden />刷新工作台
+                    </Menu.Item>
+                    {onSpace && (
+                      <Menu.Item onClick={onSpace}><FolderOpen aria-hidden />资料空间</Menu.Item>
+                    )}
+                    <Menu.Item onClick={() => go({ page: "subscriptions" })}>
+                      <CalendarClock aria-hidden />管理订阅
+                    </Menu.Item>
+                  </Menu.Content>
+                </Menu.Root>
+                <IconButton
+                  ref={showAssistant}
+                  aria-label={assistantLabel} title={assistantLabel}
+                  aria-pressed={assistantOpen}
+                  onClick={() => floatAssistant ? setDrawer("assistant") : setRight(!assistantOpen)}
+                >
+                  {assistantOpen ? <PanelRight aria-hidden /> : <Sparkles aria-hidden />}
+                </IconButton>
+              </>
+            }
+          >
             {!sidebar && (
-              <IconButton
-                Icon={compact ? Menu : PanelLeft}
-                label="展开左侧栏"
-                onClick={() => {
-                  if (compact) setRight(false);
-                  setNav(true);
-                }}
+              <IconButton ref={expandNav}
+                aria-label="展开左侧栏" title="展开左侧栏" onClick={() => compact ? setDrawer("nav") : setNav(true)}
+              >
+                {compact ? <MenuIcon aria-hidden /> : <PanelLeft aria-hidden />}
+              </IconButton>
+            )}
+            <IconButton aria-label="后退" title="后退" disabled={!history.i} onClick={() => step(-1)}>
+              <ChevronLeft aria-hidden />
+            </IconButton>
+            <IconButton aria-label="前进" title="前进"
+              disabled={history.i === history.pages.length - 1} onClick={() => step(1)}
+            >
+              <ChevronRight aria-hidden />
+            </IconButton>
+            {page.page === "subscription" && (
+              <Button type="button" variant="ghost" className={css.crumb}
+                onClick={() => go({ page: "subscriptions" })}>
+                我的订阅 <ChevronRight aria-hidden />
+              </Button>
+            )}
+            <strong className={css.title} title={name}>{name}</strong>
+          </ToolToolbar>
+          {compact && (
+            <nav className={css.shortcuts} aria-label="工作台快捷导航" data-density="compact">
+              <Button variant="ghost" aria-pressed={page.page === "today"}
+                onClick={() => go({ page: "today", day: today })}>今日</Button>
+              <Button variant="ghost" aria-pressed={page.page === "tasks"}
+                onClick={() => go({ page: "tasks" })}>待我处理</Button>
+              <Button variant="ghost" aria-pressed={page.page === "subscriptions"}
+                onClick={() => go({ page: "subscriptions" })}>我的订阅</Button>
+              <Button variant="ghost" onClick={() => toggle({ type: "new" })}>
+                <Plus aria-hidden />新建
+              </Button>
+            </nav>
+          )}
+          <ManagementPage as="main" ref={section} aria-label={name}>
+            {api.data && api.error && !modal && (
+              <ManagementNotice tone="danger">{api.error}</ManagementNotice>
+            )}
+            {api.data ? (
+              <div key={JSON.stringify(page)}>{renderPage(page)}</div>
+            ) : api.loading ? (
+              <FeedbackState tone="loading" title="正在加载工作台…" />
+            ) : (
+              <FeedbackState
+                tone="error"
+                title="暂时无法加载工作台"
+                description={!modal && api.error}
+                actions={
+                  <Button type="button" variant="outline" onClick={() => void api.refresh()}>
+                    重新加载
+                  </Button>
+                }
               />
             )}
-            <IconButton
-              Icon={ChevronLeft}
-              label="后退"
-              disabled={!history.i}
-              onClick={() => step(-1)}
-            />
-            <IconButton
-              Icon={ChevronRight}
-              label="前进"
-              disabled={history.i === history.pages.length - 1}
-              onClick={() => step(1)}
-            />
-            <span className={css.divider} />
-            {page.page === "subscription" && (
-              <button className={css.link} onClick={() => go({ page: "subscriptions" })}>
-                我的订阅 /
-              </button>
-            )}
-            <strong className={css.cut}>{name}</strong>
-            <span className={css.spacer} />
-            {page.page === "today" && (
-              <button
-                className={css.manage}
-                title="管理订阅"
-                onClick={() => go({ page: "subscriptions" })}
-              >
-                <CalendarClock />
-                <span>管理订阅</span>
-              </button>
-            )}
-            {onSpace && <IconButton Icon={FolderOpen} label="资料空间" onClick={onSpace} />}
-            <IconButton
-              Icon={RefreshCw}
-              label="刷新工作台"
-              disabled={api.loading || api.busy}
-              onClick={() => void api.refresh()}
-            />
-            <IconButton
-              Icon={assistantOpen ? PanelRight : Sparkles}
-              label={assistantOpen ? "收起订阅助手" : "打开订阅助手"}
-              pressed={assistantOpen}
-              onClick={() => setRight(!assistantOpen)}
-            />
-          </header>
-          {compact && (
-            <div className={css.shortcuts}>
-              <button
-                aria-pressed={page.page === "today"}
-                onClick={() => go({ page: "today", day: today })}
-              >
-                今日
-              </button>
-              <button aria-pressed={page.page === "tasks"} onClick={() => go({ page: "tasks" })}>
-                待我处理
-              </button>
-              <button
-                aria-pressed={page.page === "subscriptions"}
-                onClick={() => go({ page: "subscriptions" })}
-              >
-                我的订阅
-              </button>
-              <button onClick={() => toggle({ type: "new" })}>
-                <Plus />
-                新建
-              </button>
-            </div>
-          )}
-          <div ref={section} className={css.scroll}>
-            <div className={css.content}>
-              {api.error && !modal && (
-                <p role="alert" className={css.error}>
-                  {api.error}
-                </p>
-              )}
-              {api.data ? (
-                <div key={JSON.stringify(page)}>{renderPage(page)}</div>
-              ) : api.loading ? (
-                <p role="status" className={css.meta}>
-                  正在加载工作台…
-                </p>
-              ) : (
-                <Empty title="暂时无法加载工作台">
-                  <button className={css.small} onClick={() => void api.refresh()}>
-                    重新加载
-                  </button>
-                </Empty>
-              )}
-            </div>
-          </div>
+          </ManagementPage>
         </div>
-        {overlay && <button className={css.mask} onClick={hideOverlays} aria-label="关闭侧栏" />}
-        <div className={css.assistantSlot} hidden={!assistantOpen}>
-          <Assistant key={generation} start={assistant} close={() => setRight(false)} />
-        </div>
+        <Assistant key={generation} start={assistant} visible={assistantOpen}
+          floating={floatAssistant} close={closeAssistant} />
         {modal && <Dialogs state={modal} />}
         {flash && (
           <div role="status" className={css.toast}>

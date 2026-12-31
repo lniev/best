@@ -17,22 +17,52 @@ function texture() {
   return tile;
 }
 
+// Canvas gradients need resolved colors. This hidden fallback inherits the nearest
+// appearance boundary, including a local override of the system color scheme.
+function motionColors(canvas: HTMLCanvasElement) {
+  const sample = document.createElement("span");
+  sample.hidden = true;
+  canvas.append(sample);
+  const resolve = (value: string) => {
+    sample.style.color = value;
+    return getComputedStyle(sample).color;
+  };
+  const swatch = (value: string) => {
+    const solid = resolve(value);
+    // A transparent black stop leaves a grey fringe around a light gradient.
+    return { solid, clear: "rgb(from " + solid + " r g b / 0)" };
+  };
+  const tint = (value: string) => swatch(
+    "color-mix(in srgb, " + value + " 35%, var(--ev-surface-canvas))",
+  );
+  const colors = {
+    background: resolve("var(--ev-surface-hover)"),
+    blue: tint("var(--ev-avatar-2)"),
+    violet: tint("var(--ev-avatar-3)"),
+    rose: tint("var(--ev-avatar-5)"),
+    cyan: tint("var(--ev-avatar-6)"),
+    shine: swatch("light-dark(var(--ev-surface-canvas), var(--ev-text-primary))"),
+  };
+  sample.remove();
+  return colors;
+}
+
 // The placeholder is independent of the image and the generation's progress.
 // Draw in the same 520 × 325 coordinate space for every grid layout.
 function paint(
   ctx: CanvasRenderingContext2D,
   noise: CanvasPattern | null,
   t: number,
-  night: boolean,
+  colors: ReturnType<typeof motionColors>,
 ) {
   const { width, height } = ctx.canvas;
   ctx.setTransform(width / 520, 0, 0, height / 325, 0, 0);
-  ctx.fillStyle = night ? "#202633" : "#e8eaf3";
+  ctx.fillStyle = colors.background;
   ctx.fillRect(0, 0, 520, 325);
-  function haze(x: number, y: number, r: number, color: string) {
+  function haze(x: number, y: number, r: number, color: typeof colors.shine) {
     const gradient = ctx.createRadialGradient(x, y, 0, x, y, r);
-    gradient.addColorStop(0, color);
-    gradient.addColorStop(1, color.slice(0, 7) + "00");
+    gradient.addColorStop(0, color.solid);
+    gradient.addColorStop(1, color.clear);
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 520, 325);
   }
@@ -40,25 +70,25 @@ function paint(
     85 + 115 * sin(t * 0.68),
     115 + 82 * sin(t * 0.92),
     320,
-    night ? "#3771aaac" : "#a6c9f2db",
+    colors.blue,
   );
   haze(
     404 + 90 * cos(t * 0.8),
     40 + 76 * cos(t * 0.89),
     293,
-    night ? "#665093a6" : "#c2b4f1cd",
+    colors.violet,
   );
   haze(
     258 + 181 * cos(t * 0.77),
     300 + 32 * sin(t * 0.67),
     250,
-    night ? "#94587263" : "#ffdbc7bf",
+    colors.rose,
   );
   haze(
     44 + 108 * sin(t * 0.98),
     287 + 56 * cos(t * 0.71),
     196,
-    night ? "#3690978a" : "#c2f2f3db",
+    colors.cyan,
   );
   for (let i = 0; i < 2; i++) {
     const phase = t * (i ? -0.88 : 1.18) + i * 2.5;
@@ -72,12 +102,9 @@ function paint(
     path.moveTo(-20, y(-20));
     for (let x = -16; x <= 540; x += 4) path.lineTo(x, y(x));
     const ribbon = ctx.createLinearGradient(0, 0, 520, 0);
-    ribbon.addColorStop(0, "#ffffff00");
-    ribbon.addColorStop(
-      0.5 + 0.26 * sin(phase),
-      night ? "#dbeaff55" : "#ffffffac",
-    );
-    ribbon.addColorStop(1, "#ffffff08");
+    ribbon.addColorStop(0, colors.shine.clear);
+    ribbon.addColorStop(0.5 + 0.26 * sin(phase), colors.shine.solid);
+    ribbon.addColorStop(1, colors.shine.clear);
     ctx.save();
     const wash = new Path2D(path);
     wash.lineTo(540, 420);
@@ -85,22 +112,25 @@ function paint(
     wash.closePath();
     ctx.clip(wash);
     ctx.lineWidth = 54;
+    ctx.globalAlpha = 0.48;
     ctx.strokeStyle = ribbon;
     ctx.filter = "blur(" + (30 * width) / 520 + "px)";
     ctx.stroke(path);
     ctx.restore();
     ctx.lineWidth = 0.8;
-    ctx.globalAlpha = 0.37;
+    ctx.globalAlpha = 0.24;
     ctx.strokeStyle = ribbon;
     ctx.stroke(path);
     ctx.globalAlpha = 1;
   }
+  ctx.globalAlpha = 0.3;
   haze(
     ((t * 0.32) % 1) * 860 - 170,
     143 + 52 * sin(t * 1.1),
     173,
-    night ? "#cadcff29" : "#ffffff96",
+    colors.shine,
   );
+  ctx.globalAlpha = 1;
   ctx.resetTransform();
   if (noise) {
     ctx.fillStyle = noise;
@@ -119,12 +149,12 @@ export function Motion({ index, single }: { index: number; single: boolean }) {
     const dark = matchMedia("(prefers-color-scheme: dark)");
     let noise: CanvasPattern | null = null;
     let visible = false;
-    let night = false;
+    let palette = motionColors(canvas);
     let frame = 0;
     let last = -Infinity;
     const tick = (now: number) => {
       if (now - last >= 1000 / 30) {
-        paint(ctx, noise, now / 1000 + index * 1.9, night);
+        paint(ctx, noise, now / 1000 + index * 1.9, palette);
         last = now;
       }
       frame = requestAnimationFrame(tick);
@@ -135,12 +165,9 @@ export function Motion({ index, single }: { index: number; single: boolean }) {
       const scale = Math.min(single ? 1.5 : 1.75, window.devicePixelRatio || 1);
       canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
-      night = theme
-        ? theme.getAttribute("data-light") === "false"
-        : dark.matches;
       noise ??= ctx.createPattern(texture(), "repeat");
       last = -Infinity;
-      if (still.matches) paint(ctx, noise, index * 1.9, night);
+      if (still.matches) paint(ctx, noise, index * 1.9, palette);
       else tick(performance.now());
     };
     const monitor = new IntersectionObserver(([entry]) => {
@@ -150,9 +177,13 @@ export function Motion({ index, single }: { index: number; single: boolean }) {
     monitor.observe(canvas);
     const resize = new ResizeObserver(update);
     resize.observe(canvas);
-    const colors = new MutationObserver(update);
+    const recolor = () => {
+      palette = motionColors(canvas);
+      update();
+    };
+    const colors = new MutationObserver(recolor);
     if (theme) colors.observe(theme, { attributeFilter: ["data-light"] });
-    dark.addEventListener("change", update);
+    dark.addEventListener("change", recolor);
     still.addEventListener("change", update);
     document.addEventListener("visibilitychange", update);
     return () => {
@@ -160,7 +191,7 @@ export function Motion({ index, single }: { index: number; single: boolean }) {
       monitor.disconnect();
       colors.disconnect();
       resize.disconnect();
-      dark.removeEventListener("change", update);
+      dark.removeEventListener("change", recolor);
       still.removeEventListener("change", update);
       document.removeEventListener("visibilitychange", update);
       cancelAnimationFrame(frame);

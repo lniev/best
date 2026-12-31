@@ -1,0 +1,45 @@
+/* A native href on Web and a context-menu trigger on desktop share one label. */
+:is(button, a)[data-chat-link="web"] {
+  display: inline-flex;
+  vertical-align: text-bottom;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  max-width: 100%;
+  border: none;
+  border-radius: var(--ev-radius-inline);
+  color: var(--ev-link);
+  background: transparent;
+  text-decoration: none;
+  font: inherit;
+  line-height: inherit;
+}
+[data-chat-link="web"] [data-web-target] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--ev-space-1);
+}
+[data-web-target] > :is(bdi, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-web-target] > small {
+  max-width: 24ch;
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
+}
+[data-web-target] > i {
+  width: var(--ev-space-2);
+  height: var(--ev-space-2);
+  background: var(--ev-success);
+  border-radius: var(--ev-radius-round);
+  flex: none;
+}
+[data-web-target] > svg { height: var(--ev-icon-size); width: var(--ev-icon-size); flex: none; }
+[data-web-target] > svg:last-child { height: var(--ev-space-3); width: var(--ev-space-3); }
+[data-chat-link="web"]:hover [data-web-target] > bdi { text-decoration: underline; text-underline-offset: 3px; }
+[data-chat-link="web"]:focus-visible { outline: var(--ev-focus-width) solid var(--ev-focus); outline-offset: var(--ev-focus-offset); }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   locationOf,
   modulesOf,
-} from "../../../../../../src/renderer/src/workbench/code-guide/dependencies-model";
+} from "@best/workspace/code-guide/dependencies-model";
 
 type GuideFile = CodeGuide["steps"][number]["files"][number];
 type Analysis = NonNullable<CodeGuide["analysis"]>;

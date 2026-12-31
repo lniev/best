@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Button, IconButton } from "@best/ui/button";
+import { ManagementSearch } from "../../../_components/management";
+import { Menu } from "@best/ui/menu";
 import {
   ArrowLeft,
   ChevronDown,
@@ -7,13 +9,11 @@ import {
   PanelLeft,
   Plus,
   RefreshCw,
-  Search,
   Settings2,
   Sparkles,
   Upload,
   Cloud,
   FileText,
-  X,
 } from "lucide-react";
 import styles from "./resource-header.module.css";
 
@@ -35,10 +35,10 @@ type Props = {
 
 export function ResourceHeader(props: Props) {
   const ref = useRef<HTMLElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const opening = useRef<"pending" | "cancelled" | undefined>(undefined);
 
   useEffect(() => {
     if (!open) return;
@@ -65,6 +65,8 @@ export function ResourceHeader(props: Props) {
 
   const choose = (value: string) => {
     setOpen(false);
+    // Restore to a stable trigger before the selected dialog records its return focus.
+    triggerRef.current?.focus({ preventScroll: true });
     props.onCreate(value);
   };
 
@@ -73,141 +75,130 @@ export function ResourceHeader(props: Props) {
       ref={ref}
       className={styles.topbar}
       data-desktop={props.desktop || undefined}
+      onKeyDownCapture={(event) => {
+        // Escape can arrive before Base UI has transferred focus to its popup.
+        if (
+          (!open && opening.current !== "pending") ||
+          event.key !== "Escape" ||
+          event.nativeEvent.isComposing ||
+          event.keyCode === 229
+        )
+          return;
+        if (!open) opening.current = "cancelled";
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus({ preventScroll: true });
+      }}
     >
       <div className={styles.leading}>
-        <button
+        <IconButton
           type="button"
-          className={styles.iconButton}
           title="返回聊天"
           aria-label="返回聊天"
           onClick={props.close}
         >
-          <ArrowLeft size={16} />
-        </button>
+          <ArrowLeft aria-hidden />
+        </IconButton>
         {props.compact && (
-          <button
+          <IconButton
             type="button"
-            className={styles.iconButton}
             title="切换侧边栏"
             aria-label="切换侧边栏"
             onClick={props.toggleSidebar}
           >
-            <PanelLeft size={16} />
-          </button>
+            <PanelLeft aria-hidden />
+          </IconButton>
         )}
-        <h2 className={styles.title}>资料空间</h2>
+        <h1 className={styles.title}>资料空间</h1>
       </div>
       {props.showSearch && (
-        <div className={styles.search}>
-          <Search size={14} className={styles.searchIcon} aria-hidden="true" />
-          <input
-            ref={inputRef}
-            type="text"
-            aria-label="搜索"
-            value={props.query}
-            onChange={(e) => props.setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                props.setQuery("");
-              }
-            }}
-            placeholder="搜索名称或路径"
-          />
-          {props.query && (
-            <button
-              type="button"
-              className={styles.clear}
-              title="清空搜索"
-              aria-label="清空搜索"
-              onClick={() => {
-                props.setQuery("");
-                inputRef.current?.focus();
-              }}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
+        <ManagementSearch
+          className={styles.search}
+          label="搜索资料"
+          placeholder="搜索名称或路径"
+          value={props.query}
+          onChange={props.setQuery}
+        />
       )}
       <div className={styles.actions}>
-        <button
+        <IconButton
           type="button"
-          className={styles.iconButton}
           title="刷新"
           aria-label="刷新"
+          loading={props.loading}
           onClick={props.reload}
-          disabled={props.loading}
-          data-spinning={props.loading || undefined}
         >
-          <RefreshCw size={16} />
-        </button>
+          <RefreshCw aria-hidden />
+        </IconButton>
         {props.native && (
-          <button
+          <IconButton
             type="button"
-            className={styles.iconButton}
             title="打开本机资料目录"
             aria-label="打开本机资料目录"
             onClick={props.reveal}
             disabled={!props.ready}
           >
-            <FolderOpen size={16} />
-          </button>
+            <FolderOpen aria-hidden />
+          </IconButton>
         )}
-        <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
+        <Menu.Root
+          open={open}
+          onOpenChange={(next, event) => {
+            if (next && opening.current === "cancelled") event.cancel();
+            else setOpen(next);
+            opening.current = undefined;
+          }}
+          modal={false}
+        >
           <Menu.Trigger
             ref={triggerRef}
-            className={styles.create}
+            onPointerDownCapture={(event) => {
+              if (!open && event.button === 0) opening.current = "pending";
+            }}
+            render={
+              <Button
+                type="button"
+                className={styles.create}
+                aria-label="新建"
+                title="新建"
+              />
+            }
             disabled={!props.ready}
-            aria-label="新建"
           >
-            <Plus size={16} />
-            <span className={styles.createLabel}>新建</span>
-            <ChevronDown size={14} className={styles.caret} />
+            <Plus aria-hidden />
+            <span>新建</span>
+            <ChevronDown className={styles.caret} aria-hidden />
           </Menu.Trigger>
-          <Menu.Portal container={ref}>
-            <Menu.Positioner
-              className={styles.positioner}
-              side="bottom"
-              align="end"
-              sideOffset={6}
-              collisionPadding={8}
-            >
-              <Menu.Popup ref={popupRef} className={styles.popup}>
-                <Menu.Item className={styles.item} onClick={() => choose("page")}>
-                  <FileText size={15} aria-hidden="true" />
-                  页面
-                </Menu.Item>
-                <Menu.Item className={styles.item} onClick={() => choose("space")}>
-                  <FolderOpen size={15} aria-hidden="true" />
-                  分组
-                </Menu.Item>
-                <Menu.Item className={styles.item} onClick={() => choose("rule")}>
-                  <Sparkles size={15} aria-hidden="true" />
-                  智能分类
-                </Menu.Item>
-                <Menu.Separator className={styles.separator} />
-                <Menu.Item
-                  className={styles.item}
-                  onClick={() => choose("import")}
-                >
-                  {props.native ? (
-                    <Upload size={15} aria-hidden="true" />
-                  ) : (
-                    <Cloud size={15} aria-hidden="true" />
-                  )}
-                  {props.native ? "导入本机副本" : "上传到云端"}
-                </Menu.Item>
-                <Menu.Item
-                  className={styles.item}
-                  onClick={() => choose("library")}
-                >
-                  <Settings2 size={15} aria-hidden="true" />
-                  管理云端文件
-                </Menu.Item>
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
+          <Menu.Content
+            ref={popupRef}
+            aria-label="新建资料"
+            container={ref}
+            positioner={{ align: "end", className: styles.positioner }}
+            finalFocus={() => !document.querySelector("dialog[open]")}
+          >
+            <Menu.Item onClick={() => choose("page")}>
+              <FileText aria-hidden />
+              页面
+            </Menu.Item>
+            <Menu.Item onClick={() => choose("space")}>
+              <FolderOpen aria-hidden />
+              分组
+            </Menu.Item>
+            <Menu.Item onClick={() => choose("rule")}>
+              <Sparkles aria-hidden />
+              智能分类
+            </Menu.Item>
+            <Menu.Separator />
+            <Menu.Item onClick={() => choose("import")}>
+              {props.native ? <Upload aria-hidden /> : <Cloud aria-hidden />}
+              {props.native ? "导入本机副本" : "上传到云端"}
+            </Menu.Item>
+            <Menu.Item onClick={() => choose("library")}>
+              <Settings2 aria-hidden />
+              管理云端文件
+            </Menu.Item>
+          </Menu.Content>
         </Menu.Root>
       </div>
     </header>

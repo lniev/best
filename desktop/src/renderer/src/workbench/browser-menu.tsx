@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import {
+  Bug,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   MessageSquarePlus,
@@ -23,6 +25,7 @@ import {
   ZoomIn,
   type LucideIcon,
 } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
 import styles from "./sidebar-browser.module.css";
 
 export type Library = NonNullable<import("@best/desktop-sdk").SidebarBrowserState["library"]>;
@@ -102,6 +105,9 @@ type Props = {
   onHardReload(): void;
   onDevTools(): void;
   onOpenExternal(): void;
+  onCopyUrl?(clipboard?: Clipboard): void;
+  onDebug?(): void;
+  debugging?: boolean;
   onExtensions?(): void;
   onSettings?(): void;
   onCommand(op: "library" | "clearHistory"): void;
@@ -119,20 +125,24 @@ export function BrowserMenu(props: Props) {
     canDevTools, committedUrl, showPick, canPick, picking, onPick, onReview, reviewActive,
     reviewDisabled, onNewPrivate, onFind, onZoom, onHardReload, onDevTools, onOpenExternal,
     onExtensions, onSettings, onCommand, onDownload, onOpen, onRemoveBookmark, onClose,
-    onRetry, error,
+    onRetry, error, onCopyUrl, onDebug, debugging,
   } = props;
-  const [panel, setPanel] = useState<MenuPanel>(initialPanel);
+  const [selected, setPanel] = useState<MenuPanel>(initialPanel);
+  const panel = privateMode ? "main" : selected;
   const ref = useRef<HTMLDivElement>(null);
+  const previous = useRef<MenuPanel>("main");
   const polling = library?.downloads.some((d) => d.status === "progress") ?? false;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
         e.stopPropagation();
         onClose();
       }
     };
     const onDown = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-more-trigger][aria-expanded="true"]')) return;
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     document.addEventListener("keydown", onKey, true);
@@ -151,10 +161,15 @@ export function BrowserMenu(props: Props) {
   }, [polling, onCommand]);
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    const back = panel === "main"
+      ? ref.current?.querySelector<HTMLElement>(`[data-submenu="${previous.current}"]`)
+      : undefined;
+    (back ?? ref.current?.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
+    previous.current = panel;
   }, [panel]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -171,6 +186,11 @@ export function BrowserMenu(props: Props) {
     );
     if (!buttons.length) return;
     const active = ref.current?.ownerDocument.activeElement as HTMLElement | null;
+    if (event.key === "ArrowRight" && panel === "main" && active?.dataset.submenu) {
+      event.preventDefault();
+      active.click();
+      return;
+    }
     const index = active ? buttons.indexOf(active) : -1;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -194,7 +214,7 @@ export function BrowserMenu(props: Props) {
   const zoomPct = zoomText(zoom);
   const canZoomIn = canZoom && zoom < 5 - 0.001;
   const canZoomOut = canZoom && zoom > 0.25 + 0.001;
-  const hasPageTools = (!privateMode && !!onNewPrivate) || (!!showPick && !!onPick) || !!onReview;
+  const hasPageTools = (!privateMode && (onNewPrivate || onReview)) || (showPick && onPick);
   const title = panel === "history" ? "历史记录" : panel === "bookmarks" ? "收藏夹" : "下载";
 
   return (
@@ -205,10 +225,31 @@ export function BrowserMenu(props: Props) {
       aria-label="浏览器菜单"
       tabIndex={-1}
       data-browser-menu=""
+      data-density="compact"
       onKeyDown={onKeyDown}
     >
       {panel === "main" ? (
         <>
+          {onCopyUrl && (
+            <MenuItem
+              icon={Copy}
+              label="复制网址"
+              disabled={!committedUrl}
+              onClick={() => {
+                // A native menu has its own focused document and user gesture.
+                const doc = ref.current?.ownerDocument;
+                onCopyUrl(doc?.hasFocus() ? doc.defaultView?.navigator.clipboard : undefined);
+                onClose();
+              }}
+            />
+          )}
+          <MenuItem
+            icon={ExternalLink}
+            label="在默认浏览器中打开"
+            disabled={!committedUrl}
+            onClick={run(onOpenExternal)}
+          />
+          <div className={styles.menuSep} role="separator" />
           {hasPageTools && (
             <>
               {!privateMode && onNewPrivate && (
@@ -222,7 +263,7 @@ export function BrowserMenu(props: Props) {
                   onClick={run(onPick)}
                 />
               )}
-              {onReview && (
+              {!privateMode && onReview && (
                 <MenuItem
                   icon={MessageSquarePlus}
                   label={reviewActive ? "取消选取修改元素" : "提出修改要求"}
@@ -244,7 +285,7 @@ export function BrowserMenu(props: Props) {
             <ZoomIn className={styles.menuIcon} size={15} aria-hidden />
             <span className={styles.menuLabel}>缩放</span>
             <div className={styles.zoomControls} role="group" aria-label="页面缩放">
-              <button
+              <IconButton
                 type="button"
                 className={styles.zoomButton}
                 aria-label="缩小网页"
@@ -253,8 +294,8 @@ export function BrowserMenu(props: Props) {
                 onClick={() => onZoom("out")}
               >
                 <Minus size={13} aria-hidden />
-              </button>
-              <button
+              </IconButton>
+              <Button variant="ghost"
                 type="button"
                 className={styles.zoomPercent}
                 aria-label={`当前缩放 ${zoomPct}，点击重置为 100%`}
@@ -263,8 +304,8 @@ export function BrowserMenu(props: Props) {
                 onClick={() => onZoom("reset")}
               >
                 {zoomPct}
-              </button>
-              <button
+              </Button>
+              <IconButton
                 type="button"
                 className={styles.zoomButton}
                 aria-label="放大网页"
@@ -273,8 +314,8 @@ export function BrowserMenu(props: Props) {
                 onClick={() => onZoom("in")}
               >
                 <Plus size={13} aria-hidden />
-              </button>
-              <button
+              </IconButton>
+              <IconButton
                 type="button"
                 className={styles.zoomButton}
                 aria-label="重置缩放"
@@ -283,7 +324,7 @@ export function BrowserMenu(props: Props) {
                 onClick={() => onZoom("reset")}
               >
                 <RotateCcw size={13} aria-hidden />
-              </button>
+              </IconButton>
             </div>
           </div>
           <div className={styles.menuSep} role="separator" />
@@ -294,17 +335,19 @@ export function BrowserMenu(props: Props) {
             disabled={!canReload}
             onClick={run(onHardReload)}
           />
+          {!privateMode && onDebug && (
+            <MenuItem
+              icon={Bug}
+              label={debugging ? "关闭调试面板" : "调试面板"}
+              disabled={!committedUrl}
+              onClick={run(onDebug)}
+            />
+          )}
           <MenuItem
             icon={SquareTerminal}
             label="打开浏览器开发工具"
             disabled={!canDevTools}
             onClick={run(onDevTools)}
-          />
-          <MenuItem
-            icon={ExternalLink}
-            label="在默认浏览器中打开"
-            disabled={!committedUrl}
-            onClick={run(onOpenExternal)}
           />
           {!privateMode && onExtensions && (
             <>
@@ -323,20 +366,20 @@ export function BrowserMenu(props: Props) {
               <MenuItem
                 icon={Star}
                 label="收藏夹"
-                chevron
+                submenu="bookmarks"
                 onClick={() => setPanel("bookmarks")}
               />
               <MenuItem
                 icon={Download}
                 label="下载"
-                chevron
+                submenu="downloads"
                 onClick={() => setPanel("downloads")}
               />
               <MenuItem
                 icon={Clock}
                 label="历史记录"
                 hint={shortcut("H")}
-                chevron
+                submenu="history"
                 onClick={() => setPanel("history")}
               />
             </>
@@ -356,7 +399,7 @@ export function BrowserMenu(props: Props) {
       ) : (
         <>
           <div className={styles.menuSubHead}>
-            <button
+            <IconButton
               type="button"
               className={styles.menuBack}
               aria-label="返回浏览器菜单"
@@ -364,24 +407,24 @@ export function BrowserMenu(props: Props) {
               onClick={() => setPanel("main")}
             >
               <ChevronLeft size={15} aria-hidden />
-            </button>
+            </IconButton>
             <strong>{title}</strong>
             {panel === "history" && (
-              <button
+              <Button variant="ghost"
                 type="button"
                 className={styles.menuTextButton}
                 disabled={!library?.history.length}
                 onClick={() => onCommand("clearHistory")}
               >
                 清空
-              </button>
+              </Button>
             )}
           </div>
           <div className={styles.menuSep} role="separator" />
           {error ? (
             <p role="alert" className={styles.menuError}>
               无法读取浏览器数据。
-              <button type="button" onClick={onRetry}>重试</button>
+              <Button variant="ghost" type="button" onClick={onRetry}>重试</Button>
             </p>
           ) : !library ? (
             <p className={styles.menuEmpty}>正在读取浏览数据…</p>
@@ -393,14 +436,14 @@ export function BrowserMenu(props: Props) {
               empty="暂无收藏"
               onOpen={onOpen}
               action={(e) => (
-                <button
+                <IconButton
                   type="button"
                   title="删除收藏"
                   aria-label="删除收藏"
                   onClick={() => onRemoveBookmark(e.url)}
                 >
                   <X size={13} aria-hidden />
-                </button>
+                </IconButton>
               )}
             />
           ) : library.downloads.length ? (
@@ -418,11 +461,11 @@ export function BrowserMenu(props: Props) {
                   </div>
                   <div className={styles.menuRowActions}>
                     {d.status === "progress" ? (
-                      <button type="button" onClick={() => onDownload(d, "cancel")}>取消</button>
+                      <Button variant="ghost" type="button" onClick={() => onDownload(d, "cancel")}>取消</Button>
                     ) : d.status === "completed" ? (
-                      <button type="button" onClick={() => onDownload(d, "show")}>定位</button>
+                      <Button variant="ghost" type="button" onClick={() => onDownload(d, "show")}>定位</Button>
                     ) : null}
-                    <button type="button" onClick={() => onDownload(d, "remove")}>移除</button>
+                    <Button variant="ghost" type="button" onClick={() => onDownload(d, "remove")}>移除</Button>
                   </div>
                 </li>
               ))}
@@ -441,6 +484,7 @@ function MenuItem({
   label,
   hint,
   chevron,
+  submenu,
   disabled,
   onClick,
 }: {
@@ -448,13 +492,16 @@ function MenuItem({
   label: string;
   hint?: string;
   chevron?: boolean;
+  submenu?: Exclude<MenuPanel, "main">;
   disabled?: boolean;
   onClick(): void;
 }) {
   return (
-    <button
+    <Button variant="ghost"
       type="button"
       role="menuitem"
+      data-submenu={submenu}
+      aria-haspopup={submenu ? "menu" : undefined}
       className={styles.menuItem}
       disabled={disabled}
       onClick={onClick}
@@ -462,8 +509,8 @@ function MenuItem({
       <Icon className={styles.menuIcon} size={15} aria-hidden />
       <span className={styles.menuLabel}>{label}</span>
       {hint && <span className={styles.menuKey}>{hint}</span>}
-      {chevron && <ChevronRight className={styles.menuChevron} size={13} aria-hidden />}
-    </button>
+      {(chevron || submenu) && <ChevronRight className={styles.menuChevron} size={13} aria-hidden />}
+    </Button>
   );
 }
 
@@ -475,10 +522,10 @@ function EntryList({ list, empty, onOpen, action }: {
     <ul className={styles.menuList}>
       {list.map((e) => (
         <li key={e.url} className={styles.menuRow}>
-          <button type="button" className={styles.menuRowText} onClick={() => onOpen(e.url)} title={e.url}>
+          <Button variant="ghost" type="button" className={styles.menuRowText} onClick={() => onOpen(e.url)} title={e.url}>
             <bdi>{e.title.trim() || hostOf(e.url) || e.url}</bdi>
             <small><bdi dir="ltr">{hostOf(e.url) || e.url}</bdi> · {ago(e.at)}</small>
-          </button>
+          </Button>
           {action && <div className={styles.menuRowActions}>{action(e)}</div>}
         </li>
       ))}

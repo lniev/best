@@ -32,6 +32,7 @@ it("checks only the selected Codex history of an authorized, visible conversatio
     { agent: { ...agent, id: "kimi" as const } },
     { agent: { ...agent, available: false } },
     { agentTurns: [] },
+    { agentTurns: [{ ...turn, relocated: true as const }] },
     { agentTurns: [{ ...turn, projectId: "other" }] },
     { agentTurns: [{ ...turn, agentId: "claude" as const }] },
     { agentTurns: [{ ...turn, status: "scheduled" as const }] },

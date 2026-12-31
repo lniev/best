@@ -1,0 +1,283 @@
+.host, .status {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin-inline-start: auto;
+  order: 1;
+}
+[data-context-usage] + :is(.host, .status) { margin-inline-start: 0; }
+.status, .checking {
+  gap: var(--ev-space-1);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.status span { min-width: 0; overflow-wrap: anywhere; }
+.status button { padding-inline: var(--ev-space-1); }
+.status svg, .checking svg {
+  flex: none;
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+}
+.host .trigger {
+  min-width: 0;
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+  white-space: nowrap;
+}
+.host[data-side-chat] .trigger {
+  font: var(--ev-type-caption);
+  padding-inline: var(--ev-space-1);
+}
+.trigger img, .rail img {
+  flex: none;
+  border-radius: var(--ev-radius-inline);
+}
+.trigger .label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 16em;
+}
+.host[data-side-chat] .label { max-width: 8.5em; }
+.trigger bdi, .detail, .list bdi, .list small, .header bdi {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.detail, .list small {
+  flex: none;
+  max-width: 5em;
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
+}
+.bolt { color: var(--ev-warning); }
+
+/* The height does not jump with search results, Agent selection or effort
+   availability. The positioner limits it to the space above this composer. */
+.popup {
+  display: flex;
+  flex-direction: column;
+  container: modelmenu / inline-size;
+  width: min(414px, var(--available-width));
+  height: 312px;
+  padding: 0;
+  font: var(--ev-type-control);
+}
+.popup button:focus-visible { outline-offset: -2px; }
+.header, .footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: var(--ev-space-2) var(--ev-space-3);
+  gap: var(--ev-space-2);
+  min-width: 0;
+}
+.header {
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.search {
+  align-items: center;
+  flex: 1;
+  padding-inline-start: var(--ev-space-2);
+  color: var(--ev-text-muted);
+}
+.search svg { flex: none; width: var(--ev-icon-size); height: var(--ev-icon-size); }
+.search input {
+  padding-inline: var(--ev-space-2);
+  font: var(--ev-type-control);
+  text-overflow: ellipsis;
+}
+.header h2 {
+  margin: 0;
+  max-width: 39%;
+  min-width: 0;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  font-weight: 600;
+}
+.body {
+  display: flex;
+  flex: 1;
+  min-height: calc(var(--ev-row-height) + var(--ev-space-2));
+}
+.rail, .list {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding: var(--ev-space-1);
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--ev-space-1);
+  border-inline-end: 1px solid var(--ev-border-default);
+}
+.rail button { --ev-button-icon: 17px; }
+.list {
+  flex: 1;
+  min-width: 0;
+}
+.list button {
+  width: 100%;
+  min-height: var(--ev-row-height);
+  gap: var(--ev-space-2);
+  padding-inline: var(--ev-space-2);
+  justify-content: flex-start;
+  color: var(--ev-text-primary);
+  text-align: start;
+  border-radius: var(--ev-radius-row);
+}
+.list button[aria-pressed="true"] { background: var(--ev-surface-selected); }
+.list bdi { margin-inline-end: auto; }
+.list small { max-width: 40%; }
+.list > span {
+  display: block;
+  padding: var(--ev-space-3);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.footer {
+  border-top: 1px solid var(--ev-border-default);
+  gap: var(--ev-space-3);
+}
+.footer .fast {
+  padding-inline: var(--ev-space-2);
+  font: var(--ev-type-caption);
+  gap: var(--ev-space-1);
+  margin-inline-start: auto;
+}
+.footer .fast[aria-pressed="true"] {
+  color: var(--ev-warning);
+  border-color: var(--ev-warning);
+  background: color-mix(in srgb, var(--ev-warning) 10%, var(--ev-surface-elevated));
+}
+.checking, .effort {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+.effort {
+  /* Translation positions the grip on the track; keep the overshooting
+     invisible part from creating a scroll range on the entire popup. */
+  overflow: clip;
+  overflow-clip-margin: var(--ev-space-1);
+  gap: var(--ev-space-2);
+}
+.level {
+  position: relative;
+  display: grid;
+  max-width: min(5em, 34%);
+  flex: none;
+  font: var(--ev-type-caption);
+  white-space: nowrap;
+  color: var(--ev-text-secondary);
+}
+.level > span {
+  grid-area: 1/1;
+  visibility: hidden;
+}
+.level bdi {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--ev-button-height);
+  border-radius: var(--ev-radius-round);
+  user-select: none;
+  touch-action: none;
+  cursor: pointer;
+}
+.track:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: var(--ev-focus-offset);
+}
+.track[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.railTrack {
+  position: absolute;
+  inset: calc(50% - var(--ev-space-2)) 0;
+  border-radius: var(--ev-radius-round);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ev-warning) 12%, var(--ev-surface-elevated));
+}
+.track:hover .railTrack {
+  background: color-mix(in srgb, var(--ev-warning) 20%, var(--ev-surface-elevated));
+}
+.track > span { pointer-events: none; }
+/* The 22px thumb and 11px center mirror the pointer geometry in EffortSlider. */
+.glide {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% - 22px);
+}
+.fill {
+  position: absolute;
+  inset: 0 calc(100% - 11px) 0 auto;
+  width: 1000%;
+  background: var(--ev-warning);
+}
+.tick {
+  position: absolute;
+  top: calc(50% - 2px);
+  margin-left: -2px;
+  width: var(--ev-space-1);
+  height: var(--ev-space-1);
+  border-radius: var(--ev-radius-round);
+  background: var(--ev-warning);
+}
+.tick[data-on] { background: var(--ev-surface-elevated); }
+.thumb {
+  position: absolute;
+  inset: calc(50% - 11px) auto auto 0;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--ev-radius-round);
+  background: var(--ev-action-primary);
+  border: 2px solid var(--ev-surface-elevated);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .track:not([data-dragging]) .glide { transition: transform var(--ev-motion-normal) var(--ev-ease); }
+  .spin { animation: spin 920ms linear infinite; }
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+
+@container modelmenu (width < 330px) {
+  .header, .footer { padding-inline: var(--ev-space-2); }
+  .search input, .list button { font: var(--ev-type-caption); }
+  .search input, .list button, .footer .fast { padding-inline: var(--ev-space-1); }
+  .header, .footer, .effort, .list button { gap: var(--ev-space-1); }
+}
+@container modelmenu (width < 245px) {
+  .header h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .footer .fast span { display: none; }
+  .footer .fast { width: var(--ev-icon-button-size); padding: 0; }
+}
+@container composer (width < 430px) {
+  .host .trigger {
+    font: var(--ev-type-caption);
+    padding-inline: var(--ev-space-1);
+  }
+  .host .trigger .label { max-width: 8em; }
+  .detail { max-width: 3em; }
+}
+@container composer (width < 350px) {
+  .host .trigger > svg:last-child { display: none; }
+  .detail { display: none; }
+}
+@container composer (width < 300px) {
+  .bolt { display: none; }
+  .host .trigger .label { max-width: 5em; }
+}

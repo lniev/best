@@ -8,6 +8,27 @@ import type { LocalAgentPanelProps } from "../../../src/session";
 register("./local-workspace-loader.mjs", import.meta.url);
 const { LocalWorkspace } = await import("../../../src/_components/local-workspace.tsx");
 const { WorkspaceProvider } = await import("../../../src/session.tsx");
+const { SettingsLayout } = await import("../../../src/_components/settings/settings-layout.tsx");
+
+test("design navigation is available with or without desktop settings slots", () => {
+  for (const desktop of [false, true]) {
+    const props: ComponentProps<typeof SettingsLayout> = {
+      light: true,
+      section: "general",
+      select: () => {},
+      back: () => {},
+      manager: "管理面板",
+      browserSettings: desktop ? "浏览器面板" : undefined,
+      computerSettings: desktop ? "电脑操作面板" : undefined,
+      children: "通用面板",
+    };
+    const html = renderToStaticMarkup(createElement(SettingsLayout, props));
+    assert.equal(html.match(/设计规范/g)?.length, 1);
+    assert.equal(html.includes("浏览器"), desktop);
+    assert.match(html, /通用面板/);
+    assert.doesNotMatch(html, /管理面板|浏览器面板|电脑操作面板|data-design-preview/);
+  }
+});
 
 for (const platform of ["darwin", "win32"]) {
   test("local-only workspace mounts the desktop slots without an API on " + platform, (t) => {
@@ -51,11 +72,14 @@ for (const platform of ["darwin", "win32"]) {
     assert.equal(panel.cloud.current, null);
     assert.deepEqual(panel.cloud.history, []);
     assert.match(html, new RegExp('data-caption="' + platform + '"'));
+    assert.match(html, /data-ev-workspace="" data-light="false"/);
     assert.match(html, platform === "darwin" ? /Meta\+K/ : /Control\+K/);
     for (const label of ["选择 Agent", "新对话", "搜索项目和会话", "本机项目", "本机标题",
-      "本机对话内容", "本机工具面板", "调整项目栏宽度", "切换浅色主题", "账号菜单"])
+      "本机对话内容", "本机工具面板", "调整项目栏宽度", "账号菜单"])
       assert(html.includes(label), label);
+    assert.doesNotMatch(html, /aria-label="(?:设置|切换[浅深]色主题)"/);
     const trigger = html.match(/<button[^>]*aria-label="账号菜单"[^>]*>.*?<\/button>/s)?.[0] ?? "";
+    assert.match(html, /role="img" aria-label="Everon"/);
     assert.match(trigger, /aria-haspopup="menu"/);
     assert.match(trigger, /<svg/);
     assert.doesNotMatch(trigger, /登录/);

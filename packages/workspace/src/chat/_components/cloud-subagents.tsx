@@ -1,10 +1,13 @@
+import { Button } from "@best/ui/button";
 import { useState } from "react";
 import { Bot, ChevronDown, ChevronLeft } from "lucide-react";
 import type { ChatActivity } from "@best/contracts";
 import {
+  cloudAgentRoles as roles,
   collectCloudSubagents,
   type CloudSubagent,
 } from "../_lib/cloud-subagents";
+import { statusLabels as stateLabel } from "../_lib/subagent-activity";
 import { activityDetails } from "./activity-details";
 import header from "./file-library/summary-files.module.css";
 import styles from "./cloud-subagents.module.css";
@@ -12,18 +15,6 @@ import styles from "./cloud-subagents.module.css";
 type Subagent = Extract<ChatActivity, { kind: "subagent" }>;
 type Status = Subagent["status"];
 
-const roles: Record<Subagent["agent"], string> = {
-  analyst: "分析",
-  reviewer: "审查",
-};
-const stateLabel: Record<Status, string> = {
-  pending: "等待中",
-  running: "进行中",
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已停止",
-  denied: "已拒绝",
-};
 const groups: { label: string; states: Status[] }[] = [
   { label: "进行中", states: ["pending", "running"] },
   { label: "已完成", states: ["completed"] },
@@ -46,6 +37,14 @@ function summarize(items: CloudSubagent[]) {
   };
 }
 
+function AgentAvatar({ agent, status }: { agent: Subagent["agent"]; status?: Status }) {
+  return (
+    <i className={styles.avatar} data-agent={agent} data-state={status} aria-hidden>
+      <Bot size={12} />
+    </i>
+  );
+}
+
 function TaskDetails({
   item,
   modelName,
@@ -60,7 +59,7 @@ function TaskDetails({
   const result = data.status === "completed" ? data.result?.trim() : undefined;
   return (
     <div className={styles.panel}>
-      <button
+      <Button variant="ghost" size="sm"
         type="button"
         className={styles.back}
         aria-label="返回子智能体列表"
@@ -68,12 +67,10 @@ function TaskDetails({
       >
         <ChevronLeft size={14} aria-hidden />
         返回
-      </button>
+      </Button>
       <p className={styles.detailTitle}>{taskText(data)}</p>
       <p className={styles.role}>
-        <i className={styles.avatar} data-agent={data.agent} aria-hidden>
-          <Bot size={12} />
-        </i>
+        <AgentAvatar agent={data.agent} />
         <span>{roles[data.agent]}</span>
         <span className={styles.state} data-state={data.status}>
           {stateLabel[data.status]}
@@ -143,7 +140,7 @@ export function CloudSubagents(props: {
             子智能体{props.partial ? "（仅统计已加载）" : ""}
           </h3>
         </div>
-        <button
+        <Button variant="ghost"
           type="button"
           className={styles.toggle}
           aria-expanded={open}
@@ -155,19 +152,12 @@ export function CloudSubagents(props: {
         >
           <span className={styles.avatars} aria-hidden>
             {list.slice(0, 4).map((item) => (
-              <i
-                key={item.id}
-                className={styles.avatar}
-                data-agent={item.data.agent}
-                data-state={item.data.status}
-              >
-                <Bot size={12} />
-              </i>
+              <AgentAvatar key={item.id} agent={item.data.agent} status={item.data.status} />
             ))}
           </span>
           <span className={styles.count}>{summary.text}</span>
           <ChevronDown size={14} aria-hidden className={styles.chevron} />
-        </button>
+        </Button>
         {open &&
           (current ? (
             <TaskDetails
@@ -179,18 +169,12 @@ export function CloudSubagents(props: {
             <ol className={styles.list}>
               {list.map((item) => (
                 <li key={item.id}>
-                  <button
+                  <Button variant="ghost"
                     type="button"
                     className={styles.row}
                     onClick={() => setSelected(item.id)}
                   >
-                    <i
-                      className={styles.avatar}
-                      data-agent={item.data.agent}
-                      aria-hidden
-                    >
-                      <Bot size={12} />
-                    </i>
+                    <AgentAvatar agent={item.data.agent} />
                     <span className={styles.roleName}>
                       {roles[item.data.agent]}
                     </span>
@@ -203,7 +187,7 @@ export function CloudSubagents(props: {
                     >
                       {stateLabel[item.data.status]}
                     </span>
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ol>

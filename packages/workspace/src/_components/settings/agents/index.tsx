@@ -1,7 +1,16 @@
 // Detection groups and row expansion adapted from Orca 1.4.214
 // settings/agents/launch/AgentDetectionCatalog.tsx (MIT, desktop/third-party/orca-LICENSE.txt).
-import { RefreshCw, Search, X } from "lucide-react";
-import { Fragment, useRef, useState, type ComponentType } from "react";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@best/ui/button";
+import {
+  ManagementFilters,
+  ManagementHeader,
+  ManagementNotice,
+  ManagementPage,
+  ManagementSearch,
+  ManagementSelect,
+} from "../../management";
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import type {
   AvailableModel,
   DesktopAgentId,
@@ -51,18 +60,25 @@ export type Entry = Omit<LocalAgentInfo, "id"> & {
 const filters = ["全部", "可用", "已安装", "未检测到", "已禁用"] as const;
 type Filter = (typeof filters)[number];
 
+function selectable(agent: Entry) {
+  return agent.available && agent.enabled !== false;
+}
+
 function matches(agent: Entry, filter: Filter) {
   if (filter === "全部") return true;
-  if (filter === "可用") return agent.available && agent.enabled !== false;
+  // An installed agent may still need sign-in. Keep its login entry and
+  // the default selector available, but match only rows labelled 可用.
+  if (filter === "可用") return selectable(agent) && agent.login !== "signed-out";
   if (filter === "已禁用") return agent.enabled === false;
   return agent.group === filter;
 }
 
-function catalog({ desktop, models }: AgentManagementProps): Entry[] {
+function catalog({ desktop, models }: AgentManagementProps, needsLogin: boolean): Entry[] {
   const cloud: Entry = {
     id: "cloud",
-    name: "Best Cloud",
+    name: "Everon Cloud",
     group: "内置",
+    login: needsLogin ? "signed-out" : undefined,
     available: true,
     resume: true,
     models: models ?? [],
@@ -91,9 +107,11 @@ export function AgentManagement(props: AgentManagementProps) {
   );
   const [pending, setPending] = useState<AgentCommand>();
   const [scanned, setScanned] = useState(false);
+  const [failed, setFailed] = useState(false);
   const lock = useRef(false);
+  const restore = useRef<HTMLElement | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const agents = catalog(props);
+  const agents = catalog(props, !!requestLogin);
   const defaultId = desktop
     ? desktop.defaultAgentId === "best-local"
       ? desktop.agents.find(
@@ -106,14 +124,31 @@ export function AgentManagement(props: AgentManagementProps) {
   const disabled = busy || props.disabled || !!pending;
   const scheduled = desktop?.scheduled ?? 0;
 
+  // Native controls can lose focus while the host applies a setting. Never
+  // take it back if the user has moved on to a different row or dialog.
+  useLayoutEffect(() => {
+    if (disabled || !restore.current) return;
+    const target = restore.current;
+    restore.current = null;
+    if (document.activeElement !== document.body) return;
+    if (target.isConnected && !target.matches(":disabled"))
+      target.focus({ preventScroll: true });
+    else search.current?.focus({ preventScroll: true });
+  }, [disabled]);
+
   async function request(command: AgentCommand) {
     if (!desktop || disabled || lock.current) return;
     lock.current = true;
+    const source = document.activeElement;
+    restore.current = source instanceof HTMLElement && source !== document.body ? source : null;
     setPending(command);
+    setFailed(false);
     setScanned(false);
     try {
       const result = await desktop.request(command);
       if (result && command.op === "rescan") setScanned(true);
+    } catch {
+      setFailed(true);
     } finally {
       lock.current = false;
       setPending(undefined);
@@ -127,165 +162,112 @@ export function AgentManagement(props: AgentManagementProps) {
   }
 
   return (
-    <section className={styles.page} aria-label="Agent 管理中心">
-      <div className={styles.content}>
-        <header className={styles.heading}>
-          <div>
-            <h1>Agent 管理</h1>
-            <p>
-              {desktop
-                ? "为这台设备选择默认 Agent。已有会话继续使用原来的 Agent 和模型。"
-                : "查看当前账号可用的云端模型，或开始新的对话。"}
-            </p>
-          </div>
-          {desktop && (
-            <button
-              type="button"
-              className={styles.secondary}
-              title="重新查找本机程序，不启动任务"
+    <ManagementPage aria-label="Agent 管理中心">
+      <ManagementHeader
+        title="Agent 管理"
+        description={desktop
+          ? "选择新会话使用的默认 Agent，或调整这台设备上的程序和模型。"
+          : "查看当前账号可用的云端模型，或开始新的对话。"}
+        actions={desktop && (
+          <Button
+            type="button"
+            variant="outline"
+            title="重新查找本机程序，不启动任务"
+            disabled={disabled}
+            loading={pending?.op === "rescan"}
+            onClick={() => void request({ op: "rescan" })}
+          >
+            <RefreshCw aria-hidden />重新检测
+          </Button>
+        )}
+      />
+      {desktop && (
+        <label className={styles.defaults}>
+          新会话默认 Agent
+          <span>
+            {defaultId && <desktop.Icon agent={defaultId} />}
+            <ManagementSelect
+              aria-label="默认 Agent"
+              value={defaultId ?? ""}
               disabled={disabled}
-              onClick={() => void request({ op: "rescan" })}
+              onChange={event => {
+                const agent = agents.find(row => row.id === event.target.value);
+                if (agent && selectable(agent) && agent.id !== defaultId)
+                  void request({ op: "defaultAgent", agentId: agent.id });
+              }}
             >
-              <RefreshCw size={15} aria-hidden />
-              <span role="status">
-                {pending?.op === "rescan" ? "正在检测…" : "重新检测"}
-              </span>
-            </button>
-          )}
-        </header>
-        {desktop && (
-          <div className={styles.defaults}>
-            <label>
-              新会话默认 Agent
-              <span>
-                {defaultId && <desktop.Icon agent={defaultId} />}
-                <select
-                  aria-label="默认 Agent"
-                  value={defaultId ?? ""}
-                  disabled={disabled}
-                  onChange={(event) => {
-                    const agent = agents.find(
-                      (row) => row.id === event.target.value,
-                    );
-                    if (
-                      agent &&
-                      matches(agent, "可用") &&
-                      agent.id !== defaultId
-                    )
-                      void request({ op: "defaultAgent", agentId: agent.id });
-                  }}
-                >
-                  {!defaultId && (
-                    <option value="" disabled>
-                      请选择可用的 Agent
-                    </option>
-                  )}
-                  {agents.map((agent) => (
-                    <option
-                      key={agent.id}
-                      value={agent.id}
-                      disabled={!matches(agent, "可用")}
-                    >
-                      {agent.name}
-                      {!matches(agent, "可用") && "（不可用）"}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
-          </div>
-        )}
-        {!defaultId && (
-          <p className={styles.notice} role="status">
-            请启用可用的本机 Agent，或手动选择 Best Cloud。
-          </p>
-        )}
-        {busy && (
-          <p className={styles.notice} role="status">
-            当前有任务正在进行，结束后可修改设置或新建会话。
-          </p>
-        )}
-        {scanned && (
-          <p className={styles.notice} role="status">
-            检测完成，本机找到{" "}
-            {agents.filter((a) => a.group === "已安装").length} 个外部 Agent。
-          </p>
-        )}
-        {!!scheduled && (
-          <p className={styles.notice} role="status">
-            有 {scheduled} 个任务等待预约执行。禁用 Agent
-            或更换启动程序会中断相关预约。
-          </p>
-        )}
-        {desktop && (
-          <div className={styles.toolbar}>
-            <label className={styles.search}>
-              <Search size={16} aria-hidden />
-              <input
-                ref={search}
-                aria-label="搜索 Agent"
-                placeholder="搜索名称、命令或缩写"
-                type="search"
-                autoComplete="off"
-                value={query}
-                maxLength={128}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="清空搜索"
-                  onClick={() => {
-                    setQuery("");
-                    search.current?.focus();
-                  }}
-                >
-                  <X size={15} aria-hidden />
-                </button>
-              )}
-            </label>
-            <div
-              className={styles.filters}
-              role="group"
-              aria-label="按状态筛选"
-            >
-              {filters.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={filter === name}
-                  onClick={() => setFilter(name)}
-                >
-                  {name}{" "}
-                  <span>
-                    {results.filter((item) => matches(item, name)).length}
-                  </span>
-                </button>
+              {!defaultId && <option value="" disabled>请选择可用的 Agent</option>}
+              {agents.map(agent => (
+                <option key={agent.id} value={agent.id} disabled={!selectable(agent)}>
+                  {agent.name}
+                  {!selectable(agent) && "（不可用）"}
+                </option>
               ))}
-            </div>
-          </div>
-        )}
-        {!visible.length && (
-          <div className={styles.empty} role="status">
-            <p>
-              {query ? "没有找到匹配的 Agent。" : "当前筛选条件下没有 Agent。"}
-            </p>
-            <button type="button" className={styles.secondary} onClick={reset}>
-              查看全部
-            </button>
-          </div>
-        )}
+            </ManagementSelect>
+          </span>
+        </label>
+      )}
+      {!defaultId && (
+        <ManagementNotice>请启用可用的本机 Agent，或手动选择 Everon Cloud。</ManagementNotice>
+      )}
+      {busy && (
+        <ManagementNotice tone="progress">
+          当前有任务正在进行，结束后可修改设置或新建会话。
+        </ManagementNotice>
+      )}
+      {pending?.op === "rescan" && <ManagementNotice tone="progress">正在检测本机程序…</ManagementNotice>}
+      {scanned && (
+        <ManagementNotice tone="success">
+          检测完成，本机找到 {agents.filter(a => a.group === "已安装").length} 个外部 Agent。
+        </ManagementNotice>
+      )}
+      {failed && <ManagementNotice tone="danger">操作未完成，请检查当前设置后重试。</ManagementNotice>}
+      {!!scheduled && (
+        <ManagementNotice tone="warning">
+          有 {scheduled} 个任务等待预约执行。禁用 Agent 或更换启动程序会中断相关预约。
+        </ManagementNotice>
+      )}
+      {desktop && (
+        <div className={styles.toolbar}>
+          <ManagementSearch
+            className={styles.search}
+            inputRef={search}
+            label="搜索 Agent"
+            placeholder="搜索名称、命令或缩写"
+            maxLength={128}
+            value={query}
+            onChange={setQuery}
+          />
+          <ManagementFilters<Filter>
+            label="按状态筛选"
+            options={filters.map(name => ({
+              value: name,
+              label: name,
+              count: results.filter(item => matches(item, name)).length,
+            }))}
+            value={filter}
+            onChange={setFilter}
+          />
+        </div>
+      )}
+      {!visible.length && (
+        <ManagementNotice actions={<Button type="button" variant="outline" onClick={reset}>查看全部</Button>}>
+          {query ? "没有找到匹配的 Agent。" : "当前筛选条件下没有 Agent。"}
+        </ManagementNotice>
+      )}
+      <div className={styles.catalog}>
         {visible.map((agent, index) => (
           <Fragment key={agent.id}>
             {desktop &&
               !query.trim() &&
               agent.group !== visible[index - 1]?.group && (
-                <h2>{agent.group}</h2>
+                <h2 className={styles.group}>{agent.group}</h2>
               )}
             <AgentCatalogRow
               agent={agent}
               Icon={desktop?.Icon}
               models={props.models}
+              loginRequired={agent.id === "cloud" && !!requestLogin}
               expanded={expanded === agent.id}
               toggle={() => {
                 if (agent.id === "cloud" && requestLogin) return requestLogin();
@@ -295,7 +277,7 @@ export function AgentManagement(props: AgentManagementProps) {
               isDefault={!!desktop && defaultId === agent.id}
               pending={
                 pending && "agentId" in pending && pending.agentId === agent.id
-                  ? pending.op
+                  ? pending
                   : undefined
               }
               onChat={onChat}
@@ -305,13 +287,12 @@ export function AgentManagement(props: AgentManagementProps) {
             />
           </Fragment>
         ))}
-        {desktop && (
-          <p className={styles.footnote}>
-            第三方 Agent
-            使用各自的账号和数据策略。发送或预约任务时将直接启动所选程序。检查版本、登录或读取模型时也会运行本机程序。
-          </p>
-        )}
       </div>
-    </section>
+      {desktop && (
+        <p className={styles.footnote}>
+          第三方 Agent 使用各自的账号和数据策略。发送或预约任务时将直接启动所选程序。检查版本、登录或读取模型时也会运行本机程序。
+        </p>
+      )}
+    </ManagementPage>
   );
 }

@@ -1,6 +1,7 @@
 import type { LocalProject, LocalSnapshot, LocalTask } from "@best/desktop-sdk";
 import { branchHead } from "./branch-state";
-import { canStart, defaultChat } from "./engine-options";
+import { canStart, defaultChat, modelLabel } from "./engine-options";
+import type { ModelLabels } from "./model-labels";
 
 export type Selection = {
   draftId?: string;
@@ -135,6 +136,7 @@ export function conversations(tasks: LocalTask[]) {
 export function resolveSelection(
   snapshot: LocalSnapshot,
   selection: Selection,
+  labels?: ModelLabels,
 ) {
   const { tasks, projects, agents } = snapshot;
   const turns = tasks.filter(
@@ -161,7 +163,7 @@ export function resolveSelection(
     : agentId
       ? agents.find((item) => item.id === agentId)
       : agents.find(canStart);
-  const agentTurns = agent ? turns.filter((t) => t.agentId === agent.id) : [];
+  const agentTurns = agent ? turns.filter((t) => t.agentId === agent.id && !t.relocated) : [];
   const historyOnly = !!first && (!agent || retired);
   const hasConversation = !!first;
   const options = agent?.models ?? [];
@@ -181,8 +183,12 @@ export function resolveSelection(
       task.status !== "cancelled" &&
       task.status !== "interrupted",
   )?.modelId;
+  // Main intentionally withdraws its saved default while rechecking. Keep
+  // targeting the same ID instead of sending a draft to the interim default.
+  const refreshing = agent?.modelsRefreshing && agent.modelsLoaded === false;
+  const priorDefault = refreshing ? labels?.get(agent.id)?.defaultId : undefined;
   const modelId =
-    modelOverride ?? lastModel ?? agent?.defaultModelId ?? "default";
+    modelOverride ?? lastModel ?? priorDefault ?? agent?.defaultModelId ?? "default";
   const models =
     agent &&
     modelId === lastModel &&
@@ -191,6 +197,14 @@ export function resolveSelection(
       ? [...options, { id: modelId, name: modelId }]
       : options;
   const model = models.find((item) => item.id === modelId);
+  const displayModelId = !model && refreshing ? modelId : undefined;
+  // An unsent draft has no history to keep its target stable. Give it the
+  // same explicit choice as a picker click, so a failed check or removal
+  // cannot silently redirect the prompt to the provider's default.
+  const pinnedDraft =
+    displayModelId && priorDefault && !modelOverride && !lastModel && agent
+      ? { ...selection, agentId: agent.id, modelId: priorDefault }
+      : undefined;
 
   const executing = tasks.filter((item) =>
     ["running", "waiting"].includes(item.status),
@@ -216,7 +230,7 @@ export function resolveSelection(
       : undefined;
   function unavailableReason() {
     if (missing) return "原会话已不可用，请新建会话。";
-    if (retired) return "Best Local 已下线，此会话仅供查看。";
+    if (retired) return "Everon Local 已下线，此会话仅供查看。";
     if (historyOnly) return "原 Agent 不可用，此会话仅供查看。";
     if (!agent && !hasConversation) return "尚无可用的本机 Agent，请前往 Agent 管理。";
     const issue = agentTurns.find((task) => task.resumeIssue)?.resumeIssue;
@@ -231,6 +245,12 @@ export function resolveSelection(
     if (agent.enabled === false) return "请在 Agent 管理中启用该程序。";
     if (agentTurns.length && !pending && !agent.resume)
       return "此 Agent 不支持续接，请新建会话。";
+    // Let the user keep typing during verification. Both composers still
+    // require a real model to send; never put a retired choice back in models.
+    if (!model && agent.modelsLoaded === false) {
+      if (agent.modelsRefreshing) return;
+      return "暂时无法核验模型，请刷新模型列表。";
+    }
     if (agentTurns.length && !model)
       return "原模型不可用，请选择其他可用模型。";
     if (!hasConversation && modelId && !model && options.length)
@@ -245,6 +265,11 @@ export function resolveSelection(
     historyOnly,
     models,
     model,
+    pinnedDraft,
+    displayModelId,
+    displayName: displayModelId
+      ? modelLabel(agent?.id, displayModelId, options, labels)
+      : undefined,
     turns,
     agentTurns,
     first,

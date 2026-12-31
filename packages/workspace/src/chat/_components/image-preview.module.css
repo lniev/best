@@ -1,0 +1,164 @@
+:where(.preview) {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.preview > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+.preview:focus-visible { outline-offset: calc(-1 * var(--ev-focus-width)); }
+dialog.lightbox {
+  --ev-dialog-width: 1320px;
+  height: min(92dvh, 1040px);
+  overflow: hidden;
+  text-align: start;
+  cursor: auto;
+  white-space: normal;
+}
+.lightbox > [data-slot="dialog-header"] {
+  padding: var(--ev-space-2) var(--ev-space-3);
+  gap: var(--ev-space-2);
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.lightbox > [data-slot="dialog-header"] > h2 {
+  flex: 1;
+  font: var(--ev-type-control);
+  font-weight: 600;
+}
+.lightbox h2 bdi {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lightbox > [data-slot="dialog-body"] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--ev-surface-sidebar);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-control);
+}
+.stage {
+  display: grid;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  place-items: center;
+  container-type: size;
+  overflow: clip;
+  --grid: color-mix(in srgb, var(--ev-text-primary) 4%, transparent);
+  background-image: conic-gradient(var(--grid) 25%, transparent 25% 50%, var(--grid) 50% 75%, transparent 75%);
+  background-size: var(--ev-space-6) var(--ev-space-6);
+}
+.stage button.canvas {
+  display: block;
+  min-height: 0;
+  max-height: 100cqh;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  transform-origin: center;
+  cursor: zoom-in;
+  touch-action: pan-y;
+  transition: none;
+}
+.stage button.canvas:focus-visible { outline-offset: calc(-1 * var(--ev-focus-width)); }
+.stage button[data-zoom="true"] { cursor: grab; touch-action: none; }
+.stage button[data-zoom="true"]:active { cursor: grabbing; }
+.stage .canvas img {
+  display: block;
+  height: auto;
+  width: auto;
+  max-height: 100cqh;
+  max-width: 100cqw;
+  object-fit: contain;
+  border-radius: 0;
+  user-select: none;
+}
+.toolbar, .lightbox > [data-slot="dialog-footer"] {
+  display: flex;
+  gap: var(--ev-space-2);
+  align-items: center;
+  justify-content: center;
+  padding: var(--ev-space-2);
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--ev-border-default);
+}
+.toolbar {
+  width: 100%;
+  flex: none;
+  background: var(--ev-surface-elevated);
+}
+.toolbar button[aria-label="原始尺寸"] {
+  min-width: 60px;
+  font: var(--ev-type-control);
+  font-variant-numeric: tabular-nums;
+}
+.page { font: var(--ev-type-caption); font-variant-numeric: tabular-nums; }
+.failed {
+  display: flex;
+  margin: auto;
+  padding: var(--ev-space-2);
+  gap: var(--ev-space-2);
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-control);
+}
+.failed svg { width: var(--ev-icon-size); height: var(--ev-icon-size); }
+@media (max-width: 400px), (max-height: 420px) {
+  dialog.lightbox {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+  .lightbox > [data-slot="dialog-header"],
+  .lightbox > [data-slot="dialog-footer"], .toolbar {
+    padding: var(--ev-space-1);
+    gap: var(--ev-space-1);
+  }
+}
+@media (max-height: 320px) and (min-width: 380px) {
+  .lightbox:has(> [data-slot="dialog-footer"]) .toolbar {
+    width: fit-content;
+    align-self: flex-end;
+    border: 0;
+    background: transparent;
+    position: absolute;
+    bottom: 0;
+  }
+  .lightbox > [data-slot="dialog-footer"] {
+    justify-content: flex-start;
+    min-height: calc(var(--ev-button-height) + var(--ev-space-2));
+  }
+}
+@media (max-width: 320px) {
+  .toolbar button[aria-label="原始尺寸"] { min-width: 0; padding-inline: var(--ev-space-1); }
+}

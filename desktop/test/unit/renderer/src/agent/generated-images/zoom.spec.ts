@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import {
   limitPan,
   zoomAt,
-} from "../../../../../../src/renderer/src/agent/generated-images/zoom";
+} from "@best/workspace/image-preview";
 
 const fit = { scale: 1, x: 0, y: 0 };
 

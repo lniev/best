@@ -1,5 +1,4 @@
 import { useState, type ComponentProps } from "react";
-import { RefreshCw } from "lucide-react";
 import type {
   LocalAgentBridge,
   LocalSnapshot,
@@ -21,7 +20,6 @@ import { GuidePane } from "./guide-pane";
 import { ComputerPane } from "../computer-use/surfaces";
 import { cloudScope, type ToolTab, type ToolKind } from "./tool-groups";
 import type { ChatTab, Cloud } from "./tabs";
-import styles from "./workbench.module.css";
 
 export type ToolPatch = {
   title?: string;
@@ -283,25 +281,14 @@ export function ToolPane({
       )
         return null;
       return (
-        <>
-          <div className={styles.reviewHeader}>
-            <span>{focused?.alias || focused?.name}</span>
-            <button
-              type="button"
-              aria-label={tab.kind === "files" ? "刷新文件树" : "刷新变更"}
-              disabled={!live || !focused?.authorized}
-              onClick={() => refreshReview((n) => n + 1)}
-            >
-              <RefreshCw size={15} />
-            </button>
-          </div>
-          <ReviewPanel
-            {...reviewContext}
-            mode={tab.kind}
-            revision={revision}
-            onOpen={(target) => open(target)}
-          />
-        </>
+        <ReviewPanel
+          {...reviewContext}
+          mode={tab.kind}
+          revision={revision}
+          onOpen={(target) => open(target)}
+          onRefresh={() => refreshReview((n) => n + 1)}
+          refreshDisabled={!live || !focused?.authorized}
+        />
       );
     case "preview":
       return (

@@ -15,25 +15,11 @@ import type {
   LocalProject,
 } from "@best/desktop-sdk";
 import { ReplyLinksProvider, type ReplyLink } from "@best/workspace";
-import {
-  ArrowUpRight,
-  ChevronRight,
-  Expand,
-  FileCode2,
-  FileText,
-  Folder,
-  Globe,
-  Image,
-  Layers,
-  Play,
-  SquareTerminal,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { FileShortcut, WebLinkLabel } from "@best/workspace/quick-link";
+import { ImageLightbox } from "@best/workspace/image-preview";
 import type { Open } from "../review/review";
 import { browserAddress } from "./sidebar-browser";
-import { chatLinkPreviews, formatBytesOneDecimal } from "./chat-link-preview";
+import { chatLinkPreviews } from "./chat-link-preview";
 import { WebLinkMenu, isWebLink } from "./web-link-menu";
 import styles from "./chat-links.module.css";
 
@@ -98,157 +84,10 @@ export function ChatLinks({ children, version, ...props }: Props) {
     >
       <ReplyLinksProvider render={renderLink}>{children}</ReplyLinksProvider>
       {active && owner && photo && (
-        <Picture photo={photo} close={() => setPhoto(undefined)} />
+        <ImageLightbox name={photo.path} src={photo.src} onClose={() => setPhoto(undefined)} />
       )}
     </HostContext.Provider>
   );
-}
-
-function Picture({ photo, close }: { photo: Photo; close(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [actual, zoom] = useState(false);
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  return (
-    <dialog
-      className={styles.photo}
-      aria-label="查看图片"
-      ref={dialog}
-      onCancel={close}
-      onClick={(event) => {
-        if (event.target === dialog.current) close();
-      }}
-    >
-      <div>
-        <header>
-          <bdi title={photo.path}>{photo.path}</bdi>
-          <button
-            type="button"
-            aria-label={actual ? "适应窗口" : "原始尺寸"}
-            onClick={() => zoom(!actual)}
-          >
-            {actual ? <ZoomOut aria-hidden /> : <ZoomIn aria-hidden />}
-          </button>
-          <button type="button" aria-label="关闭图片" onClick={close}>
-            <X aria-hidden />
-          </button>
-        </header>
-        <div className={styles.canvas} data-actual={actual}>
-          <img src={photo.src} alt={photo.path} />
-        </div>
-      </div>
-    </dialog>
-  );
-}
-
-function LocalLabel({
-  link,
-  info,
-  compact,
-}: {
-  link: ReplyLink;
-  info: ChatLinkResult;
-  compact: boolean;
-}) {
-  const { path, kind, bytes, pages, thumbnail, line, column } = info;
-  const names = path.split("/");
-  const name = names.at(-1)!;
-  const caption = link.label && link.label !== link.href ? link.label : name;
-  const label = <bdi className={styles.name}>{caption}</bdi>;
-  switch (kind) {
-    case "image":
-      return (
-        <>
-          {thumbnail && !compact ? (
-            <img src={thumbnail} alt="" />
-          ) : (
-            <Image aria-hidden />
-          )}
-          {label}
-          {!compact && <Expand aria-hidden className={styles.small} />}
-        </>
-      );
-    case "document":
-      if (compact)
-        return (
-          <>
-            <FileText aria-hidden />
-            {label}
-          </>
-        );
-      return (
-        <>
-          <FileText aria-hidden />
-          <span>
-            {label}
-            <small>
-              {[
-                name.split(".").at(-1)?.toUpperCase(),
-                pages && pages + " 页",
-                bytes !== undefined && formatBytesOneDecimal(bytes),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
-          </span>
-          <ArrowUpRight className={styles.small} aria-hidden />
-        </>
-      );
-    case "code":
-      return (
-        <>
-          <FileCode2 aria-hidden />
-          <bdi className={styles.name}>
-            {name}
-            {line && (
-              <span>
-                :{line}
-                {column ? ":" + column : ""}
-              </span>
-            )}
-          </bdi>
-        </>
-      );
-    case "folder":
-      return (
-        <>
-          <Folder aria-hidden />
-          {!compact && names.length > 1 && (
-            <>
-              <bdi className={styles.parent}>{names.at(-2)}</bdi>
-              <ChevronRight className={styles.small} aria-hidden />
-            </>
-          )}
-          <bdi className={styles.name}>{name}</bdi>
-        </>
-      );
-    case "app": {
-      const script = /\.command$/i.test(path);
-      const Icon = script ? SquareTerminal : Layers;
-      const appLabel = caption.replace(/\.app$/i, "");
-      return (
-        <>
-          {compact ? (
-            <Icon aria-hidden />
-          ) : (
-            <span className={styles.icon}>
-              <Icon aria-hidden />
-            </span>
-          )}
-          <bdi className={styles.name}>{appLabel}</bdi>
-          {!compact && (
-            <span className={styles.start}>
-              <Play className={styles.small} aria-hidden />
-              {script ? "运行脚本" : "启动"}
-            </span>
-          )}
-        </>
-      );
-    }
-  }
 }
 
 function Shortcut({ link, host }: { link: ReplyLink; host: Host }) {
@@ -287,15 +126,9 @@ function Shortcut({ link, host }: { link: ReplyLink; host: Host }) {
   }, [active, href, reader, isWeb]);
   if (isWeb) {
     if (!address) return children;
-    const url = new URL(address);
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    const bare = href === label || !label;
     return (
       <WebLinkMenu address={address} host={host}>
-        {local ? <span className={styles.dot} /> : <Globe aria-hidden />}
-        <bdi className={styles.name}>{label || address}</bdi>
-        {!bare && <bdi className={styles.domain}>{url.host}</bdi>}
-        <ArrowUpRight className={styles.small} aria-hidden />
+        <WebLinkLabel address={address}>{label || address}</WebLinkLabel>
       </WebLinkMenu>
     );
   }
@@ -352,37 +185,15 @@ function Shortcut({ link, host }: { link: ReplyLink; host: Host }) {
   }
 
   const explicit = source === "link" || source === "image";
-  const compact = !!info && !link.standalone;
-  let title = href;
-  if (info) {
-    title = [info.path, info.line, info.column].filter(Boolean).join(":");
-    if (compact) {
-      if (info.pages) title += " · " + info.pages + " 页";
-      if (info.bytes !== undefined)
-        title += " · " + formatBytesOneDecimal(info.bytes);
-      if (info.kind === "app")
-        title += /\.command$/i.test(info.path) ? " · 运行脚本" : " · 启动";
-    }
-  }
   return (
     <span ref={element} className={styles.anchor}>
       {info || explicit ? (
-        <button
-          type="button"
-          className={styles.quick}
-          data-chat-link={info?.kind ?? "local"}
-          data-inline-file={compact ? "true" : undefined}
-          aria-busy={busy}
-          title={title}
-          onClick={open}
-          disabled={blocked || !active || busy}
+        <FileShortcut
+          href={href} info={info} label={label} standalone={link.standalone}
+          busy={busy} disabled={blocked || !active} onOpen={open}
         >
-          {info ? (
-            <LocalLabel link={link} info={info} compact={compact} />
-          ) : (
-            children || label
-          )}
-        </button>
+          {children}
+        </FileShortcut>
       ) : (
         children
       )}

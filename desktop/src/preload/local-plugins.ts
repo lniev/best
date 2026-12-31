@@ -8,6 +8,8 @@ import { receiveDiffViews } from '../renderer/src/document-diff/channel'
 import diffStyles from '../renderer/src/document-diff/view.module.css?inline'
 import { connectLocal, type PanelState } from '../renderer/src/local-plugins/client'
 import { LocalPanel } from '../renderer/src/local-plugins/panel'
+import controls from '@best/ui/controls.css?inline'
+import feedback from '@best/workspace/feedback.css?inline'
 import styles from '../renderer/src/local-plugins/styles.css?inline'
 
 const roots = new WeakMap<HTMLElement, ShadowRoot>()
@@ -23,7 +25,7 @@ function openPanel(container: HTMLElement, kind: 'tasks' | 'directory') {
   const shadow = roots.get(container) ?? container.attachShadow({ mode: 'closed' })
   roots.set(container, shadow)
   const css = document.createElement('style')
-  css.textContent = styles + '\n' + diffStyles
+  css.textContent = [controls, feedback, styles, diffStyles].join('\n')
   const content = document.createElement('div')
   content.className = 'mount'
   shadow.replaceChildren(css, content)

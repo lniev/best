@@ -28,9 +28,27 @@ export function useChatModels(
   // between windows when the document never became hidden.
   useEffect(() => {
     void refetch({ cancelRefetch: false });
-    const refresh = () => void refetch();
+    // A sandboxed preview has its own window. Clicking back into the chat
+    // fires a focus event even when this document has never lost focus.
+    let previewFocused = false;
+    const blur = () => {
+      const page = window.document;
+      previewFocused = page.activeElement instanceof window.HTMLIFrameElement &&
+        !!page.activeElement.closest("[data-html-preview]") && page.hasFocus();
+    };
+    const reset = () => { previewFocused = false; };
+    const refresh = () => {
+      if (!previewFocused) void refetch();
+      reset();
+    };
+    window.addEventListener("blur", blur);
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    window.addEventListener("visibilitychange", reset);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("visibilitychange", reset);
+    };
   }, [conversationId, refetch]);
 
   const options = isError ? undefined : data?.list;
@@ -44,6 +62,7 @@ export function useChatModels(
     if (!options.length) return { kind: "empty" };
     return {
       kind: "select",
+      ...(isFetching && { refreshing: true }),
       options,
       selected,
       revoked: !!modelId && !selected,
@@ -64,7 +83,7 @@ export function useChatModels(
         state.data === data
       );
     },
-    refresh: () => void refetch(),
+    refresh: () => void refetch({ cancelRefetch: false }),
     async recheckAfterRejection(rejectedId: string) {
       // Discard both cached names and any read started before the rejection.
       await client.resetQueries({ queryKey });

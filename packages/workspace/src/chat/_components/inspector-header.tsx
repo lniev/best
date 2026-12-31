@@ -1,5 +1,6 @@
 import { RefreshCw, X } from "lucide-react";
-import styles from "./inspector.module.css";
+import { IconButton } from "@best/ui/button";
+import { ToolToolbar, ToolTabs, ToolTabButton } from "../../_components/tool-panel";
 
 const titles = {
   info: "摘要",
@@ -14,6 +15,8 @@ export function InspectorHeader({
   view,
   project,
   browser,
+  panelId,
+  density,
   onChange,
   onClose,
   onRefresh,
@@ -21,6 +24,8 @@ export function InspectorHeader({
   view: View;
   project?: boolean;
   browser?: boolean;
+  panelId?: string;
+  density?: "compact" | "inherit";
   onChange(view: View): void;
   onClose(): void;
   onRefresh?(): void;
@@ -31,66 +36,33 @@ export function InspectorHeader({
   if (browser) options.push("browser");
   const refresh = view === "files" ? "刷新文件树" : "刷新变更";
   return (
-    <header className={styles.header}>
-      <div
-        role="tablist"
-        data-project-browser={(browser && project) || undefined}
-        aria-label="右侧栏视图"
-      >
-        {options.map((id, index) => (
-          <button
+    <ToolToolbar
+      density={density}
+      actions={
+        <>
+          {onRefresh && (
+            <IconButton type="button" title={refresh} aria-label={refresh} onClick={onRefresh}>
+              <RefreshCw aria-hidden />
+            </IconButton>
+          )}
+          <IconButton type="button" title="关闭右侧栏" aria-label="关闭右侧栏" onClick={onClose}>
+            <X aria-hidden />
+          </IconButton>
+        </>
+      }
+    >
+      <ToolTabs label="右侧栏视图">
+        {options.map((id) => (
+          <ToolTabButton
             key={id}
-            type="button"
-            role="tab"
-            aria-label={titles[id]}
-            aria-selected={view === id}
-            tabIndex={view === id ? 0 : -1}
+            selected={view === id}
+            aria-controls={view === id ? panelId : undefined}
             onClick={() => onChange(id)}
-            onKeyDown={(event) => {
-              const count = options.length;
-              const next = {
-                Home: 0,
-                End: count - 1,
-                ArrowLeft: (index + count - 1) % count,
-                ArrowRight: (index + 1) % count,
-              }[event.key];
-              if (typeof next !== "number") return;
-              event.preventDefault();
-              event.currentTarget.parentElement
-                ?.querySelectorAll("button")
-                [next]?.focus();
-              onChange(options[next]);
-            }}
           >
-            {id === "progress" ? (
-              <>
-                <span>{titles[id].slice(0, 2)}</span>
-                {titles[id].slice(2)}
-              </>
-            ) : (
-              titles[id]
-            )}
-          </button>
+            {titles[id]}
+          </ToolTabButton>
         ))}
-      </div>
-      {onRefresh && (
-        <button
-          type="button"
-          title={refresh}
-          aria-label={refresh}
-          onClick={onRefresh}
-        >
-          <RefreshCw aria-hidden />
-        </button>
-      )}
-      <button
-        type="button"
-        title="关闭右侧栏"
-        aria-label="关闭右侧栏"
-        onClick={onClose}
-      >
-        <X aria-hidden />
-      </button>
-    </header>
+      </ToolTabs>
+    </ToolToolbar>
   );
 }

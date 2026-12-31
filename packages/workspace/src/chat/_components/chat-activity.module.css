@@ -1,0 +1,101 @@
+.group {
+  min-width: 0;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-control);
+  font-weight: 400;
+}
+.group .trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--ev-control-gap);
+  max-width: 100%;
+  min-height: var(--ev-button-height);
+  padding: var(--ev-space-1);
+  border-radius: var(--ev-radius-row);
+  text-align: start;
+  font: var(--ev-type-control);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ev-text-secondary);
+}
+.group .trigger:enabled:hover {
+  background: var(--ev-surface-hover);
+  color: var(--ev-text-primary);
+}
+.group .trigger:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: var(--ev-focus-offset);
+}
+.group .trigger > svg {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  flex: none;
+  stroke-width: 1.65;
+}
+.heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.trigger:has(.latest) .heading {
+  flex: none;
+  max-width: calc(100% - 2 * var(--ev-icon-size) - 3 * var(--ev-control-gap) - 3ch);
+}
+.outcomes {
+  min-width: 0;
+  white-space: normal;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.outcomes > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.group[data-problem="true"] .trigger:enabled,
+.group .outcomes [data-state="failed"] {
+  color: var(--ev-danger);
+}
+.group .outcomes [data-state="denied"] {
+  color: var(--ev-warning);
+}
+.trigger .latest {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: var(--ev-type-code);
+  color: var(--ev-text-muted);
+}
+.arrow {
+  transition: transform var(--ev-motion-fast) var(--ev-ease);
+}
+.trigger[aria-expanded="true"] .arrow {
+  transform: rotate(90deg);
+}
+.spinner {
+  color: var(--ev-progress);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 1s linear infinite;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ev-control-gap);
+  border-inline-start: 1px solid var(--ev-border-default);
+  margin: var(--ev-space-1) 0 var(--ev-space-2);
+  margin-inline-start: calc(var(--ev-icon-size) / 2 + var(--ev-space-1));
+  padding: 0;
+  padding-inline-start: var(--ev-space-3);
+  list-style: none;
+  color: var(--ev-text-body);
+}

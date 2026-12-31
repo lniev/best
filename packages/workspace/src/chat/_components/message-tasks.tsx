@@ -1,3 +1,5 @@
+import { ManagementSelect } from "../../_components/management";
+import { Button } from "@best/ui/button";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Puzzle } from "lucide-react";
 import type {
@@ -35,7 +37,7 @@ function OpenPlugin({
   return (
     <div className={styles.launch}>
       {entries.length > 1 && (
-        <select
+        <ManagementSelect
           aria-label="选择插件面板"
           value={entries.indexOf(entry)}
           onChange={(event) =>
@@ -51,9 +53,9 @@ function OpenPlugin({
               {names.size < entries.length ? " · " + (index + 1) : ""}
             </option>
           ))}
-        </select>
+        </ManagementSelect>
       )}
-      <button
+      <Button variant="ghost"
         type="button"
         onClick={(event) => {
           if (event.nativeEvent.isTrusted)
@@ -68,7 +70,7 @@ function OpenPlugin({
         ) : (
           "打开插件"
         )}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -104,10 +106,11 @@ export function MessageTasks({
     <div className={styles.tasks}>
       <OpenPlugin tasks={tasks} anchor={anchor} />
       {snapshot.cards.map((card) => (
-        <button
+        <Button variant="outline"
           type="button"
           key={card.taskId}
           className={styles.card}
+          data-state={card.state}
           disabled={!card.canOpen}
           title={card.canOpen ? "查看已有任务" : "当前无法打开此任务"}
           onClick={(event) => {
@@ -119,7 +122,7 @@ export function MessageTasks({
           <strong>{states[card.state]}</strong>
           {card.percent !== undefined && <span>{card.percent}%</span>}
           {card.canOpen && <ChevronRight aria-hidden />}
-        </button>
+        </Button>
       ))}
     </div>
   );

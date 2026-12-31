@@ -1,3 +1,4 @@
+import { Button } from "@best/ui/button";
 import {
   ChevronLeft,
   ChevronRight,
@@ -81,7 +82,7 @@ function Picker({
     const host = field.current;
     const node = menu.current;
     if (!node || !host) return;
-    const anchor = host.closest("[aria-label=编辑消息]") ?? host;
+    const anchor = host.closest("[data-chat-composer]") ?? host;
     const place = () => {
       const box = anchor.getBoundingClientRect();
       if (!box.width || !box.height) {
@@ -95,7 +96,7 @@ function Picker({
       );
       node.style.width = width + "px";
       node.style.left =
-        Math.min(box.left, window.innerWidth - width - 8) + "px";
+        Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + "px";
       node.style.bottom = window.innerHeight - box.top + 4 + "px";
       node.style.maxHeight =
         Math.max(40, Math.min(slash ? 320 : 286, box.top - 12)) + "px";
@@ -130,7 +131,7 @@ function Picker({
       onMouseDown={(event) => event.preventDefault()}
     >
       {parent && (
-        <button
+        <Button variant="ghost"
           className={styles.back}
           type="button"
           tabIndex={-1}
@@ -139,7 +140,7 @@ function Picker({
         >
           <ChevronLeft aria-hidden />
           <bdi>{parent.label}</bdi>
-        </button>
+        </Button>
       )}
       {status ? (
         <div className={styles.empty} role="status">
@@ -163,7 +164,7 @@ function Picker({
                 : "文件"
               : title;
           return (
-            <button
+            <Button variant="ghost"
               key={command && item.skillId ? "skill:" + item.skillId : title}
               type="button"
               tabIndex={-1}
@@ -199,7 +200,7 @@ function Picker({
                 <ChevronRight className={styles.chevron} aria-hidden />
               )}
               {!command && index === active && <kbd>↵</kbd>}
-            </button>
+            </Button>
           );
         })
       )}

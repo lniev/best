@@ -1,0 +1,204 @@
+@layer components {
+  .ev-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ev-control-gap);
+    min-height: var(--ev-button-height);
+    height: fit-content;
+    max-width: 100%;
+    padding-inline: calc(var(--ev-space-2) + var(--ev-control-gap) / 2);
+    border: 1px solid transparent;
+    border-radius: var(--ev-radius-control);
+    font: var(--ev-type-control);
+    overflow-wrap: anywhere;
+    user-select: none;
+    cursor: pointer;
+    background: transparent;
+    color: var(--ev-text-primary);
+    transition: background-color var(--ev-motion-fast) var(--ev-ease),
+      border-color var(--ev-motion-fast) var(--ev-ease),
+      color var(--ev-motion-fast) var(--ev-ease);
+  }
+  .ev-button svg {
+    flex: none;
+    pointer-events: none;
+    width: var(--ev-button-icon, var(--ev-icon-size));
+    height: var(--ev-button-icon, var(--ev-icon-size));
+  }
+  .ev-button-xs {
+    --ev-button-height: 24px;
+    --ev-icon-button-size: 24px;
+    --ev-button-icon: 12px;
+    font: var(--ev-type-caption);
+  }
+  .ev-button-sm {
+    --ev-button-height: 28px;
+    --ev-icon-button-size: 28px;
+    --ev-button-icon: 14px;
+  }
+  .ev-button-xs,
+  .ev-button-sm {
+    padding-inline: var(--ev-space-2);
+    gap: var(--ev-space-1);
+    border-radius: var(--ev-radius-row);
+  }
+  .ev-button-lg {
+    --ev-button-height: 36px;
+    --ev-icon-button-size: 36px;
+    --ev-button-icon: 18px;
+    padding-inline: var(--ev-space-4);
+  }
+  .ev-icon-button {
+    min-height: var(--ev-icon-button-size);
+    width: var(--ev-icon-button-size);
+    height: var(--ev-icon-button-size);
+    padding: 0;
+  }
+
+  .ev-button-primary {
+    background: var(--ev-action-primary);
+    color: var(--ev-action-on-primary);
+  }
+  .ev-button-secondary {
+    background: var(--ev-surface-selected);
+  }
+  .ev-button-outline {
+    border-color: var(--ev-border-strong);
+    background: var(--ev-surface-canvas);
+  }
+  .ev-button-ghost {
+    color: var(--ev-text-secondary);
+  }
+  .ev-button-destructive {
+    color: var(--ev-danger);
+    background: color-mix(in srgb, var(--ev-danger) 8%, transparent);
+  }
+  .ev-button-link {
+    color: var(--ev-link);
+    text-underline-offset: 3px;
+  }
+  :is(.ev-button-outline, .ev-button-ghost):is([aria-pressed="true"], [aria-expanded="true"]) {
+    background: var(--ev-surface-selected);
+    color: var(--ev-text-primary);
+  }
+  @media (hover: hover) {
+    .ev-button-primary:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--ev-action-hover);
+    }
+    :is(.ev-button-ghost, .ev-button-outline):hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--ev-surface-hover);
+      color: var(--ev-text-primary);
+    }
+    .ev-button-secondary:hover:not(:disabled, [aria-disabled="true"]) {
+      background: color-mix(in srgb, var(--ev-surface-selected), var(--ev-text-primary) 6%);
+    }
+    .ev-button-destructive:hover:not(:disabled, [aria-disabled="true"]) {
+      background: color-mix(in srgb, var(--ev-danger) 13%, transparent);
+    }
+    .ev-button-link:hover:not(:disabled, [aria-disabled="true"]) {
+      text-decoration: underline;
+    }
+  }
+  .ev-button:active:not(:disabled, [aria-disabled="true"]) {
+    filter: brightness(0.92);
+  }
+  .ev-button[aria-invalid="true"] {
+    border-color: var(--ev-danger);
+  }
+  .ev-button:is(:disabled, [aria-disabled="true"]):not([data-loading]) {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  /* Leave the label in the accessibility tree and in normal layout. */
+  .ev-button[data-loading] {
+    position: relative;
+    cursor: progress;
+  }
+  .ev-loading-label {
+    display: inline-flex;
+    align-items: center;
+    gap: inherit;
+    opacity: 0;
+  }
+  .ev-button[data-loading]::after {
+    content: "";
+    position: absolute;
+    width: var(--ev-button-icon, var(--ev-icon-size));
+    aspect-ratio: 1;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: var(--ev-radius-round);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ev-button[data-loading]::after {
+      animation: ev-button-spin 800ms linear infinite;
+    }
+  }
+  @keyframes ev-button-spin {
+    to { transform: rotate(1turn); }
+  }
+
+  .ev-field,
+  .ev-input-group {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--ev-border-input);
+    border-radius: var(--ev-radius-control);
+    background: var(--ev-surface-field);
+    color: var(--ev-text-primary);
+    font: var(--ev-type-body);
+    transition: border-color var(--ev-motion-fast) var(--ev-ease);
+  }
+  .ev-field {
+    padding-inline: var(--ev-space-3);
+  }
+  input.ev-field,
+  .ev-input-group {
+    height: var(--ev-input-height);
+  }
+  .ev-input-group:has(> textarea, > [data-align^="block-"]) {
+    height: auto;
+  }
+  .ev-input-group:has(> [data-align^="block-"]) {
+    flex-direction: column;
+  }
+  textarea.ev-field {
+    padding-block: var(--ev-space-2);
+    min-height: calc(var(--ev-input-height) * 2);
+  }
+  .ev-field::placeholder {
+    color: var(--ev-text-muted);
+  }
+  .ev-field:read-only:not(:disabled) {
+    background: var(--ev-surface-subtle);
+  }
+  .ev-field:disabled,
+  .ev-input-group:has(> [data-slot="input-group-control"]:disabled) {
+    background: var(--ev-surface-hover);
+    color: var(--ev-text-disabled);
+    cursor: not-allowed;
+  }
+  .ev-field[aria-invalid="true"],
+  .ev-input-group:has(> [data-slot="input-group-control"][aria-invalid="true"]) {
+    border-color: var(--ev-danger);
+  }
+  .ev-button:focus-visible,
+  .ev-field:focus-visible,
+  .ev-input-group:has(> [data-slot="input-group-control"]:focus-visible) {
+    outline: var(--ev-focus-width) solid var(--ev-focus);
+    outline-offset: var(--ev-focus-offset);
+  }
+  .ev-input-group .ev-field[data-slot="input-group-control"] {
+    border: 0;
+    outline: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .ev-input-group > input[data-slot="input-group-control"] {
+    height: calc(var(--ev-input-height) - 2px);
+  }
+}

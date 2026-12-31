@@ -1,9 +1,9 @@
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import {
   BrowserMenu,
   type Library,
-  type MenuPanel,
 } from "../../../../../src/renderer/src/workbench/browser-menu";
 
 const library: Library = {
@@ -35,6 +35,8 @@ const base = {
   onHardReload: vi.fn(),
   onDevTools: vi.fn(),
   onOpenExternal: vi.fn(),
+  onCopyUrl: vi.fn(),
+  onDebug: vi.fn(),
   onExtensions: vi.fn(),
   onSettings: vi.fn(),
   onCommand: vi.fn(),
@@ -46,7 +48,7 @@ const base = {
   error: false,
 };
 
-function markup(extra: Partial<typeof base> & { initialPanel?: MenuPanel; privateMode?: boolean }) {
+function markup(extra: Partial<ComponentProps<typeof BrowserMenu>>) {
   return renderToStaticMarkup(<BrowserMenu {...base} {...extra} />);
 }
 
@@ -55,6 +57,8 @@ it("renders the single-column browser menu groups in the main panel", () => {
   expect(html).toContain('role="menu"');
   for (const label of [
     "新建无痕页",
+    "复制网址",
+    "调试面板",
     "选择网页元素",
     "提出修改要求",
     "在页面中查找",
@@ -79,12 +83,22 @@ it("omits library and extension entries in private mode", () => {
     zoom: 1.25,
     onNewPrivate: undefined,
   });
-  for (const label of ["扩展程序", "收藏夹", "下载", "历史记录", "新建无痕页"]) {
+  for (const label of [
+    "扩展程序", "收藏夹", "下载", "历史记录", "新建无痕页",
+    "调试面板", "提出修改要求",
+  ]) {
     expect(html).not.toContain(label);
   }
   expect(html).toContain("125%");
   expect(html).toContain("在页面中查找");
   expect(html).toContain("浏览器设置…");
+  expect(html).toContain("在默认浏览器中打开");
+});
+
+it("offers stop and cancel actions while inspection tools are active", () => {
+  const html = markup({ debugging: true, reviewActive: true, picking: true });
+  for (const label of ["关闭调试面板", "取消选取修改元素", "取消选取网页元素"])
+    expect(html).toContain(label);
 });
 
 it("renders history and its empty/error states inside the same menu", () => {

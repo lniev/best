@@ -1,11 +1,11 @@
-import { Popover } from "@base-ui/react/popover";
+import { Button, IconButton } from "@best/ui/button";
+import { AttachmentMenu } from "./attachment-menu";
 import type { CloudAttachment } from "@best/contracts";
 import {
   FolderOpen,
   Gauge,
   Layers,
   Library,
-  Plus,
   Paperclip,
   Wrench,
   X,
@@ -64,126 +64,81 @@ function CloudTools({
   disabled: boolean;
   folder: boolean;
 } & Pick<Props, "openSkills" | "openTools">) {
-  const [open, toggle] = useState(false);
-  const host = useRef<HTMLDivElement>(null);
-  const transferringFocus = useRef(false);
-  const anchor = useCallback(
-    () => host.current?.closest("[aria-label=编辑消息]") ?? host.current,
-    [],
-  );
   return (
-    <div ref={host} className={styles.tools}>
-      <Popover.Root
-        open={open}
-        onOpenChange={(next) => {
-          if (next) transferringFocus.current = false;
-          toggle(next);
-        }}
-      >
-        <Popover.Trigger
-          type="button"
-          className={styles.trigger}
-          disabled={disabled}
-          title={
-            openTools
-              ? "添加附件、技能或工具"
-              : openSkills
-                ? "添加附件或技能"
-                : "添加附件"
-          }
-          aria-label="添加附件或引用"
-        >
-          <Plus />
-        </Popover.Trigger>
-        <Popover.Portal container={host}>
-          <Popover.Positioner
-            anchor={anchor}
-            side="top"
-            align="start"
-            positionMethod="fixed"
-            sideOffset={4}
-            collisionPadding={8}
-            className={styles.position}
+    <AttachmentMenu label="添加附件或引用" disabled={disabled}
+      title={openTools ? "添加附件、技能或工具" : openSkills ? "添加附件或技能" : "添加附件"}
+    >
+      {close => (
+        <>
+          <Button variant="ghost"
+            type="button"
+            onClick={() => {
+              close();
+              files();
+            }}
           >
-            <Popover.Popup
-              aria-label="添加附件或引用"
-              className={styles.popup}
-              finalFocus={() => !transferringFocus.current}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  toggle(false);
-                  files();
-                }}
-              >
-                <Paperclip />
-                添加图片或文本文件
-              </button>
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                onClick={() => {
-                  transferringFocus.current = true;
-                  toggle(false);
-                  openLibrary();
-                }}
-              >
-                <Library aria-hidden />
-                从文件库添加
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  toggle(false);
-                  browse();
-                }}
-              >
-                <FolderOpen />
-                {folder ? "更换本地文件夹" : "选择本地文件夹"}
-              </button>
-              <p>
-                文件夹仅在本机索引。输入 @
-                搜索，选中文件会附上内容，选中目录只附上相对路径。
-              </p>
-              {(openSkills || openTools) && (
-                <div className={styles.pickers}>
-                  {openSkills && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        transferringFocus.current = true;
-                        toggle(false);
-                        openSkills();
-                      }}
-                    >
-                      <Layers aria-hidden />
-                      选择技能
-                      <span aria-hidden>/skills</span>
-                    </button>
-                  )}
-                  {openTools && (
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      onClick={() => {
-                        transferringFocus.current = true;
-                        toggle(false);
-                        openTools?.();
-                      }}
-                    >
-                      <Wrench aria-hidden />
-                      选择工具
-                      <span aria-hidden>/mcp</span>
-                    </button>
-                  )}
-                </div>
+            <Paperclip aria-hidden />
+            添加图片或文本文件
+          </Button>
+          <Button variant="ghost"
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => {
+              close(true);
+              openLibrary();
+            }}
+          >
+            <Library aria-hidden />
+            从文件库添加
+          </Button>
+          <Button variant="ghost"
+            type="button"
+            onClick={() => {
+              close();
+              browse();
+            }}
+          >
+            <FolderOpen aria-hidden />
+            {folder ? "更换本地文件夹" : "选择本地文件夹"}
+          </Button>
+          <p>
+            文件夹仅在本机索引。输入 @
+            搜索，选中文件会附上内容，选中目录只附上相对路径。
+          </p>
+          {(openSkills || openTools) && (
+            <div className={styles.pickers}>
+              {openSkills && (
+                <Button variant="ghost"
+                  type="button"
+                  onClick={() => {
+                    close(true);
+                    openSkills();
+                  }}
+                >
+                  <Layers aria-hidden />
+                  选择技能
+                  <span aria-hidden>/skills</span>
+                </Button>
               )}
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-    </div>
+              {openTools && (
+                <Button variant="ghost"
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    close(true);
+                    openTools?.();
+                  }}
+                >
+                  <Wrench aria-hidden />
+                  选择工具
+                  <span aria-hidden>/mcp</span>
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </AttachmentMenu>
   );
 }
 
@@ -315,19 +270,19 @@ export function useCloudContext({
         {picker.menu}
         {index && (
           <div className={styles.index}>
-            <FolderOpen />
+            <FolderOpen aria-hidden />
             <bdi title={index.root}>{index.root}</bdi>
             <span>
               本机索引{index.truncated ? "（部分）" : ""} · 输入 @ 引用
             </span>
-            <button
+            <IconButton
               type="button"
               title="移除本地索引，保留已添加附件"
               aria-label="移除本地索引"
               onClick={() => select(undefined)}
             >
-              <X />
-            </button>
+              <X aria-hidden />
+            </IconButton>
           </div>
         )}
         {items.length > 0 && (

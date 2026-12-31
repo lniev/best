@@ -4,15 +4,10 @@ import type {
   CloudFileQuery,
 } from "@best/contracts";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Code,
-  Download,
-  FileText,
-  ImageIcon,
-  Plus,
-  RefreshCw,
-  Table,
-} from "lucide-react";
+import { Download, Plus } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { ManagementNotice } from "../../../_components/management";
+import { fileIcon } from "./file-kind";
 import {
   useCallback,
   useLayoutEffect,
@@ -27,6 +22,7 @@ import styles from "./summary-files.module.css";
 import {
   FRIENDLY_ERROR,
   LIBRARY_REMOVED,
+  formatBytes,
   matchesFile,
   saveLibraryFile,
   type AuthOwner,
@@ -51,24 +47,6 @@ const GROUPS: readonly [Group, string][] = [
   ["source", "来源"],
   ["artifact", "产物"],
 ];
-const IMAGE = /^(png|jpe?g|gif|webp|svg|bmp|avif)$/;
-const TABLE = /^(csv|tsv|xlsx?|ods)$/;
-const CODE =
-  /^(js|jsx|ts|tsx|py|go|rs|java|kt|rb|php|c|cc|cpp|h|cs|swift|sh|sql|json|ya?ml|toml|xml|css|scss|html?)$/;
-
-function FileIcon({ name }: { name: string }) {
-  const dot = name.lastIndexOf(".");
-  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return IMAGE.test(ext) ? (
-    <ImageIcon />
-  ) : TABLE.test(ext) ? (
-    <Table />
-  ) : CODE.test(ext) ? (
-    <Code />
-  ) : (
-    <FileText />
-  );
-}
 
 function useFiles(conversationId: string, group: Group, refreshKey: string) {
   const { api, auth } = useWorkspaceApi();
@@ -111,6 +89,7 @@ export function SummaryFiles({
   const [error, setError] = useState("");
   const latest = useRef({ attachments, onAttachmentsChange });
   const request = useRef<AbortController | null>(null);
+  const previous = useRef<HTMLButtonElement | null>(null);
   const source = useFiles(conversationId, "source", refreshKey);
   const artifact = useFiles(conversationId, "artifact", refreshKey);
 
@@ -157,6 +136,13 @@ export function SummaryFiles({
     window.addEventListener(LIBRARY_REMOVED, onRemoved);
     return () => window.removeEventListener(LIBRARY_REMOVED, onRemoved);
   }, [conversationId, queryClient, userId, authorized]);
+
+  useLayoutEffect(() => {
+    if (!preview && previous.current) {
+      previous.current.focus({ preventScroll: true });
+      previous.current = null;
+    }
+  }, [preview]);
 
   async function openPreview(file: CloudFile) {
     if (busy || !authorized()) return;
@@ -233,153 +219,125 @@ export function SummaryFiles({
   }
 
   if (picking && !onAttachmentsChange) setPicking(false);
-  if (preview) {
-    return (
-      <div className={styles.preview}>
-        <FilePreview
-          file={preview.file}
-          attachment={preview.attachment}
-          loading={preview.loading}
-          failed={preview.failed}
-          onBack={closePreview}
-          onRetry={() => void openPreview(preview.file)}
-        />
-      </div>
-    );
-  }
   const results: Record<Group, typeof source> = { source, artifact };
   return (
-    <div className={styles.groups}>
-      {picking && onAttachmentsChange && (
-        <FileLibrary
-          conversationId={conversationId}
-          existing={attachments}
-          onAttach={attachFiles}
-          onClose={() => setPicking(false)}
-        />
+    <>
+      {preview && (
+        <div className={styles.preview}>
+          <FilePreview {...preview} onBack={closePreview} onRetry={() => void openPreview(preview.file)} />
+        </div>
       )}
-      {GROUPS.map(([group, label]) => {
-        const query = results[group];
-        const rows = new Map<string, CloudFile>();
-        for (const page of query.data?.pages ?? []) {
-          for (const file of page.list) rows.set(file.id, file);
-        }
-        const files = [...rows.values()];
-        const shown = open[group] ? files : files.slice(0, 3);
-        const expanded = open[group];
-        return (
-          <section key={group} className={styles.group} aria-label={label}>
-            <header className={styles.heading}>
-              <h4 className={styles.label}>{label}</h4>
-              {group === "source" && onAttachmentsChange && (
-                <button
-                  type="button"
-                  className={styles.more}
-                  aria-label="从文件库添加来源"
-                  disabled={busy !== null}
-                  title="从文件库添加到当前草稿"
-                  onClick={() => setPicking(true)}
-                >
-                  <Plus aria-hidden="true" />
-                </button>
+      <div className={styles.groups} hidden={!!preview}>
+        {picking && onAttachmentsChange && (
+          <FileLibrary
+            conversationId={conversationId}
+            existing={attachments}
+            onAttach={attachFiles}
+            onClose={() => setPicking(false)}
+          />
+        )}
+        {GROUPS.map(([group, label]) => {
+          const query = results[group];
+          const rows = new Map<string, CloudFile>();
+          for (const page of query.data?.pages ?? []) {
+            for (const file of page.list) rows.set(file.id, file);
+          }
+          const files = [...rows.values()];
+          const shown = open[group] ? files : files.slice(0, 3);
+          const expanded = open[group];
+          return (
+            <section key={group} className={styles.group} aria-label={label}>
+              <header className={styles.heading}>
+                <h4 className={styles.label}>{label}</h4>
+                {group === "source" && onAttachmentsChange && (
+                  <IconButton
+                    type="button"
+                    aria-label="从文件库添加来源"
+                    disabled={busy !== null}
+                    title="从文件库添加到当前草稿"
+                    onClick={() => setPicking(true)}
+                  >
+                    <Plus aria-hidden />
+                  </IconButton>
+                )}
+              </header>
+              {query.isPending ? (
+                <p className={styles.status}>正在加载…</p>
+              ) : query.isError && !files.length ? (
+                <ManagementNotice tone="warning" actions={
+                  <Button type="button" variant="ghost" onClick={() => void query.refetch()}>重试</Button>
+                }>无法加载文件列表。</ManagementNotice>
+              ) : !files.length ? (
+                group === "artifact" && <p className={styles.status}>暂无产物</p>
+              ) : (
+                <ul className={styles.list}>
+                  {shown.map(file => {
+                    const Icon = fileIcon(file.name, file.kind);
+                    return (
+                      <li key={file.id} className={styles.row}>
+                        <Button type="button" variant="ghost" className={styles.file}
+                          title={file.name} aria-label={`预览 ${file.name}`} disabled={busy !== null}
+                          onClick={event => {
+                            previous.current = event.currentTarget;
+                            void openPreview(file);
+                          }}>
+                          <Icon aria-hidden />
+                          <span>
+                            <bdi>{file.name}</bdi>
+                            {expanded && (
+                              <small>{group === "source" ? "已附加到对话" : "生成文件"} · {formatBytes(file.sizeBytes)}</small>
+                            )}
+                          </span>
+                        </Button>
+                        <IconButton type="button" title="下载" aria-label={`下载 ${file.name}`}
+                          disabled={busy !== null} loading={busy === file.id}
+                          onClick={() => void download(file)}>
+                          <Download aria-hidden />
+                        </IconButton>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-            </header>
-            {query.isPending ? (
-              <p className={styles.status}>正在加载…</p>
-            ) : query.isError && !files.length ? (
-              <p className={styles.status} role="alert">
-                无法加载文件列表。
-                <button type="button" onClick={() => void query.refetch()}>
-                  重试
-                </button>
-              </p>
-            ) : !files.length ? (
-              group === "artifact" && <p className={styles.status}>暂无产物</p>
-            ) : (
-              <ul className={styles.list}>
-                {shown.map((file) => (
-                  <li key={file.id} className={styles.row}>
-                    <span className={styles.icon} aria-hidden="true">
-                      <FileIcon name={file.name} />
-                    </span>
-                    <button
-                      type="button"
-                      className={styles.file}
-                      title={file.name}
-                      disabled={busy !== null}
-                      aria-label={`预览 ${file.name}`}
-                      onClick={() => void openPreview(file)}
-                    >
-                      <bdi className={styles.name} title={file.name}>
-                        {file.name}
-                      </bdi>
-                      {expanded && group === "source" && (
-                        <small className={styles.caption}>已附加到对话</small>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.more}
-                      title="下载"
-                      disabled={busy !== null}
-                      aria-label={`下载 ${file.name}`}
-                      onClick={() => void download(file)}
-                    >
-                      {busy === file.id ? (
-                        <RefreshCw aria-hidden="true" />
-                      ) : (
-                        <Download aria-hidden="true" />
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className={styles.more}>
-              {(files.length > 3 || query.hasNextPage) && (
-                <button
-                  type="button"
-                  className={styles.more}
-                  disabled={busy !== null}
-                  aria-expanded={expanded}
-                  onClick={() =>
-                    setOpen((prev) => ({ ...prev, [group]: !prev[group] }))
-                  }
-                >
-                  {expanded ? "收起" : "查看全部"}
-                </button>
-              )}
-              {expanded && query.hasNextPage && (
-                <button
-                  type="button"
-                  className={styles.more}
-                  disabled={busy !== null || query.isFetchingNextPage}
-                  onClick={() => void query.fetchNextPage()}
-                >
-                  {query.isFetchingNextPage
-                    ? "加载中…"
-                    : query.isFetchNextPageError
-                      ? "加载失败，重试"
-                      : "加载更多"}
-                </button>
-              )}
-            </div>
-            {group === "source" && (
-              <div className={styles.tools}>
-                {toolSources}
-                {query.isSuccess && !files.length && (
-                  <p className={styles.status}>暂无来源</p>
+              <div className={styles.more}>
+                {(files.length > 3 || query.hasNextPage) && (
+                  <Button type="button" variant="ghost"
+                    disabled={busy !== null}
+                    aria-expanded={expanded}
+                    onClick={() =>
+                      setOpen((prev) => ({ ...prev, [group]: !prev[group] }))
+                    }
+                  >
+                    {expanded ? "收起" : "查看全部"}
+                  </Button>
+                )}
+                {expanded && query.hasNextPage && (
+                  <Button type="button" variant="ghost"
+                    disabled={busy !== null}
+                    loading={query.isFetchingNextPage}
+                    onClick={() => void query.fetchNextPage()}
+                  >
+                    {query.isFetchingNextPage
+                      ? "加载中…"
+                      : query.isFetchNextPageError
+                        ? "加载失败，重试"
+                        : "加载更多"}
+                  </Button>
                 )}
               </div>
-            )}
-          </section>
-        );
-      })}
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
-    </div>
+              {group === "source" && (
+                <div className={styles.tools}>
+                  {toolSources}
+                  {query.isSuccess && !files.length && (
+                    <p className={styles.status}>暂无来源</p>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+        {error && <ManagementNotice tone="warning">{error}</ManagementNotice>}
+      </div>
+    </>
   );
 }

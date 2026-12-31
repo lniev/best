@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext } from "react";
 import {
   CircleAlert,
   CircleCheck,
@@ -7,7 +7,8 @@ import {
   Cloud,
 } from "lucide-react";
 import type { ChatMessage } from "@best/contracts";
-import { WorkspaceApiContext } from "../../api";
+import { PanelFacts, PanelSteps, ToolPanel } from "../../_components/tool-panel";
+import { useCloudViewer } from "../_hooks/use-cloud-viewer";
 import { answerBlocks } from "../_lib/activity-groups";
 import type { ChatViewProps } from "../_lib/chat-view";
 import { activityDetails } from "./activity-details";
@@ -19,6 +20,7 @@ import inspector from "./inspector.module.css";
 import styles from "./file-library/summary-files.module.css";
 
 type Props = {
+  panelId?: string;
   view: "info" | "progress";
   chat: Pick<
     ChatViewProps,
@@ -96,7 +98,7 @@ function Progress({
             : "暂无执行记录"}
       </p>
       {!!steps.length && (
-        <ol className={inspector.steps} aria-label="执行步骤">
+        <PanelSteps>
           {steps.map(({ id, label, activity }) => {
             const { duration, error } = activityDetails(activity);
             return (
@@ -108,7 +110,7 @@ function Progress({
               </li>
             );
           })}
-        </ol>
+        </PanelSteps>
       )}
       {queued > 0 && <p className={inspector.note}>{queued} 条消息等待发送</p>}
     </>
@@ -116,26 +118,15 @@ function Progress({
 }
 
 export const CloudInspectorBlocked = createContext(false);
-const noSubscription = () => () => {};
 
-export function CloudInspector({ chat, view }: Props) {
+export function CloudInspector({ chat, view, panelId }: Props) {
   const blockedForPrivacy = useContext(CloudInspectorBlocked);
-  const api = useContext(WorkspaceApiContext);
-  const readUser = () => api?.auth.getSnapshot().user?.id;
-  const userId = useSyncExternalStore(
-    api?.auth.subscribe ?? noSubscription,
-    readUser,
-    readUser,
-  );
-  if (blockedForPrivacy || (api && String(userId) !== chat.userId)) {
+  const { api, current } = useCloudViewer(chat.userId);
+  if (blockedForPrivacy || !current) {
     return (
-      <section
-        role="tabpanel"
-        aria-label={view === "info" ? "摘要" : "执行进度"}
-        className={inspector.body}
-      >
+      <ToolPanel id={panelId} label={view === "info" ? "摘要" : "执行进度"}>
         <p className={inspector.note}>当前无法查看会话详情。</p>
-      </section>
+      </ToolPanel>
     );
   }
   const {
@@ -189,11 +180,10 @@ export function CloudInspector({ chat, view }: Props) {
       : "";
 
   return (
-    <section
+    <ToolPanel
       key={JSON.stringify([chat.userId, conversationId, view])}
-      role="tabpanel"
-      aria-label={view === "info" ? "摘要" : "执行进度"}
-      className={inspector.body}
+      id={panelId}
+      label={view === "info" ? "摘要" : "执行进度"}
     >
       {loading ? (
         <p role="status">正在读取会话…</p>
@@ -231,10 +221,10 @@ export function CloudInspector({ chat, view }: Props) {
             </h3>
             <span className={inspector.engine}>
               <Cloud size={15} aria-hidden />
-              Best Cloud
+              Everon Cloud
             </span>
           </div>
-          <dl className={`${inspector.facts} ${styles.details}`}>
+          <PanelFacts>
             {used && (
               <>
                 <dt>
@@ -273,7 +263,7 @@ export function CloudInspector({ chat, view }: Props) {
                 </dd>
               </>
             )}
-          </dl>
+          </PanelFacts>
           {answer && usage && (
             <section className={styles.usage}>
               <ContextUsageStats usage={usage} managed />
@@ -281,6 +271,6 @@ export function CloudInspector({ chat, view }: Props) {
           )}
         </>
       )}
-    </section>
+    </ToolPanel>
   );
 }

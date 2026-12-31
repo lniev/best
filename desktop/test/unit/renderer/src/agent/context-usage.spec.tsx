@@ -90,6 +90,13 @@ function controls(
 }
 
 describe("context meter", () => {
+  it("keeps the displayed model's usage during verification without enabling compaction", () => {
+    const { popover, send } = controls({ model: undefined, displayModelId: "m" });
+    expect(popover.usage).toEqual(usage);
+    expect(popover.compact).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("uses the current model's latest reading without summing cumulative totals", () => {
     const history = [
       turn({ usage: { ...usage, total: 12 } }),
@@ -130,6 +137,14 @@ describe("context meter", () => {
     const pending = renderToStaticMarkup(<ContextUsageStats usage={{ used: 400, window: 1000 }} popup measuring />);
     expect(pending).toContain("等待模型输出");
     expect(pending).not.toContain("0 tok/s");
+  });
+
+  it("includes reported reasoning in both views without adding it or cached tokens to the turn total", () => {
+    const counts = { input: 2000, output: 520, total: 2520, cached: 880, reasoning: 270, scope: "turn" as const };
+    for (const popup of [true, false]) {
+      const html = renderToStaticMarkup(<ContextUsageStats usage={counts} popup={popup} />);
+      expect(html).toMatch(/本轮消耗.*2,520.*输入.*2,000.*输出.*520.*推理.*270.*缓存命中.*880/);
+    }
   });
 
   it("marks a previous reading while a new turn is running and hides old speed", () => {

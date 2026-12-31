@@ -16,25 +16,26 @@ import {
   Cable,
   Cpu,
   MessageSquarePlus,
-  ListPlus,
   Layers,
   ListChecks,
   Mail,
   RefreshCw,
   Undo2,
-  X,
 } from "lucide-react";
 import { usePromptSuggestion } from "../_hooks/use-prompt-suggestion";
 import { usageCommand, useCloudContext } from "./cloud-context";
 import { ContextUsagePopover } from "./context-usage";
 import type { Command } from "./cloud-context/picker";
+import { Button, IconButton } from "@best/ui/button";
+import { FeedbackState } from "../../_components/feedback";
+import { ChatQueue } from "./chat-queue";
 import { ChatInput, ChatTextArea } from "./chat-input";
 import { useSkillPicker } from "../_hooks/use-skill-picker";
 import type { ChatViewProps } from "../_lib/chat-view";
 import { Welcome } from "./best-brand";
 import { ChatModelControl } from "./chat-model";
 import { SkillPicker } from "./skill-picker";
-import { ChatToolPicker, SelectedTools } from "./chat-tool-picker";
+import { ChatToolPicker, ComposerChip, SelectedTools } from "./chat-tool-picker";
 import { ChatConfirmation } from "./chat-confirmation";
 import {
   CloudComputerPicker,
@@ -309,13 +310,6 @@ export function ChatComposer({
     !loadingMessages &&
     (!!draft.trim() || attachments.length > 0);
 
-  useLayoutEffect(() => {
-    const field = input.current;
-    if (!field || CSS.supports("field-sizing", "content")) return;
-    field.style.setProperty("height", "auto");
-    field.style.setProperty("height", `${field.scrollHeight}px`);
-  }, [draft, input, welcome]);
-
   function submit() {
     if (composing.current) return;
     if (readyToQueue) queue?.enqueue();
@@ -353,35 +347,13 @@ export function ChatComposer({
       context.pending
     ),
   });
-  function keyDown(
-    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) {
-    if (
-      event.nativeEvent.isComposing ||
-      event.keyCode === 229 ||
-      composing.current
-    )
-      return;
-    if (
-      event.currentTarget === input.current &&
-      !picker.search &&
-      context.onKeyDown(event as KeyboardEvent<HTMLTextAreaElement>)
-    )
-      return;
-    if (
-      event.currentTarget === input.current &&
-      !picker.search &&
-      !context.menuOpen &&
-      prediction.onKeyDown(event as KeyboardEvent<HTMLTextAreaElement>)
-    )
-      return;
-    if (event.shiftKey && event.currentTarget === input.current) return;
-    if (picker.handleKey(event.key, event.repeat)) {
+  function skillKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current)
+      return false;
+    const handled = picker.handleKey(event.key, event.repeat);
+    if (handled || (event.key === "Enter" && event.currentTarget !== input.current))
       event.preventDefault();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      if (!event.repeat && event.currentTarget === input.current) submit();
-    }
+    return handled;
   }
 
   return (
@@ -393,25 +365,18 @@ export function ChatComposer({
       <div className={styles.column}>
         {welcome && <Welcome />}
         {error && (
-          <div role="alert" className={styles.alert}>
-            <span>{error}</span>
-            {tools?.pluginExpired && tools.choose ? (
-              <button
-                type="button"
-                onClick={() => {
-                  tools.choose?.(tools.selected);
-                  input.current?.focus({ preventScroll: true });
-                }}
-              >
-                本轮不用插件
-              </button>
+          <FeedbackState compact tone="error" title={error} actions={
+            tools?.pluginExpired && tools.choose ? (
+              <Button type="button" variant="outline" onClick={() => {
+                tools.choose?.(tools.selected);
+                input.current?.focus({ preventScroll: true });
+              }}>本轮不用插件</Button>
             ) : (
-              <button onClick={onReload} disabled={loadingMessages || sending}>
-                <RefreshCw aria-hidden />
-                重新加载
-              </button>
-            )}
-          </div>
+              <Button type="button" variant="outline" onClick={onReload} disabled={loadingMessages || sending}>
+                <RefreshCw aria-hidden />重新加载
+              </Button>
+            )
+          } />
         )}
         {confirmation && (
           <ChatConfirmation
@@ -422,44 +387,17 @@ export function ChatComposer({
           />
         )}
         {queue && (
-          <div className={styles.queue}>
-            {queue.items.map((item, i) => (
-              <div key={item.id}>
-                <ListPlus />
-                <bdi>{item.content}</bdi>
-                <small className={styles.queuedModel} title={item.model.name}>
-                  {item.model.name}
-                </small>
-                <button
-                  type="button"
-                  aria-label={"取消排队 " + (i + 1)}
-                  onClick={() => queue.cancel(item.id)}
-                >
-                  <X />
-                </button>
-              </div>
-            ))}
-            <div>
-              <span>回答结束后按顺序发送 · {queue.items.length}/10</span>
-              <button
-                type="button"
-                disabled={!readyToQueue}
-                onClick={queue.enqueue}
-              >
-                排队发送
-              </button>
-            </div>
-          </div>
+          <ChatQueue
+            items={queue.items.map(item => ({ id: item.id, text: item.content, detail: item.model.name }))}
+            cancel={queue.cancel}
+            limit={10}
+          />
         )}
         {mixed && (
-          <div role="alert" className={styles.alert}>
-            附件与工具不能同时发送，请移除其中一项。
-          </div>
+          <FeedbackState compact tone="warning" role="alert" title="附件与工具不能同时发送，请移除其中一项。" />
         )}
         {computerConflicts && (
-          <div role="alert" className={styles.alert}>
-            操作电脑不能与插件、工具或手选技能一起发送，请移除其中一项。
-          </div>
+          <FeedbackState compact tone="warning" role="alert" title="操作电脑不能与插件、工具或手选技能一起发送，请移除其中一项。" />
         )}
         {projectFiles && (
           <div className={styles.projectFiles}>
@@ -472,7 +410,7 @@ export function ChatComposer({
                   ? "本轮不访问项目文件"
                   : "云端可搜索并读取项目文件（只读）"}
             </span>
-            <button
+            <Button variant="outline" size="sm"
               type="button"
               aria-label={`本会话允许云端只读访问项目 ${projectFiles.name}`}
               aria-pressed={projectFiles.enabled}
@@ -480,7 +418,7 @@ export function ChatComposer({
               onClick={projectFiles.toggle}
             >
               {projectFiles.enabled ? "关闭" : "开启"}
-            </button>
+            </Button>
           </div>
         )}
         <form
@@ -516,7 +454,7 @@ export function ChatComposer({
           <ChatInput
             sending={sending && !readyToQueue}
             canSend={canSend || readyToQueue}
-            canStop={canStop && !readyToQueue}
+            canStop={canStop}
             submitLabel={readyToQueue ? "加入队列" : undefined}
             onStop={onStop}
             controls={
@@ -563,18 +501,8 @@ export function ChatComposer({
                     }}
                   />
                 )}
-                {canStop && readyToQueue && (
-                  <button
-                    type="button"
-                    aria-label="停止生成"
-                    onClick={onStop}
-                    className={styles.skills}
-                  >
-                    停止
-                  </button>
-                )}
                 {turnControl && (
-                  <button
+                  <IconButton
                     type="button"
                     aria-label={
                       turnControl.action === "background"
@@ -586,7 +514,6 @@ export function ChatComposer({
                         ? "转入后台运行，服务重启后从已保存进度继续"
                         : "停止后台任务"
                     }
-                    className={styles.skills}
                     disabled={turnControl.pending}
                     onClick={turnControl.run}
                   >
@@ -595,7 +522,7 @@ export function ChatComposer({
                     ) : (
                       <CircleStop aria-hidden />
                     )}
-                  </button>
+                  </IconButton>
                 )}
               </>
             }
@@ -609,23 +536,18 @@ export function ChatComposer({
               />
             )}
             {skill && (
-              <button
-                type="button"
-                className={styles.skillTag}
-                aria-label={`移除技能：${skill.name}`}
-                title={skill.name}
-                onClick={() => {
+              <ComposerChip
+                icon={Layers}
+                label={skill.name}
+                removeLabel={`移除技能：${skill.name}`}
+                onRemove={() => {
                   onSkillChange(null);
                   picker.close();
                 }}
-              >
-                <Layers aria-hidden />
-                <bdi>{skill.name}</bdi>
-                <X aria-hidden />
-              </button>
+              />
             )}
             {onRecoverDraft && !picker.search && (
-              <button
+              <Button variant="outline"
                 type="button"
                 className={styles.skillTag}
                 onClick={() => {
@@ -635,14 +557,12 @@ export function ChatComposer({
               >
                 <Undo2 aria-hidden />
                 恢复上次输入
-              </button>
+              </Button>
             )}
             <ChatTextArea
               {...context.textareaProps}
               ref={input}
-              rows={1}
               value={draft}
-              autoComplete="off"
               aria-label="消息内容"
               aria-controls={
                 picker.slash
@@ -666,7 +586,6 @@ export function ChatComposer({
                       ? "输入文字，按 Enter 排队发送"
                       : "继续提问，/ 查看命令")
               }
-              enterKeyHint="enter"
               onChange={(event) => {
                 const value = event.target.value;
                 if (picker.search)
@@ -694,17 +613,22 @@ export function ChatComposer({
                 context.textareaProps.onFocus(event);
                 if (picker.search?.mode === "button") picker.close();
               }}
-              onKeyDown={keyDown}
+              onShortcut={event => {
+                if (!picker.search && context.onKeyDown(event)) return true;
+                if (!picker.search && !context.menuOpen && prediction.onKeyDown(event)) return true;
+                return !event.shiftKey && skillKeyDown(event);
+              }}
+              onSend={submit}
             />
             {picker.search && (
-              <SkillPicker picker={picker} onKeyDown={keyDown} />
+              <SkillPicker picker={picker} onKeyDown={skillKeyDown} />
             )}
           </ChatInput>
         </form>
         {welcome && (
           <div className={styles.ideas} role="group" aria-label="示例问题">
             {suggestions.map(({ icon: Icon, title, prompt }) => (
-              <button
+              <Button variant="outline"
                 type="button"
                 key={title}
                 onClick={() => {
@@ -719,7 +643,7 @@ export function ChatComposer({
               >
                 <Icon aria-hidden />
                 {title}
-              </button>
+              </Button>
             ))}
           </div>
         )}

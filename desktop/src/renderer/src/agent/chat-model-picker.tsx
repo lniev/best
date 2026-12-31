@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import type { LocalAgentInfo, LocalSnapshot } from "@best/desktop-sdk";
 import type { createAgentClient } from "./client";
 import type { ModelOptions } from "./model-options";
+import type { ModelLabels } from "./model-labels";
 import { ModelPicker, type ModelChoice } from "./model-picker";
 
 type Client = ReturnType<typeof createAgentClient>;
@@ -11,15 +12,20 @@ export const ModelCatalog = createContext<{
   send: Client["send"];
   reads: ReturnType<Client["snapshot"]>["modelReads"];
   listing: boolean;
-
+  labels?: ModelLabels;
   snapshot: LocalSnapshot;
 } | null>(null);
+
+export function useModelLabels() {
+  return useContext(ModelCatalog)?.labels;
+}
 
 type Props = {
   side?: boolean;
   agent?: LocalAgentInfo;
   models: ModelChoice[];
   model?: ModelChoice;
+  displayName?: string;
   disabled: boolean;
   options: ModelOptions;
   configure(next: ModelOptions): void;
@@ -32,6 +38,7 @@ export function ChatModelPicker({
   side,
   models,
   model,
+  displayName,
   disabled,
   options,
   configure,
@@ -48,7 +55,8 @@ export function ChatModelPicker({
     snapshot.tasks.some(
       (t) => t.status === "running" || t.status === "waiting",
     );
-  const refreshing = !!(listing || reads?.has(agent.id));
+  // Only explicit refreshes need a visible progress indicator.
+  const refreshing = listing || reads?.get(agent.id)?.automatic === false;
   const forModel =
     agent.id === "kimi" && model && model.id !== "default" && agent.modelsLoaded
       ? model.id
@@ -91,6 +99,7 @@ export function ChatModelPicker({
       agentId={agent.id}
       models={models}
       model={model}
+      displayName={displayName}
       agents={agents}
       chooseAgent={
         chooseAgent &&

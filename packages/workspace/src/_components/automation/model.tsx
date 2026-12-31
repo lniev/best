@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { IconButton } from "@best/ui/button";
 import {
   Activity,
   BookOpen,
@@ -155,41 +156,6 @@ export function SymbolBox({ kind, plain = false }: { kind: Kind; plain?: boolean
     </span>
   );
 }
-export function IconButton({
-  label,
-  Icon,
-  disabled,
-  onClick,
-  pressed,
-}: {
-  label: string;
-  Icon: LucideIcon;
-  disabled?: boolean;
-  onClick: () => void;
-  pressed?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className={css.icon}
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={pressed}
-    >
-      <Icon size={16} aria-hidden />
-    </button>
-  );
-}
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className={css.empty}>
-      <strong>{title}</strong>
-      {children}
-    </div>
-  );
-}
 export function Heading({
   title,
   count,
@@ -212,9 +178,8 @@ export function StarButton({ run }: { run: AutomationRun }) {
   const { api, send } = useBoard();
   const label = run.starred ? "取消收藏" : "收藏本期";
   return (
-    <button
+    <IconButton
       type="button"
-      className={css.icon}
       disabled={api.busy}
       aria-pressed={run.starred}
       title={label}
@@ -222,6 +187,6 @@ export function StarButton({ run }: { run: AutomationRun }) {
       onClick={() => void send({ op: "mark", id: run.id, starred: !run.starred })}
     >
       <Star size={16} fill={run.starred ? "currentColor" : "none"} aria-hidden />
-    </button>
+    </IconButton>
   );
 }

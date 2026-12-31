@@ -1,10 +1,9 @@
 :host {
   display: block;
-  color: var(--fg);
-  font: 14px/1.55 var(--font-system-sans);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-body);
   min-width: 0;
   overflow-wrap: anywhere;
-  --quiet: color-mix(in srgb, var(--mut) 80%, var(--fg));
 }
 :host([data-best-local="tasks"]) {
   flex: 1;
@@ -13,7 +12,7 @@
   overscroll-behavior: contain;
 }
 :host([data-best-local="tasks"]) .local {
-  padding: 16px;
+  padding: var(--ev-space-4);
 }
 *,
 *::before,
@@ -30,36 +29,35 @@ ul {
 }
 .local {
   container-type: inline-size;
-  padding-block: 6px 24px;
+  padding-block: 6px var(--ev-space-6);
 }
 .local > * + * {
-  margin-top: 12px;
+  margin-top: var(--ev-space-3);
 }
 .local h2 {
-  font-size: 17px;
-  font-weight: 600;
+  font: var(--ev-type-section);
 }
 .local > h2 {
   margin-top: 28px;
 }
 .local h3 {
-  font-size: 15px;
+  font: var(--ev-type-body);
   font-weight: 600;
 }
 .local small,
 .local p {
-  font-size: 13px;
-  color: var(--quiet);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
 }
 .local ul {
   list-style: none;
-  border-block: 1px solid var(--line);
+  border-block: 1px solid var(--ev-border-default);
 }
 .local li {
-  padding: 16px 0;
+  padding: var(--ev-space-4) 0;
 }
 .local li.service {
-  padding-block: 12px;
+  padding-block: var(--ev-space-3);
 }
 .local .service h3 {
   font-size: 14px;
@@ -68,90 +66,56 @@ ul {
   font-size: 12px;
 }
 .local .service [role="status"] {
-  margin-top: 4px;
-  color: var(--fg);
+  margin-top: var(--ev-space-1);
+  color: var(--ev-text-primary);
 }
 .local .service [role="status"] span {
-  color: var(--quiet);
+  color: var(--ev-text-secondary);
 }
 .local .service header > div {
   min-width: 0;
   flex: 1 1 190px;
 }
 .local li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ev-border-default);
 }
 .local header,
 .buttons {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--ev-control-gap);
 }
 .local header {
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--ev-space-3);
 }
 .local li > .buttons {
   margin-top: 10px;
 }
-button {
-  border: 0;
-  cursor: pointer;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-button:focus-visible {
-  outline: 2px solid var(--mut);
-  outline-offset: 2px;
-}
-.local button {
-  min-height: 32px;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 5px 11px;
-  border-radius: 8px;
-  background: var(--side);
-  border: 1px solid var(--line);
-}
-.local button:not(.primary):enabled:hover {
-  background: var(--sel);
-}
-.local button.primary {
-  background: var(--fg);
-  color: var(--base);
-}
-.local button.primary:enabled:hover {
-  opacity: 0.86;
-}
-.local .danger {
-  color: color-mix(in srgb, #e64848 65%, var(--fg));
+.local input[type="search"] {
+  width: min(100%, 264px);
 }
 .notice {
-  padding: 16px;
-  background: var(--side);
-  border-radius: 10px;
+  padding: var(--ev-space-4);
+  background: var(--ev-surface-subtle);
+  border-radius: var(--ev-radius-panel);
 }
 .notice button {
   margin-left: 10px;
 }
 progress {
-  margin-top: 12px;
-  accent-color: var(--fg);
+  margin-top: var(--ev-space-3);
+  accent-color: var(--ev-progress);
   width: 100%;
-  height: 6px;
+  height: var(--ev-space-1);
 }
 .viewer {
   display: flex;
   flex-direction: column;
   height: clamp(280px, 63dvh, 870px);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-panel);
   overflow: hidden;
 }
 :host([data-best-local="tasks"]) .viewer {
@@ -160,9 +124,7 @@ progress {
   border-radius: 0;
 }
 @container (max-width:350px) {
-  .local button {
-    min-height: 36px;
-  }
+
   .local header > div {
     min-width: 0;
   }
@@ -171,4 +133,19 @@ progress {
 :host([data-best-local="tasks"]) .mount {
   min-height: 0;
   height: 100%;
+}
+
+.local [data-task-row] { padding-block: var(--ev-space-4); }
+.local [data-task-row] header > div:first-child {
+  min-width: 0;
+  flex: 1 1 166px;
+}
+.local [data-task-row] p { font-variant-numeric: tabular-nums; }
+.local [data-state="succeeded"] p { color: var(--ev-success); }
+.local [data-state="running"] p { color: var(--ev-progress); }
+.local [data-state="failed"] p { color: var(--ev-danger); }
+.local :is([data-state="pending"], [data-state="interrupted"]) p { color: var(--ev-warning); }
+@container (width < 320px) {
+  .local [data-task-row] { padding-block: var(--ev-space-3); }
+  .local [data-task-row] button { padding-inline: var(--ev-space-2); }
 }

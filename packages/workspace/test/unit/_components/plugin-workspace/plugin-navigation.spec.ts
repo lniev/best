@@ -11,6 +11,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
+import { Button, IconButton } from "@best/ui/button";
 import { createRoot } from "react-dom/client";
 import type { PluginManagement } from "../../../../src/_components/plugins/plugin-management";
 import { environment } from "../../_hooks/plugin-workspace.fixture";
@@ -68,7 +69,7 @@ test("selecting a pin clears its modal in the first commit that mounts the view"
       if (!isValidElement<Control>(child)) return;
       const props = child.props;
       if (child.type === "dialog" && props.ref) props.ref.current = dialog;
-      if (child.type === "button" && props.onClick) {
+      if ((child.type === Button || child.type === IconButton) && props.onClick) {
         if (props.ref && props["aria-label"] === "固定应用与排序") {
           props.ref.current = manage;
           edit = props.onClick;

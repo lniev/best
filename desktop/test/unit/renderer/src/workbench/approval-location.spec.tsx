@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { LocalTask, LocalSnapshot } from "@best/desktop-sdk";
 import { approvalLocation } from "../../../../../src/renderer/src/workbench/approval-location";
 import {
@@ -142,4 +142,27 @@ it("binds each choice to a live ID and suppresses session access when the reques
   expect(networked).toContain('data-approval-choice="session"');
   expect(networked).toContain('data-approval-choice="once"');
   expect(networked.match(/data-approval-id="live"/g)).toHaveLength(3);
+});
+
+it("shows the remaining host deadline and disables stale decisions without submitting one", () => {
+  const send = vi.fn();
+  const render = (expiresAt: number) => renderToStaticMarkup(
+    <LiveApproval.Provider value={{ ...request, expiresAt }}>
+      <TaskApproval task={task} disabled={false} send={send} />
+    </LiveApproval.Provider>,
+  );
+  vi.useFakeTimers();
+  try {
+    const expiresAt = Date.now() + 300_000;
+    expect(render(expiresAt)).toContain("5:00 后失效");
+    vi.advanceTimersByTime(276_000);
+    expect(render(expiresAt)).toContain("0:24 后失效");
+    vi.advanceTimersByTime(24_000);
+    const expired = render(expiresAt);
+    expect(expired).toContain("审批已超时");
+    expect(expired.match(/<button[^>]*disabled/g)).toHaveLength(3);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

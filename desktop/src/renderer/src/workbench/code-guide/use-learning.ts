@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LocalAgentBridge, LocalSnapshot } from "@best/desktop-sdk";
 import type { GuideLearningRequest, GuideOverview, GuideSettings } from "@best/contracts";
+import type { LearningSession as ReaderSession } from "@best/workspace/code-guide";
+import { prerequisitePlan } from "../../../../shared/prerequisites";
 
-export interface LearningSession {
-  overview?: GuideOverview;
-  pending: boolean;
-  error?: string;
-  refresh(): void;
+export interface LearningSession extends ReaderSession {
   settings(value: GuideSettings): Promise<GuideOverview | undefined>;
-  rate(request: Extract<GuideLearningRequest, { op: "rate" }>): Promise<GuideOverview | undefined>;
   edit(request: Extract<GuideLearningRequest, { op: "merge" | "split" }>): Promise<boolean>;
 }
 
@@ -215,7 +212,7 @@ export function useLearning(bridge: LocalAgentBridge, projectId: string, enabled
   const pending = show ? view.pending : false;
   const error = show ? view.error : undefined;
   return useMemo(
-    () => ({ overview, pending, error, refresh, settings, rate, edit }),
+    () => ({ overview, pending, error, refresh, settings, rate, edit, prerequisitePlan }),
     [overview, pending, error, refresh, settings, rate, edit],
   );
 }

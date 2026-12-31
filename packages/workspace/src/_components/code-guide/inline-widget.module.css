@@ -1,0 +1,68 @@
+/* CodeMirror measures each block in the document flow, below the annotated line. */
+.root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--ev-space-1) var(--ev-space-3);
+  background: var(--ev-surface-sidebar);
+  border-inline-start: 2px solid var(--ev-border-strong);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-control);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+.root * { min-width: 0; }
+.root[data-selected="true"] {
+  background: color-mix(in srgb, var(--ev-warning) 7%, var(--ev-surface-canvas));
+  border-color: var(--ev-warning);
+}
+.head, .summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-2);
+}
+.summary, .detailSummary, .ask {
+  min-height: var(--ev-button-height);
+  border: none;
+  background: transparent;
+  color: inherit;
+  border-radius: var(--ev-radius-row);
+  cursor: pointer;
+}
+.summary { flex: 1; text-align: start; padding: 0; }
+.summary:hover, .detailSummary:hover, .ask:hover { background: var(--ev-surface-hover); }
+.root :is(button, summary):focus-visible { outline: var(--ev-focus-width) solid var(--ev-focus); }
+.arrow {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: var(--ev-space-1);
+  border-inline-end: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--ev-motion-fast);
+}
+.root[data-expanded="true"] .arrow { transform: rotate(45deg); }
+.lines, .seq, .ask { flex: none; font: var(--ev-type-caption); }
+.lines, .seq { color: var(--ev-text-secondary); font-variant-numeric: tabular-nums; }
+.title { font-weight: 600; }
+.ask { padding-inline: var(--ev-space-1); color: var(--ev-link); }
+.body, .detailBody {
+  font: var(--ev-type-body);
+  color: var(--ev-text-body);
+  white-space: pre-wrap;
+  padding-block: var(--ev-space-1) var(--ev-space-2);
+}
+.detail { border-top: 1px solid var(--ev-border-default); }
+.detailSummary { font: var(--ev-type-caption); padding-block: var(--ev-space-1); color: var(--ev-link); }
+@container guide (width < 520px) {
+  .root { padding-inline: var(--ev-space-2); }
+  .head, .summary { gap: var(--ev-space-1); }
+  .seq { display: none; }
+  .lines { margin-inline-start: auto; }
+}
+@container guide (width < 340px) {
+  .lines { display: none; }
+}

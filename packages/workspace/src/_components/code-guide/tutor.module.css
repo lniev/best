@@ -1,0 +1,74 @@
+.root,
+.body,
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ev-space-2);
+  min-width: 0;
+}
+.root {
+  color: var(--ev-text-body);
+  font: var(--ev-type-body);
+  overflow-wrap: anywhere;
+}
+.root[aria-label="渐进式讲解"] {
+  border-block: 1px solid var(--ev-border-default);
+  padding-block: var(--ev-space-3);
+}
+.bar,
+.helpRow,
+.meta,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ev-control-gap);
+}
+.bar,
+.meta { justify-content: space-between; }
+.meta { font-variant-numeric: tabular-nums; }
+.block { gap: var(--ev-space-1); }
+.reason,
+.muted,
+.hint,
+.warn {
+  margin: 0;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.warn { color: var(--ev-warning); }
+.actions .hint { flex: 1 1 100%; }
+.label {
+  margin: 0;
+  font: var(--ev-type-control);
+  font-weight: 600;
+  color: var(--ev-text-primary);
+}
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.list {
+  margin: 0;
+  padding-inline-start: var(--ev-space-5);
+  list-style: disc;
+}
+.list > li + li { margin-block-start: var(--ev-space-1); }
+.prompt {
+  margin: 0;
+  color: var(--ev-text-primary);
+  font: var(--ev-type-section);
+}
+.help {
+  margin: 0;
+  padding: var(--ev-space-2) var(--ev-space-3);
+  border-inline-start: 2px solid var(--ev-info);
+  background: var(--ev-surface-subtle);
+}
+.textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 240px;
+  resize: vertical;
+}

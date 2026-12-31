@@ -63,7 +63,7 @@ export function projectDrafts(drafts: ReadonlyMap<string, string>): ProjectSessi
       kind: "draft",
       agentId: "cloud",
       projectId,
-      title: "Best Cloud · 新对话" + (index > 1 ? " " + index : ""),
+      title: "Everon Cloud · 新对话" + (index > 1 ? " " + index : ""),
     };
   });
 }

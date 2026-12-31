@@ -1,9 +1,23 @@
 import type { ReactNode } from "react";
 import type { MessagePart } from "@best/contracts";
+import { CircleAlert } from "lucide-react";
+import styles from "./chat.module.css";
 
 type Kind = MessagePart["type"];
 type Of<K extends Kind> = Extract<MessagePart, { type: K }>;
 type Activity = Of<"tool" | "reasoning" | "todo-list">;
+
+export function MessageNotice({ level, children }: {
+  level?: Of<"notice">["level"];
+  children: ReactNode;
+}) {
+  return (
+    <p className={styles.partNotice} data-level={level}>
+      {level === "error" && <CircleAlert aria-label="错误" />}
+      {children}
+    </p>
+  );
+}
 
 // Capabilities come from the hosting chat. In particular no persisted part
 // can inject a component, request approval, undo files or open a local path.
@@ -39,15 +53,19 @@ function render(part: MessagePart, group: MessagePart[], slots: PartRenderers) {
   }
 }
 
-export function MessageParts({ parts, renderers }: {
+export function MessageParts({ parts, renderers, isolate }: {
   parts: readonly MessagePart[];
   renderers: PartRenderers;
+  /** Keep a dedicated inline activity separate from adjacent tool groups. */
+  isolate?: (part: MessagePart) => boolean;
 }) {
   const rows: ReactNode[] = [];
   for (let i = 0; i < parts.length;) {
     const first = parts[i];
     const start = i++;
-    while (i < parts.length && adjacent(first, parts[i])) i++;
+    if (!isolate?.(first)) {
+      while (i < parts.length && adjacent(first, parts[i]) && !isolate?.(parts[i])) i++;
+    }
     const group = parts.slice(start, i);
     const body = render(first, group, renderers);
     if (body == null || body === false) continue;

@@ -1,0 +1,50 @@
+.pane {
+  --inset: var(--ev-space-3);
+  height: 100%;
+  min-height: 0;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+}
+/* Reserve the same gutter as the local side chat without narrowing the composer. */
+.pane [data-slot="message-scroller"]:has(> [data-turn-rail]) [data-slot="message-scroller-viewport"] {
+  padding-inline-start: var(--ev-space-6);
+}
+.header,
+.actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--ev-space-2) var(--ev-space-3);
+  gap: var(--ev-control-gap);
+  font: var(--ev-type-control);
+}
+.header {
+  border-bottom: 1px solid var(--ev-border-default);
+  overflow-wrap: anywhere;
+}
+.header strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.header span,
+.empty {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.note {
+  flex-basis: 100%;
+}
+.header [role="alert"] { color: var(--ev-danger); }
+.empty {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--ev-space-4);
+}
+.actions {
+  border-top: 1px solid var(--ev-border-default);
+}

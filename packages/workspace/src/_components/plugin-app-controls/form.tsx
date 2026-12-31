@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@best/ui/button";
+import { Input } from "@best/ui/input";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { PluginAppFields, PreparePluginAppRead } from "@best/contracts";
 import {
   blank,
@@ -16,9 +18,10 @@ type InputProps = {
   value: Draft;
   update(value: Draft): void;
   invalid?: string;
+  errorId: string;
 };
 
-function Entry({ field, path, value, update, invalid }: InputProps) {
+function Entry({ field, path, value, update, invalid, errorId }: InputProps) {
   if (field.type === "object") {
     if (typeof value !== "object" || Array.isArray(value)) return null;
     const entries = Object.entries(field.properties ?? {});
@@ -51,6 +54,7 @@ function Entry({ field, path, value, update, invalid }: InputProps) {
                   path={name}
                   value={value[key]}
                   invalid={invalid}
+                  errorId={errorId}
                   update={(next) => update({ ...value, [key]: next })}
                 />
               )}
@@ -75,26 +79,28 @@ function Entry({ field, path, value, update, invalid }: InputProps) {
               path={path + "[" + (i + 1) + "]"}
               value={item}
               invalid={invalid}
+              errorId={errorId}
               update={(next) =>
                 update(value.map((old, index) => (index === i ? next : old)))
               }
             />
-            <button
+            <Button variant="outline"
               type="button"
               onClick={() => update(value.filter((_, index) => index !== i))}
             >
               移除第 {i + 1} 项
-            </button>
+            </Button>
           </div>
         ))}
-        <button
+        <Button variant="outline"
           type="button"
           aria-invalid={invalid === path}
+          aria-describedby={invalid === path ? errorId : undefined}
           disabled={value.length >= max}
           onClick={() => update([...value, blank(field.items)])}
         >
           添加一项
-        </button>
+        </Button>
       </fieldset>
     );
   }
@@ -111,11 +117,12 @@ function Entry({ field, path, value, update, invalid }: InputProps) {
         <bdi>{path}</bdi> · {fieldHint(field)}
       </span>
       {choices ? (
-        <select
+        <select className="ev-field"
           autoComplete="off"
           required
           value={value}
           aria-invalid={invalid === path}
+          aria-describedby={invalid === path ? errorId : undefined}
           onChange={(event) => update(event.currentTarget.value)}
         >
           <option value="">请选择</option>
@@ -130,7 +137,7 @@ function Entry({ field, path, value, update, invalid }: InputProps) {
           ))}
         </select>
       ) : (
-        <input
+        <Input
           type="text"
           autoComplete="off"
           autoCorrect="off"
@@ -140,6 +147,7 @@ function Entry({ field, path, value, update, invalid }: InputProps) {
           required
           value={value}
           aria-invalid={invalid === path}
+          aria-describedby={invalid === path ? errorId : undefined}
           placeholder={
             field.type === "string" ? "例如 2026-12-25T00:00:00Z" : undefined
           }
@@ -162,6 +170,7 @@ export function AppForm({
   const [value, setValue] = useState(() => blank(fields));
   const [error, setError] = useState<InvalidField>();
   const root = useRef<HTMLDivElement>(null);
+  const errorId = useId();
   useLayoutEffect(() => {
     if (!error) return;
     const first =
@@ -176,24 +185,24 @@ export function AppForm({
         value={value}
         path=""
         invalid={error?.path}
+        errorId={errorId}
         update={(next) => {
           setValue(next);
           setError(undefined);
         }}
       />
       {error && (
-        <p className={styles.error} role="alert" tabIndex={-1}>
+        <p id={errorId} className={styles.error} role="alert" tabIndex={-1}>
           {error.message}
         </p>
       )}
       <p>下一步只核对参数。你允许后才会调用工具。</p>
       <div className={styles.actions}>
-        <button type="button" onClick={cancel}>
+        <Button variant="outline" type="button" onClick={cancel}>
           取消查询
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={styles.primary}
           onClick={(event) => {
             if (!event.nativeEvent.isTrusted) return;
             let args;
@@ -211,7 +220,7 @@ export function AppForm({
           }}
         >
           核对参数
-        </button>
+        </Button>
       </div>
     </div>
   );

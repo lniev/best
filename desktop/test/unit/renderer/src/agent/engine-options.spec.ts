@@ -152,8 +152,8 @@ it("未知 Agent 的历史会话回退为只读历史", () => {
 });
 
 it("labels cover special ids and fallbacks", () => {
-  expect(agentLabel("best-local")).toBe("Best Local");
-  expect(agentLabel("cloud")).toBe("Best Cloud");
+  expect(agentLabel("best-local")).toBe("Everon Local");
+  expect(agentLabel("cloud")).toBe("Everon Cloud");
   expect(agentLabel("codex", "Codex")).toBe("Codex");
   expect(agentLabel("codex")).toBe("codex");
   expect(agentLabel(undefined)).toBe("Agent");

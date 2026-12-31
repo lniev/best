@@ -1,3 +1,4 @@
+import { Button } from "@best/ui/button";
 import { Brain, ChevronRight } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { SummaryMarkdown, summaryParagraphs } from "./summary-markdown";
@@ -97,7 +98,7 @@ export function ReasoningSummary({
   if (!segments.some(text => text.trim())) return null;
   return (
     <section className={styles.group} data-reasoning-group="" data-activity-group="" data-status={phase}>
-      <button
+      <Button variant="ghost" size="sm"
         type="button"
         className={styles.trigger}
         aria-expanded={open}
@@ -112,7 +113,7 @@ export function ReasoningSummary({
           durationMs={running ? undefined : durationMs}
         />
         <ChevronRight aria-hidden className={styles.arrow} />
-      </button>
+      </Button>
       {running && !open && last && (
         <div className={styles.latest} data-reasoning-latest="">
           <SummaryMarkdown text={last} streaming />

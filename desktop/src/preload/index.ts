@@ -33,6 +33,7 @@ if (process.isMainFrame && location.protocol === 'data:') {
         ipcRenderer.send('review:decision', index)
       }
 
+      document.documentElement.lang = 'zh-CN'
       const heading = document.createElement('h1')
       heading.textContent = title
 
@@ -40,11 +41,12 @@ if (process.isMainFrame && location.protocol === 'data:') {
       text.className = 'review-text'
       text.textContent = detail
       text.tabIndex = 0
+      text.setAttribute('aria-label', service ? '启动命令' : '操作详情')
       if (!service && isCommandLog(detail)) text.setAttribute('data-code', '')
 
       const actions = document.createElement('footer')
       const cancel = document.createElement('button')
-      cancel.className = 'review-cancel'
+      cancel.className = 'ev-button ev-button-outline review-cancel'
       cancel.textContent = '取消'
       cancel.addEventListener('click', event => {
         if (event.isTrusted) decide(-1)
@@ -70,7 +72,9 @@ if (process.isMainFrame && location.protocol === 'data:') {
       for (const [i, label] of choices.entries()) {
         const button = document.createElement('button')
         button.textContent = label
-        if (isDangerousLabel(label)) button.className = 'review-danger'
+        button.className = isDangerousLabel(label)
+          ? 'ev-button ev-button-destructive review-danger'
+          : list ? 'ev-button ev-button-outline' : 'ev-button ev-button-primary'
         button.addEventListener('click', event => {
           if (event.isTrusted) decide(i)
         })
@@ -92,6 +96,7 @@ if (process.isMainFrame && location.protocol === 'data:') {
         requestAnimationFrame(() => requestAnimationFrame(() => {
           if (document.visibilityState !== 'visible' || !document.hasFocus() ||
             !text.getBoundingClientRect().height) return window.close()
+          cancel.focus({ preventScroll: true })
           ipcRenderer.send('review:shown')
           allowAfter = performance.now() + 450
           active = true

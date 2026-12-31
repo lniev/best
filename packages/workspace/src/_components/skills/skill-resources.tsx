@@ -1,3 +1,5 @@
+import { Button } from "@best/ui/button";
+import { ManagementSelect } from "../management";
 import {
   SKILL_LIMITS,
   SKILL_PACKAGE_LIMITS,
@@ -73,14 +75,16 @@ export function SkillResources({
       <h3>
         只读工具
         {!tools.loading && !tools.failed && (
-          <button
+          <Button
+            variant="link"
+            size="sm"
             className={styles.refresh}
             type="button"
             disabled={disabled}
             onClick={tools.refresh}
           >
             刷新状态
-          </button>
+          </Button>
         )}
       </h3>
       <p>
@@ -91,9 +95,15 @@ export function SkillResources({
       ) : tools.failed ? (
         <p role="alert" className={styles.error}>
           无法读取工具列表，已保留声明。
-          <button type="button" disabled={disabled} onClick={tools.refresh}>
+          <Button
+            variant="link"
+            size="sm"
+            type="button"
+            disabled={disabled}
+            onClick={tools.refresh}
+          >
             重试
-          </button>
+          </Button>
         </p>
       ) : !ids.size ? (
         <p>
@@ -128,7 +138,7 @@ export function SkillResources({
               )}
             </div>
             {onChange ? (
-              <select
+              <ManagementSelect
                 aria-label={`${id} 依赖设置`}
                 value={choice}
                 disabled={disabled || (!available && choice === "none")}
@@ -150,7 +160,7 @@ export function SkillResources({
                 <option value="optional" disabled={!available}>
                   可选
                 </option>
-              </select>
+              </ManagementSelect>
             ) : (
               <strong>{choice === "requires" ? "必需" : "可选"}</strong>
             )}

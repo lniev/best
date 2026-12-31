@@ -1,0 +1,27 @@
+:root,
+[data-density="standard"] {
+  --ev-button-height: 32px;
+  --ev-icon-button-size: 28px;
+  --ev-input-height: 34px;
+  --ev-row-height: 34px;
+  --ev-icon-size: 16px;
+  --ev-control-gap: var(--ev-space-2);
+}
+
+[data-density="compact"] {
+  --ev-button-height: 28px;
+  --ev-icon-button-size: 24px;
+  --ev-input-height: 28px;
+  --ev-row-height: 28px;
+  --ev-icon-size: 14px;
+  --ev-control-gap: var(--ev-space-1);
+}
+
+[data-density="comfortable"] {
+  --ev-button-height: 40px;
+  --ev-icon-button-size: 36px;
+  --ev-input-height: 44px;
+  --ev-row-height: 44px;
+  --ev-icon-size: 20px;
+  --ev-control-gap: var(--ev-space-3);
+}

@@ -1,23 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./chat.module.css";
 
 const defaultWidth = 252;
 const minimumWidth = 188;
 
-export function useSidebarWidth(desktop: boolean) {
+export function useSidebarWidth(enabled: boolean, inspectorWidth = 0) {
   const [preferred, change] = useState(defaultWidth);
   const [max, setMaxWidth] = useState(400);
-  useEffect(() => {
-    if (!desktop) return;
+  useLayoutEffect(() => {
+    if (!enabled) return;
     function measure() {
       setMaxWidth(
-        Math.max(minimumWidth, Math.min(400, window.innerWidth - 52 - 380)),
+        Math.max(minimumWidth, Math.min(400, window.innerWidth - 52 - inspectorWidth - 380)),
       );
     }
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [desktop]);
+  }, [enabled, inspectorWidth]);
   return { width: Math.min(preferred, max), max, change };
 }
 

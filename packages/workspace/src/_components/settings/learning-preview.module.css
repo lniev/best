@@ -1,0 +1,4 @@
+.frame {
+  height: clamp(560px, 75dvh, 760px);
+  min-width: 0;
+}

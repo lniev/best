@@ -1,3 +1,4 @@
+import { Button } from "@best/ui/button";
 import { useMemo, useState } from "react";
 import { GitBranch } from "lucide-react";
 import type { LocalBranch, LocalSnapshot, LocalTask } from "@best/contracts";
@@ -134,23 +135,21 @@ export function BranchHistory({
           {isSide ? `侧边协作 · ${parent}` : `已从「${parent}」开启分支`}
         </span>
         <div className={styles.actions}>
-          <button
+          <Button variant="ghost" size="xs"
             type="button"
-            className={styles.link}
             disabled={disabled}
             onClick={() => open(branch.parentConversationId)}
           >
             返回父会话
-          </button>
+          </Button>
           {side ? (
-            <button
+            <Button variant="ghost" size="xs"
               type="button"
-              className={styles.link}
               disabled={disabled}
               onClick={() => open(branch.id)}
             >
               在主区打开
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -178,13 +177,12 @@ export function BranchHistory({
                 </div>
               ))}
               {hiddenCount > 0 ? (
-                <button
+                <Button variant="ghost" size="xs"
                   type="button"
-                  className={styles.link}
                   onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
                 >
                   查看更多（剩余 {hiddenCount} 条）
-                </button>
+                </Button>
               ) : null}
             </div>
           ) : null}
@@ -197,14 +195,13 @@ export function BranchHistory({
             父会话有更新，新增 {pending} 条已完成问答。
             {busy ? "当前分支正在运行，完成后再同步。" : ""}
           </span>
-          <button
+          <Button variant="outline" size="xs"
             type="button"
-            className={styles.link}
             disabled={!canSync}
             onClick={() => onSync(branch.id)}
           >
             同步最新进展
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

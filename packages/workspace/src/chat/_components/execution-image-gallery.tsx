@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { ChevronLeft, ChevronRight, ImageOff, Images, X } from "lucide-react";
-import { executionImageSchema } from "@best/contracts";
-import type { ExecutionImage, ExecutionImageVariant } from "@best/contracts";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { ChevronRight, ImageOff, Images } from "lucide-react";
+import { executionImageSchema, type ExecutionImage, type ExecutionImageVariant } from "@best/contracts";
+import { ImageLightbox } from "./image-preview";
 import styles from "./execution-image-gallery.module.css";
 
 export type { ExecutionImageVariant };
@@ -11,13 +11,93 @@ export type ExecutionImageSource = ExecutionImage;
 export type ExecutionImageGalleryProps = {
   ids: readonly string[];
   generated?: boolean;
-  /** 稳定的唯一任务/消息标识；作为 key，变化时整体重置状态并中止在途请求。 */
+  /** Changing owner resets the entire gallery and cancels in-flight reads. */
   owner: string;
-  load: (id: string, variant: ExecutionImageVariant, signal: AbortSignal) => Promise<ExecutionImageSource>;
+  load: (id: string, variant: ExecutionImageVariant, signal: AbortSignal) => Promise<ExecutionImage>;
 };
 
-type LoadState = { status: "loading" } | { status: "ready"; url: string } | { status: "error" };
 type ImageLoader = ExecutionImageGalleryProps["load"];
+type LoadState = { id: string; variant: ExecutionImageVariant; image?: ExecutionImage; error?: boolean };
+
+// One read per visible tile. Streaming updates can change the callback identity
+// without invalidating already decoded images or restarting a pending read.
+export function useImageAsset(
+  id: string,
+  variant: ExecutionImageVariant,
+  load: ImageLoader,
+  slot?: RefObject<HTMLElement | null>,
+  initial?: ExecutionImage,
+) {
+  const [state, update] = useState<LoadState>({ id, variant, image: initial });
+  const [attempt, retry] = useState(0);
+  const current = state.id === id && state.variant === variant;
+  if (!current) {
+    update({ id, variant, image: initial });
+    retry(0);
+  }
+  const supplied = !!initial && !attempt;
+  const read = useEffectEvent(async (signal: AbortSignal) => {
+    try {
+      const result = await load(id, variant, signal);
+      if (!signal.aborted) update({ id, variant, image: executionImageSchema.parse(result) });
+    } catch {
+      if (!signal.aborted) update({ id, variant, error: true });
+    }
+  });
+  useEffect(() => {
+    if (supplied) return;
+    const controller = new AbortController();
+    const node = slot?.current;
+    let observer: IntersectionObserver | undefined;
+    if (node && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver((entries) => {
+        if (!entries.some(entry => entry.isIntersecting) || controller.signal.aborted) return;
+        observer?.disconnect();
+        void read(controller.signal);
+      }, { rootMargin: "120px" });
+      observer.observe(node);
+    } else {
+      // An immediately closed viewer must not issue an original-image read.
+      queueMicrotask(() => { if (!controller.signal.aborted) void read(controller.signal); });
+    }
+    return () => {
+      observer?.disconnect();
+      controller.abort();
+    };
+  }, [id, variant, slot, supplied, attempt]);
+  return {
+    image: state.image,
+    error: state.error,
+    fail: () => update({ id, variant, error: true }),
+    retry() {
+      update({ id, variant });
+      retry(n => n + 1);
+    },
+  };
+}
+
+export type ImageSelection = { id: string; original?: ExecutionImage };
+
+export function ImageAssetDialog({ ids, index, load, original, onSelect, onClose, actions, returnFocus }: {
+  ids: readonly string[];
+  index: number;
+  load: ImageLoader;
+  original?: ExecutionImage;
+  onSelect(selection: ImageSelection): void;
+  onClose(): void;
+  actions?(image: ExecutionImage): ReactNode;
+  returnFocus?: RefObject<HTMLElement | null>;
+}) {
+  const { image, error, retry } = useImageAsset(ids[index], "original", load, undefined, original);
+  return (
+    <ImageLightbox
+      name="图片预览" src={image?.dataUrl} error={error} onRetry={retry}
+      index={index} total={ids.length} onClose={onClose} returnFocus={returnFocus}
+      onStep={delta => onSelect({ id: ids[(index + delta + ids.length) % ids.length] })}
+      actions={image && actions?.(image)}
+    />
+  );
+}
 
 export function ExecutionImageGallery({ ids, owner, ...props }: ExecutionImageGalleryProps) {
   return <Gallery key={owner} ids={ids} owner={owner} {...props} />;
@@ -25,270 +105,73 @@ export function ExecutionImageGallery({ ids, owner, ...props }: ExecutionImageGa
 
 function Gallery({ ids, owner, load, generated = false }: ExecutionImageGalleryProps) {
   const trackId = useId();
-  const viewIds = ids.filter((id) => id.length > 0);
+  const viewIds = [...new Set(ids.filter(Boolean))];
   const variant = generated && viewIds.length === 1 ? "original" : "thumbnail";
   const [expanded, setExpanded] = useState(true);
-  const [preview, setPreview] = useState<{ id: string; original?: string } | null>(null);
-
-  // 仅在当前列表仍包含该 ID 时显示预览；ID 消失后条件性清除选中状态。
-  const previewIndex = preview ? viewIds.indexOf(preview.id) : -1;
-  const openId = previewIndex >= 0 ? viewIds[previewIndex] : null;
-  if (preview && previewIndex === -1) setPreview(null);
-
-  const closePreview = useCallback(() => setPreview(null), []);
-  const stepPreview = (delta: number) => {
-    if (previewIndex < 0 || viewIds.length < 2) return;
-    setPreview({ id: viewIds[(previewIndex + delta + viewIds.length) % viewIds.length] });
-  };
-
-  if (viewIds.length === 0) return null;
-
+  const [preview, setPreview] = useState<ImageSelection>();
+  const from = useRef<HTMLButtonElement>(null);
+  const index = preview ? viewIds.indexOf(preview.id) : -1;
+  if (preview && index < 0) setPreview(undefined);
+  if (!viewIds.length) return null;
   return (
     <section className={styles.gallery} data-owner={owner} aria-label={generated ? "生成的图像" : "已查看的图像"}>
       {!generated && (
-        <button
-          type="button"
-          className={styles.toggle}
-          aria-expanded={expanded}
-          aria-controls={trackId}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <Images className={styles.icon} aria-hidden="true" />
+        <Button variant="ghost" type="button" className={styles.toggle} aria-expanded={expanded}
+          aria-controls={trackId} onClick={() => setExpanded(value => !value)}>
+          <Images aria-hidden />
           <span className={styles.label}>已查看 {viewIds.length} 张图像</span>
-          <ChevronRight className={styles.arrow} aria-hidden="true" />
-        </button>
+          <ChevronRight className={styles.arrow} aria-hidden />
+        </Button>
       )}
-      {generated || expanded ? (
-        <div
-          className={generated ? styles.generated : styles.track}
-          id={trackId}
-          role="list"
-          aria-label={generated ? "生成图像列表" : "图像缩略图"}
-        >
-          {viewIds.map((id, index) => (
-            <Thumbnail
-              key={variant + ":" + id}
-              variant={variant}
-              owner={owner}
-              id={id}
-              index={index}
-              active={openId === id}
-              load={load}
-              onOpen={(original) => setPreview({ id, original })}
+      {(generated || expanded) && (
+        <div className={generated ? styles.generated : styles.track} id={trackId} role="list"
+          aria-label={generated ? "生成图像列表" : "图像缩略图"}>
+          {viewIds.map((id, i) => (
+            <Thumbnail key={id} variant={variant} owner={owner} id={id} index={i}
+              active={index === i} load={load} onOpen={(trigger, original) => {
+                from.current = trigger;
+                setPreview({ id, original });
+              }}
             />
           ))}
         </div>
-      ) : null}
-      <ImagePreviewDialog
-        open={openId !== null}
-        owner={owner}
-        id={openId ?? ""}
-        original={preview?.original}
-        index={previewIndex}
-        total={viewIds.length}
-        load={load}
-        onStep={stepPreview}
-        onClose={closePreview}
-      />
+      )}
+      {preview && index >= 0 && (
+        <ImageAssetDialog index={index} ids={viewIds} load={load} original={preview.original}
+          onSelect={setPreview} onClose={() => setPreview(undefined)} returnFocus={from} />
+      )}
     </section>
   );
 }
 
-/** 加载并校验一张图；仅 signal.aborted 时忽略，网络超时等错误进入错误态可重试。 */
-function useImageLoad(owner: string, id: string, variant: ExecutionImageVariant, load: ImageLoader, enabled: boolean) {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const loaderRef = useRef(load);
-  useLayoutEffect(() => {
-    loaderRef.current = load;
-  });
-
-  useEffect(() => {
-    if (!enabled || !id) return;
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const parsed = executionImageSchema.safeParse(await loaderRef.current(id, variant, controller.signal));
-        if (controller.signal.aborted) return;
-        if (!parsed.success) throw new Error("unsupported image data");
-        setState({ status: "ready", url: parsed.data.dataUrl });
-      } catch {
-        if (controller.signal.aborted) return;
-        setState({ status: "error" });
-      }
-    })();
-    return () => controller.abort();
-  }, [owner, id, variant, enabled, attempt]);
-
-  const onImageError = useCallback(() => setState({ status: "error" }), []);
-  const retry = useCallback(() => {
-    setState({ status: "loading" });
-    setAttempt((value) => value + 1);
-  }, []);
-  return { state, onImageError, retry };
-}
-
-function Thumbnail(props: {
+function Thumbnail({ owner, id, variant, index, active, load, onOpen }: {
   owner: string;
   id: string;
   variant: ExecutionImageVariant;
   index: number;
   active: boolean;
   load: ImageLoader;
-  onOpen: (original?: string) => void;
+  onOpen(button: HTMLButtonElement, original?: ExecutionImage): void;
 }) {
-  const { owner, id, variant, index, active, load, onOpen } = props;
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const { state, onImageError, retry } = useImageLoad(owner, id, variant, load, visible);
-
-  useEffect(() => {
-    const node = hostRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { root: null, rootMargin: "120px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
+  const host = useRef<HTMLDivElement>(null);
+  // If the stream appends a second image, keep the first result decoded.
+  const [requested] = useState(variant);
+  const { image, error, fail, retry } = useImageAsset(id, requested, load, host);
   return (
-    <div
-      ref={hostRef}
-      role="listitem"
-      className={styles.slot}
-      data-owner={owner}
-      data-state={state.status}
-      data-active={active ? "true" : undefined}
-    >
-      {state.status === "ready" ? (
-        <button
-          type="button"
-          className={styles.thumb}
-          onClick={() => onOpen(variant === "original" ? state.url : undefined)}
-          aria-label={`查看第 ${index + 1} 张图像`}
-        >
-          <img className={styles.thumbImage} src={state.url} alt="" draggable={false} onError={onImageError} />
-        </button>
-      ) : state.status === "error" ? (
-        <button type="button" className={styles.retry} onClick={retry} aria-label="图像加载失败，点击重试">
-          <ImageOff className={styles.retryIcon} aria-hidden="true" />
-        </button>
-      ) : (
-        <div className={styles.placeholder} aria-hidden="true" />
-      )}
-    </div>
-  );
-}
-
-function ImagePreviewDialog(props: {
-  open: boolean;
-  owner: string;
-  id: string;
-  original?: string;
-  index: number;
-  total: number;
-  load: ImageLoader;
-  onStep: (delta: number) => void;
-  onClose: () => void;
-}) {
-  const { open, owner, id, index, total, load, onStep, onClose } = props;
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      if (typeof dialog.showModal === "function") dialog.showModal();
-      else dialog.setAttribute("open", "");
-    } else if (!open && dialog.open) {
-      if (typeof dialog.close === "function") dialog.close();
-      else dialog.removeAttribute("open");
-    }
-  }, [open]);
-
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDialogElement>) => {
-    if (!open) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      event.preventDefault();
-      event.stopPropagation();
-      onStep(event.key === "ArrowLeft" ? -1 : 1);
-    }
-  };
-  const stopClick = (event: ReactMouseEvent<HTMLElement>) => event.stopPropagation();
-  const handleDialogClick = () => {
-    if (open) onClose();
-  };
-
-  return (
-    <dialog
-      ref={dialogRef}
-      className={styles.dialog}
-      aria-label={`图像预览，第 ${index + 1} / ${total} 张`}
-      onKeyDown={handleKeyDown}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (open) onClose();
-      }}
-      onClick={handleDialogClick}
-    >
-      <div className={styles.dialogPanel} onClick={stopClick}>
-        <header className={styles.dialogHeader}>
-          <span className={styles.pageCount} aria-live="polite">
-            {index + 1} / {total}
-          </span>
-          <button type="button" className={styles.dialogClose} onClick={onClose} aria-label="关闭预览">
-            <X aria-hidden="true" />
-          </button>
-        </header>
-        <div className={styles.stage} onClick={stopClick}>
-          {total > 1 ? (
-            <button type="button" className={`${styles.nav} ${styles.navPrev}`} onClick={() => onStep(-1)} aria-label="上一张图像">
-              <ChevronLeft aria-hidden="true" />
-            </button>
-          ) : null}
-          {open && (props.original ? (
-            <img className={styles.original} src={props.original} alt="" draggable={false} />
-          ) : (
-            <PreviewImage key={id} id={id} owner={owner} load={load} />
-          ))}
-          {total > 1 ? (
-            <button type="button" className={`${styles.nav} ${styles.navNext}`} onClick={() => onStep(1)} aria-label="下一张图像">
-              <ChevronRight aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </dialog>
-  );
-}
-
-function PreviewImage({ id, owner, load }: { id: string; owner: string; load: ImageLoader }) {
-  const { state, onImageError, retry } = useImageLoad(owner, id, "original", load, true);
-  if (state.status === "ready") {
-    return <img className={styles.original} src={state.url} alt="" draggable={false} onError={onImageError} />;
-  }
-  if (state.status === "error") {
-    return (
-      <button type="button" className={styles.stageRetry} onClick={retry} aria-label="原图加载失败，点击重试">
-        <ImageOff aria-hidden="true" />
-        <span>加载失败，点击重试</span>
-      </button>
-    );
-  }
-  return (
-    <div className={styles.stageLoading} role="status" aria-live="polite">
-      正在加载原图…
+    <div ref={host} role="listitem" className={styles.slot} data-owner={owner}
+      data-state={error ? "error" : image ? "ready" : "loading"} data-active={active || undefined}>
+      {error ? (
+        <IconButton type="button" className={styles.retry} onClick={retry}
+          title="图像加载失败，点击重试" aria-label="图像加载失败，点击重试">
+          <ImageOff aria-hidden />
+        </IconButton>
+      ) : image ? (
+        <Button variant="ghost" type="button" className={styles.thumb} aria-haspopup="dialog"
+          onClick={event => onOpen(event.currentTarget, requested === "original" ? image : undefined)}
+          aria-label={`查看第 ${index + 1} 张图像`}>
+          <img className={styles.thumbImage} src={image.dataUrl} alt="" draggable={false} onError={fail} />
+        </Button>
+      ) : <span className={styles.placeholder} role="status" aria-label="正在加载图片" />}
     </div>
   );
 }

@@ -1,0 +1,170 @@
+.frame {
+  container: terminal-pane / inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-control);
+  -webkit-app-region: no-drag;
+}
+.frame[hidden],
+.screen[hidden] {
+  display: none;
+}
+.bar .tabs { flex: none; }
+.title,
+.status,
+.source,
+.port {
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  font-variant-numeric: tabular-nums;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: var(--ev-space-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ev-space-1);
+  flex: none;
+}
+.status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ev-radius-round);
+  background: var(--ev-text-muted);
+}
+.status[data-phase="running"]::before { background: var(--ev-success); }
+.status[data-phase="stopping"]::before { background: var(--ev-progress); }
+.status[data-phase="failed"] { color: var(--ev-danger); }
+.status[data-phase="failed"]::before { background: currentColor; }
+.frame > [role="alert"] {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--ev-space-1) var(--ev-space-3);
+}
+.frame .body {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ev-surface-canvas);
+}
+.screen,
+.services {
+  height: 100%;
+  min-width: 0;
+}
+.screen {
+  padding: var(--ev-space-2) var(--ev-space-2) var(--ev-space-1) var(--ev-space-3);
+}
+.services {
+  position: relative;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
+}
+.empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  flex-wrap: wrap;
+  gap: var(--ev-space-2) var(--ev-space-4);
+  padding: var(--ev-space-2) var(--ev-space-3);
+  overflow: auto;
+  text-align: center;
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-secondary);
+}
+.empty span {
+  display: inline-flex;
+  gap: var(--ev-space-2);
+  align-items: center;
+  text-align: start;
+}
+.empty svg {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  flex: none;
+}
+.cwd,
+.command {
+  display: block;
+  font: var(--ev-type-code);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.command {
+  color: var(--ev-text-primary);
+  white-space: pre-wrap;
+}
+.output {
+  margin: 0;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
+  font: var(--ev-type-code);
+  white-space: pre;
+  user-select: text;
+  tab-size: 4;
+}
+.output:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: -2px;
+}
+@container terminal-pane (width < 520px) {
+  .bar .run {
+    width: var(--ev-button-height);
+    height: var(--ev-button-height);
+    padding: 0;
+  }
+  .bar .run > span { display: none; }
+}
+@container management-row (width < 460px) {
+  /* Allow the directory and command to use the full line before actions. */
+  .service > div:has(.cwd) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+}
+@container terminal-pane (width < 380px) {
+  .bar .tabs svg { display: none; }
+  .bar .tabs button { padding-inline: var(--ev-space-2); }
+  .title { margin-inline-start: 0; }
+  .status[data-phase="running"] { display: none; }
+}
+@container terminal-pane (width < 292px) {
+  .bar { padding-inline: var(--ev-space-1); }
+  .bar .tabs button { padding-inline: var(--ev-space-1); }
+  .bar:has(.status:not([data-phase="running"])) .title { display: none; }
+}
+@container terminal-pane (width < 240px) {
+  .bar {
+    flex-wrap: wrap;
+    padding-block: var(--ev-space-1);
+    row-gap: 0;
+  }
+  .bar .status {
+    order: 1;
+    flex-basis: 100%;
+    padding-inline: var(--ev-space-1);
+  }
+}

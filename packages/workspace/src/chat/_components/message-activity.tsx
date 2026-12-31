@@ -1,18 +1,16 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Collapsible } from "@base-ui/react/collapsible";
+import { useLayoutEffect, useRef } from "react";
 import type { ChatActivity, ChatTodoList } from "@best/contracts";
 import {
   Ban,
   Check,
-  ChevronRight,
   Circle,
   CircleDot,
   CircleAlert,
   CircleStop,
-  LoaderCircle,
 } from "lucide-react";
 import type { ActivityGroup, ActivityStep } from "../_lib/activity-groups";
 import { activityDetails } from "./activity-details";
+import { ChatActivityGroup, ChatActivityList } from "./chat-activity";
 import { ReasoningSummary } from "./reasoning-summary";
 import { SummaryMarkdown } from "./summary-markdown";
 import styles from "./message-activity.module.css";
@@ -92,7 +90,7 @@ function ActivityRow({ step }: { step: ActivityStep }) {
     <li
       className={styles.step}
       data-activity-step=""
-      data-status={activity.status}
+      data-status={step.awaitingApproval ? "pending" : activity.status}
     >
       <Icon aria-hidden className={styles.mark} />
       <bdi className={styles.title} data-activity-label="">
@@ -104,7 +102,7 @@ function ActivityRow({ step }: { step: ActivityStep }) {
         </span>
       )}
       <div className={styles.details}>
-        {"source" in line && (
+        {"source" in line && (activity.kind === "mcp" || !step.label.includes(line.title)) && (
           <p className={styles.source} data-activity-source="">
             <bdi>{line.source}</bdi> · <bdi>{line.title}</bdi>
           </p>
@@ -156,50 +154,21 @@ export function MessageActivity({ group }: { group: ActivityGroup }) {
       />
     );
   }
-  return <ActivityDetails group={group} />;
-}
-
-function ActivityDetails({ group }: { group: ActivityGroup }) {
-  // The first activity's key keeps the choice across snapshots of this group.
-  const [manualOpen, setManualOpen] = useState<boolean>();
-  const terminal = group.steps.length && group.steps.every(step => step.activity.kind === "terminal")
-    ? group.steps[group.steps.length - 1] : undefined;
-  const open = manualOpen ?? (!terminal && group.status !== "completed");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    if (!open && panel.current?.contains(document.activeElement)) {
-      trigger.current?.focus({ preventScroll: true });
-    }
-  }, [open]);
-
   return (
-    <Collapsible.Root
-      className={styles.group}
-      data-activity-group=""
-      data-status={group.status}
-      open={open}
-      onOpenChange={setManualOpen}
+    <ChatActivityGroup
+      command={group.steps.every((step) => step.activity.kind === "terminal")}
+      steps={group.steps.map((step) => ({
+        label: step.actionLabel ?? step.label,
+        statusLabel: step.label,
+        state: step.awaitingApproval ? "pending" : step.activity.status,
+        awaitingApproval: step.awaitingApproval,
+      }))}
     >
-      <Collapsible.Trigger
-        ref={trigger}
-        className={styles.trigger}
-        data-activity-trigger=""
-      >
-        {group.status === "running" && (
-          <LoaderCircle aria-hidden className={styles.spinner} />
-        )}
-        <bdi>{!open && terminal ? terminal.label : group.label}</bdi>
-        <ChevronRight aria-hidden className={styles.arrow} />
-      </Collapsible.Trigger>
-      <Collapsible.Panel ref={panel} keepMounted>
-        <ol className={styles.steps} role="list" data-activity-steps="">
-          {group.steps.map((step) => (
-            <ActivityRow key={step.id} step={step} />
-          ))}
-        </ol>
-      </Collapsible.Panel>
-    </Collapsible.Root>
+      <ChatActivityList>
+        {group.steps.map((step) => (
+          <ActivityRow key={step.id} step={step} />
+        ))}
+      </ChatActivityList>
+    </ChatActivityGroup>
   );
 }

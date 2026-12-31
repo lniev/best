@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { GuideFile } from "../../../../../../src/renderer/src/workbench/code-guide/rows";
-import { buildRows } from "../../../../../../src/renderer/src/workbench/code-guide/rows";
+import type { GuideFile } from "@best/workspace/code-guide/rows";
+import { buildRows } from "@best/workspace/code-guide/rows";
 import {
   isNoteOpen,
   mapNotes,
   quoteNote,
   toggleFolded,
-} from "../../../../../../src/renderer/src/workbench/code-guide/inline-notes";
+} from "@best/workspace/code-guide/inline-notes";
 
 const base = (): GuideFile => ({
   path: "src/tool.ts",

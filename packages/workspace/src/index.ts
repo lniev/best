@@ -40,6 +40,9 @@ export {
 } from "./chat/_components/reply-links";
 export {
   ChatQuestion,
+  ChatReplyMeta,
+  ReplyProgress,
+  ChatAttachments,
   ChatAnswer,
   CopyReply,
   MessageColumn,

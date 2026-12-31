@@ -2,10 +2,10 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
-  margin-top: 5px;
-  color: var(--label);
-  font-size: 13px;
+  gap: var(--ev-space-1);
+  margin-top: var(--ev-space-1);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-control);
 }
 
 .launch {
@@ -13,21 +13,14 @@
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  gap: 5px;
+  gap: var(--ev-control-gap);
 }
 
 .launch select {
-  min-width: 0;
-  max-width: 15rem;
-  padding: 5px;
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  max-width: min(100%, 15rem);
 }
 
 .launch button {
-  max-width: 100%;
-  padding: 6px 8px;
   white-space: nowrap;
 }
 
@@ -37,30 +30,16 @@
 }
 
 .tasks .card {
-  max-width: 100%;
   flex-wrap: wrap;
-  min-height: 40px;
-  padding: 8px 12px;
-  background: var(--field);
-  box-shadow: var(--subtle);
-  border: 1px solid var(--line);
+  padding-block: var(--ev-space-2);
   font-variant-numeric: tabular-nums;
 }
 
 .card strong {
-  font-weight: 550;
-  color: var(--text);
+  font-weight: 500;
 }
 
-.tasks button:enabled:hover {
-  color: var(--text);
-  background: var(--select);
-}
-
-@media (pointer: coarse) {
-  .launch button,
-  .launch select,
-  .tasks .card {
-    min-height: 44px;
-  }
-}
+.card[data-state="failed"] strong { color: var(--ev-danger); }
+.card[data-state="running"] strong { color: var(--ev-progress); }
+.card[data-state="waiting_user"] strong { color: var(--ev-warning); }
+.card[data-state="succeeded"] strong { color: var(--ev-success); }

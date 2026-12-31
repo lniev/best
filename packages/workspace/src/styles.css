@@ -1,3 +1,5 @@
+@import "./theme.css";
+@import "./chat/_components/web-link.css";
 @source "./";
 @source "../../ui/src";
 
@@ -5,58 +7,54 @@
 @source "../node_modules/streamdown/dist/*.js";
 @source "../node_modules/@streamdown/code/dist/*.js";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --primary: var(--foreground);
-  --muted: #f5f5f5;
-  --muted-foreground: #525252;
-  --secondary: var(--muted);
-  --border: #e5e5e5;
-  --ring: #737373;
-  --destructive: #dc2626;
-  --radius: 0.625rem;
-  --font-system-sans:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, "Noto Sans", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --font-system-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
-    "Courier New", monospace;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--background);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--foreground);
-  --color-card: var(--background);
-  --color-border: var(--border);
-  --color-input: var(--border);
-  --color-ring: var(--ring);
-  --color-destructive: var(--destructive);
-  --font-sans: var(--font-system-sans);
-  --font-mono: var(--font-system-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    --muted: #262626;
-    --muted-foreground: #a3a3a3;
-    --border: #404040;
-    --ring: #a3a3a3;
-    --destructive: #f87171;
+/* Use the explicit account choice even in body portals. Isolated previews
+   override that choice locally. Outside the workspace, follow the OS. */
+@custom-variant dark {
+  &:where(:root:has([data-ev-workspace][data-light="false"]) *):not(:where([data-ev-scope], [data-ev-scope] *)),
+  &:where([data-ev-scope][data-light="false"], [data-ev-scope][data-light="false"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(:has([data-ev-workspace])) *):not(:where([data-ev-scope], [data-ev-scope] *)) {
+      @slot;
+    }
   }
 }
 
+@theme inline {
+  --color-background: var(--ev-surface-canvas);
+  --color-foreground: var(--ev-text-primary);
+  --color-primary: var(--ev-action-primary);
+  --color-primary-foreground: var(--ev-action-on-primary);
+  --color-muted: var(--ev-surface-hover);
+  --color-muted-foreground: var(--ev-text-muted);
+  --color-secondary: var(--ev-surface-selected);
+  --color-secondary-foreground: var(--ev-text-primary);
+  --color-card: var(--ev-surface-elevated);
+  --color-border: var(--ev-border-default);
+  --color-input: var(--ev-border-input);
+  --color-ring: var(--ev-focus);
+  --color-destructive: var(--ev-danger);
+  --color-success: var(--ev-success);
+  --color-warning: var(--ev-warning);
+  --color-progress: var(--ev-progress);
+  --color-sidebar: var(--ev-surface-sidebar);
+  --color-elevated: var(--ev-surface-elevated);
+  --color-field: var(--ev-surface-field);
+  --color-brand-title: var(--ev-brand-title);
+  --color-brand-surface: var(--ev-surface-brand);
+  --color-brand-ink: var(--ev-brand-ink);
+  --color-brand-paper: var(--ev-brand-paper);
+  --color-link: var(--ev-link);
+  --color-control-hover: var(--ev-action-hover);
+  --radius-control: var(--ev-radius-control);
+  --radius-dialog: var(--ev-radius-dialog);
+  --font-sans: var(--ev-font-sans);
+  --font-mono: var(--ev-font-mono);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-system-sans);
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font-family: var(--ev-font-sans);
 }

@@ -26,9 +26,9 @@ it("binds only the submitted slot, without replaying creation over a manual move
   const draft = restoreCloudProjects();
   draft.drafts.set("one", "a").set("two", "b").set("three", "a");
   expect(projectDrafts(draft.drafts).map((d) => [d.id, d.title])).toEqual([
-    ["one", "Best Cloud · 新对话"],
-    ["two", "Best Cloud · 新对话"],
-    ["three", "Best Cloud · 新对话 2"],
+    ["one", "Everon Cloud · 新对话"],
+    ["two", "Everon Cloud · 新对话"],
+    ["three", "Everon Cloud · 新对话 2"],
   ]);
   expect(reconcileCloudProjects(draft, projects, {})).toBe(draft);
   const created = { id: "saved", slot: "two" };

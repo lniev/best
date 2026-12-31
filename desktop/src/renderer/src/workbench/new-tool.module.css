@@ -8,9 +8,9 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   container: launcher / size;
-  background: var(--paper);
-  color: var(--text);
-  font-size: 13px;
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+  font: var(--ev-type-control);
   -webkit-app-region: no-drag;
 }
 .launch {
@@ -19,8 +19,7 @@
   margin-inline: auto;
   padding: max(22px, 50cqh - 116px) clamp(16px, 4.5cqi, 40px) 26px;
 }
-.root svg,
-.menu svg {
+.root svg {
   width: 16px;
   height: 16px;
   flex: none;
@@ -28,46 +27,27 @@
 }
 .find,
 .header,
-.results button,
-.menu [role="menuitem"] {
+.results button {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--ev-space-2);
 }
 .find {
   height: 44px;
-  border: 1px solid var(--border);
-  padding-inline: 15px 9px;
-  border-radius: 24px;
-  color: var(--label);
-  box-shadow: 0 3px 12px #00000008;
+  padding-inline: var(--ev-space-4) var(--ev-space-2);
+  border-radius: var(--ev-radius-round);
+  color: var(--ev-text-secondary);
 }
-.find:focus-within {
-  border-color: var(--ring);
-}
-.find input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  color: var(--text);
-  outline: none;
-}
-.find input::placeholder {
-  color: var(--faint);
+.find > input {
+  padding-inline: 0;
+  color: var(--ev-text-primary);
 }
 .header {
   justify-content: space-between;
-  color: var(--label);
+  color: var(--ev-text-secondary);
   margin: 19px 0 7px;
   padding-left: 3px;
-  font-size: 12px;
-  font-weight: 500;
-}
-.header button,
-.find button {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  font: var(--ev-type-control);
 }
 .tiles {
   display: grid;
@@ -79,12 +59,12 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-direction: column;
-  border-radius: 13px;
-  padding: 14px 13px 12px;
+  min-width: 0;
+  border-radius: var(--ev-radius-panel);
+  padding: var(--ev-space-3);
   height: 82px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--shade);
+  font: var(--ev-type-control);
+  background: var(--ev-surface-subtle);
 }
 .tiles button svg {
   width: 18px;
@@ -93,13 +73,12 @@
 .root button:disabled {
   opacity: 0.55;
 }
-.root button:enabled:hover,
-.menu [data-highlighted] {
-  background: var(--select);
-  color: var(--text);
+.root button:enabled:hover {
+  background: var(--ev-surface-selected);
+  color: var(--ev-text-primary);
 }
 .notice {
-  color: var(--label);
+  color: var(--ev-text-secondary);
   font-size: 12px;
   padding: 10px 5px 0;
 }
@@ -110,8 +89,7 @@
   scrollbar-width: thin;
   margin-top: 8px;
 }
-.results button,
-.menu [role="menuitem"] {
+.results button {
   justify-content: flex-start;
   padding: 7px 10px;
   width: 100%;
@@ -121,7 +99,7 @@
   cursor: pointer;
 }
 .results [aria-selected="true"] {
-  background: var(--hover);
+  background: var(--ev-surface-hover);
 }
 .results bdi {
   white-space: nowrap;
@@ -132,22 +110,7 @@
   z-index: 20;
   -webkit-app-region: no-drag;
 }
-.menu {
-  min-width: 152px;
-  max-height: var(--available-height);
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  color: var(--text);
-  background: var(--field);
-  padding: 5px;
-  box-shadow: var(--depth);
-  font-size: 13px;
-  outline: none;
-}
-.menu [role="menuitem"] {
-  outline: none;
-}
+
 @container launcher (max-width: 390px) {
   .launch {
     padding-top: max(16px, 50cqh - 150px);

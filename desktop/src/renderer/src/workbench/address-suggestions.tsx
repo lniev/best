@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Clock, Search, Star } from "lucide-react";
+import { Button } from "@best/ui/button";
 import styles from "./sidebar-browser.module.css";
 import { matchLibrary, type Entry } from "./browser-menu";
 
@@ -75,9 +76,8 @@ type Props = {
 export function AddressSuggestions({ items, active, listId, onActive, onPick, onClose }: Props) {
   const ref = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -86,14 +86,13 @@ export function AddressSuggestions({ items, active, listId, onActive, onPick, on
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (opener?.isConnected) opener.focus();
     };
   }, [listId, onClose]);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
   return (
-    <ul id={listId} ref={ref} className={styles.suggestions} role="listbox" aria-label="地址与搜索建议" aria-modal="true" data-browser-menu="">
+    <ul id={listId} ref={ref} className={styles.suggestions} role="listbox" aria-label="地址与搜索建议" data-browser-menu="" data-density="compact">
       {items.map((item, index) => {
         const title =
           item.kind === "url" ? "打开网址"
@@ -104,13 +103,15 @@ export function AddressSuggestions({ items, active, listId, onActive, onPick, on
         const Icon = item.kind === "url" ? Search : item.kind === "search" ? Search : item.bookmarked ? Star : Clock;
         return (
           <li key={`${item.kind}:${item.kind === "search" ? item.query : item.kind === "url" ? item.url : item.entry.url}`}>
-            <button
+            <Button variant="ghost"
               type="button"
               role="option"
+              tabIndex={-1}
               id={`${listId}-${index}`}
               data-index={index}
               aria-selected={index === active}
               className={styles.suggestion}
+              onClick={(e) => { if (e.detail === 0) onPick(item); }}
               onMouseEnter={() => onActive(index)}
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -122,7 +123,7 @@ export function AddressSuggestions({ items, active, listId, onActive, onPick, on
                 <bdi>{title}</bdi>
                 <small><bdi dir="ltr">{sub}</bdi></small>
               </span>
-            </button>
+            </Button>
           </li>
         );
       })}

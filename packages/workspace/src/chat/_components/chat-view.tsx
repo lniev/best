@@ -9,13 +9,9 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import {
-  LogOut,
-  MessageCircleDashed,
-  PanelLeft,
-  PanelRight,
-  SquarePen,
-} from "lucide-react";
+import { PanelRight } from "lucide-react";
+import { IconButton } from "@best/ui/button";
+import { ConversationHeading, ConversationSidebar } from "./conversation-sidebar";
 import type { CloudAttachment } from "@best/contracts";
 import type { ChatViewProps } from "../_lib/chat-view";
 import type { AgentChatSlots } from "../../session";
@@ -62,6 +58,7 @@ export function ChatView({
   const { conversationId, messages, onNew, onSelect } = props;
   const [collapsed, setCollapsed] = useState(false);
   const [inspecting, setInspecting] = useState(false);
+  const [inspectorView, setInspectorView] = useState<"info" | "progress">("info");
   const inspectorButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
@@ -69,7 +66,8 @@ export function ChatView({
   const heading = useRef<HTMLDivElement>(null);
   const selected = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const sidebarSize = useSidebarWidth(!!desktopBar);
+  const [inspectorWidth, setInspectorWidth] = useState(0);
+  const sidebarSize = useSidebarWidth(!!desktopBar || !mobile, inspectorWidth);
   const [showResults, setShowResults] = useState(false);
   const [temporary, setTemporary] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -114,7 +112,7 @@ export function ChatView({
   const title = local
     ? agentSlots?.title || "新对话"
     : welcome && !desktopBar
-      ? "Best"
+      ? "Everon"
       : props.currentTitle || "新对话";
 
   useEffect(() => {
@@ -236,59 +234,18 @@ export function ChatView({
   }
 
   const sidebar = (
-    <aside
-      className={styles.nav}
-      aria-label="对话侧栏"
+    <ConversationSidebar
       hidden={!useDrawer && compact}
+      density={useDrawer ? "comfortable" : "compact"}
+      caption={desktopBar && (agentSlots?.picker ?? desktopBar.brand)}
+      collapseRef={closeButton}
+      onCollapse={toggleSidebar}
+      onNew={newChat}
+      newTitle={agentSlots?.newLabel}
+      temporary={temp}
+      temporaryDisabled={cloudBusy}
+      onTemporary={openTemporary}
     >
-      {desktopBar ? (
-        <header className={styles.captionSide}>
-          {agentSlots?.picker ?? desktopBar.brand}
-          <button
-            ref={closeButton}
-            className={styles.icon}
-            onClick={toggleSidebar}
-            title="收起侧栏"
-            aria-label="收起侧栏"
-            aria-expanded={true}
-          >
-            <PanelLeft aria-hidden />
-          </button>
-        </header>
-      ) : (
-        <div className={styles.brandbar}>
-          <h2>会话</h2>
-          <button
-            ref={closeButton}
-            className={styles.icon}
-            onClick={toggleSidebar}
-            aria-label="收起侧栏"
-            title="收起侧栏"
-          >
-            <PanelLeft aria-hidden />
-          </button>
-        </div>
-      )}
-      <button
-        className={styles.newChat}
-        onClick={newChat}
-        title={agentSlots?.newLabel}
-      >
-        <SquarePen aria-hidden />
-        新对话
-      </button>
-      <div className={styles.navItems}>
-        <button
-          type="button"
-          className={styles.navItem}
-          disabled={cloudBusy}
-          aria-current={temp ? "page" : undefined}
-          onClick={openTemporary}
-        >
-          <MessageCircleDashed aria-hidden />
-          临时聊天
-        </button>
-      </div>
       <History
         {...props}
         conversationId={temp ? null : conversationId}
@@ -307,48 +264,24 @@ export function ChatView({
           }
         }
       />
-      {desktopBar && <SidebarDivider {...sidebarSize} />}
-    </aside>
+      {!useDrawer && <SidebarDivider {...sidebarSize} />}
+    </ConversationSidebar>
   );
 
   const titleLabel = (
-    <div className={styles.heading} ref={heading} tabIndex={-1} title={temp ? "临时聊天" : title}>
-      {temp ? "临时聊天" : title}
-    </div>
+    <ConversationHeading
+      title={temp ? "临时聊天" : title}
+      newTitle={agentSlots?.newLabel}
+      compact={compact}
+      drawer={useDrawer}
+      headingRef={heading}
+      openRef={openButton}
+      onExpand={toggleSidebar}
+      onNew={newChat}
+      onExitTemporary={temp ? () => setTemporary(false) : undefined}
+    />
   );
-  const newButton = compact && (
-    <button
-      className={styles.icon}
-      onClick={newChat}
-      title="新对话"
-      aria-label="新对话"
-    >
-      <SquarePen aria-hidden />
-    </button>
-  );
-  const desktopHeading = (
-    <div className={styles.desktopHeading}>
-      {compact && (
-        <button
-          ref={openButton}
-          className={styles.icon}
-          onClick={toggleSidebar}
-          title="打开历史对话"
-          aria-label="打开历史对话"
-          aria-expanded={false}
-        >
-          <PanelLeft aria-hidden />
-        </button>
-      )}
-      {titleLabel}
-      {temp ? (
-        <button type="button" className={styles.icon} title="退出临时聊天"
-          aria-label="退出临时聊天" onClick={() => setTemporary(false)}>
-          <LogOut aria-hidden />
-        </button>
-      ) : newButton}
-    </div>
-  );
+  const desktopHeading = <div className={styles.desktopHeading}>{titleLabel}</div>;
 
   const content = (
     <>
@@ -360,21 +293,8 @@ export function ChatView({
       >
         {!desktopBar && (
           <header className={styles.header}>
-            {compact && (
-              <button
-                ref={openButton}
-                className={styles.icon}
-                onClick={toggleSidebar}
-                title="打开历史对话"
-                aria-label="打开历史对话"
-                aria-haspopup={mobile ? "dialog" : undefined}
-              >
-                <PanelLeft aria-hidden />
-              </button>
-            )}
             {titleLabel}
-            {newButton}
-            <button
+            <IconButton
               type="button"
               ref={inspectorButton}
               className={`${styles.icon} ${inspector.toggle}`}
@@ -384,7 +304,7 @@ export function ChatView({
               title={inspecting ? "关闭右侧栏" : "摘要与执行进度"}
             >
               <PanelRight aria-hidden />
-            </button>
+            </IconButton>
           </header>
         )}
         {!welcome && (
@@ -427,11 +347,7 @@ export function ChatView({
       data-welcome={welcome && !spaceOpen}
       data-compact={compact}
       data-unified={!!agentSlots || undefined}
-      style={
-        desktop
-          ? ({ "--history-width": sidebarSize.width + "px" } as CSSProperties)
-          : undefined
-      }
+      style={{ "--history-width": sidebarSize.width + "px" } as CSSProperties}
     >
       {useDrawer ? (
         <dialog
@@ -465,6 +381,9 @@ export function ChatView({
       {!desktopBar && visible && !temp && !spaceOpen && inspecting && (
         <WebInspector
           chat={props}
+          view={inspectorView}
+          onChange={setInspectorView}
+          onWidthChange={setInspectorWidth}
           onClose={() => {
             setInspecting(false);
             inspectorButton.current?.focus();

@@ -1,8 +1,7 @@
-/// <reference types="vite/client" />
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { CodexThreadQuery, CodexThreadState } from "@best/contracts";
 import type { LocalAgentBridge, LocalSnapshot } from "@best/desktop-sdk";
-import styles from "./panel.module.css";
+import { ManagementNotice } from "@best/workspace/management";
 import type { Action, OnThreadBlocked } from "./client";
 import type { resolveSelection } from "./selection";
 
@@ -17,12 +16,12 @@ export function codexThreadQuery(
   { agent, project, agentTurns, running }: Selection,
   active: boolean,
 ): CodexThreadQuery | undefined {
-  // An empty branch does not have a native thread here.
+  // An empty branch and relocated history don't have a native thread here.
   // During our own turn the composer must still allow stop, steer and queue.
   if (!active || running || !project?.authorized || agent?.id !== "codex" ||
       !agent.available || !agent.resume || agent.enabled === false) return;
   const turn = agentTurns.find((task) => task.agentId === "codex" && task.projectId === project.id &&
-    !task.compact && task.status !== "scheduled" && task.status !== "queued");
+    !task.compact && !task.relocated && task.status !== "scheduled" && task.status !== "queued");
   if (turn) return { projectId: project.id, conversationId: turn.conversationId };
 }
 
@@ -140,8 +139,8 @@ export function useCodexThread(
 
 export function CodexThreadNotice({ state }: { state: Occupied }) {
   return (
-    <p className={styles.notice} role="status" data-codex-thread-state={state}>
+    <ManagementNotice tone="warning" role="status" data-codex-thread-state={state}>
       {messages[state]}
-    </p>
+    </ManagementNotice>
   );
 }

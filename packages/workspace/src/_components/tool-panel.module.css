@@ -1,0 +1,148 @@
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: max(44px, calc(var(--ev-button-height) + var(--ev-space-2)));
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+  border-bottom: 1px solid var(--ev-border-default);
+  color: var(--ev-text-secondary);
+  background: var(--ev-surface-canvas);
+  font: var(--ev-type-control);
+  user-select: none;
+}
+.actions,
+.tabs {
+  display: flex;
+  gap: var(--ev-space-1);
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+.actions {
+  margin-inline-start: auto;
+  flex: none;
+}
+.toolbar button {
+  -webkit-app-region: no-drag;
+}
+.toolbar button:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: -2px;
+}
+.tabs {
+  min-width: 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.tabs .tab {
+  flex: none;
+  min-width: 0;
+  white-space: nowrap;
+  border-radius: var(--ev-radius-row);
+}
+.tabs .tab[aria-selected="true"] {
+  color: var(--ev-text-primary);
+  font-weight: 600;
+  background: var(--ev-surface-selected);
+}
+.body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: var(--ev-space-4);
+  font: var(--ev-type-control);
+  font-weight: 400;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-sidebar);
+  overflow-wrap: anywhere;
+}
+.body > h3 {
+  font: var(--ev-type-section);
+  text-wrap: pretty;
+}
+.facts {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: var(--ev-space-2) var(--ev-space-3);
+  margin: var(--ev-space-2) 0 0;
+}
+.facts dt {
+  color: var(--ev-text-secondary);
+}
+.facts dd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: var(--ev-space-1);
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.facts dd > svg {
+  flex: none;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: var(--ev-space-2) 0 0;
+}
+.steps > li {
+  --step: var(--ev-text-muted);
+  position: relative;
+  padding: 0 0 var(--ev-space-3) var(--ev-space-6);
+  color: var(--ev-text-body);
+}
+.steps > [data-state="completed"] { --step: var(--ev-success); }
+.steps > :is([data-state="running"], [data-state="generating"]) { --step: var(--ev-progress); }
+.steps > :is([data-state="pending"], [data-state="waiting"], [data-state="denied"]) { --step: var(--ev-warning); }
+.steps > [data-state="failed"] {
+  --step: var(--ev-danger);
+  color: var(--ev-danger);
+}
+.steps > li > svg,
+.steps > li:not(:has(> svg))::before {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--step);
+}
+.steps > li:not(:has(> svg))::before {
+  content: "";
+  inset: 6px auto auto 4px;
+  width: 8px;
+  height: 8px;
+  background: var(--step);
+  border-radius: var(--ev-radius-round);
+}
+.steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  left: 7.5px;
+  border-inline-start: 1px solid var(--ev-border-strong);
+}
+.steps small {
+  display: block;
+  margin-top: var(--ev-space-1);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
+}
+@container (width < 380px) {
+  .body {
+    padding-inline: var(--ev-space-3);
+  }
+  .tabs .tab {
+    padding-inline: var(--ev-space-2);
+  }
+}

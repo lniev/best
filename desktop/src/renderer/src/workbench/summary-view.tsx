@@ -22,15 +22,21 @@ import {
   TextCursorInput,
   Wrench,
 } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { statusLabels } from "@best/workspace/subagents";
 import { DiffLineCounts } from "../review/diff";
 import {
   sideChats,
   summarize,
   type SummaryAgent,
-  type SummaryStage,
   type SummarySource,
-  type SummaryState,
 } from "./summary-model";
+import {
+  agentTitle,
+  displayResult,
+  providerLabel,
+  stageText,
+} from "../agent/subagents";
 import styles from "./summary-view.module.css";
 
 export type SummaryActions = {
@@ -51,63 +57,15 @@ type Props = {
 } & SummaryActions;
 
 const agentColors = [
-  "#5596ed",
-  "#b08bf0",
-  "#e0a13a",
-  "#3fae8f",
-  "#e06e8f",
-  "#7f96c9",
+  "var(--ev-avatar-1)",
+  "var(--ev-avatar-2)",
+  "var(--ev-avatar-3)",
+  "var(--ev-avatar-4)",
+  "var(--ev-avatar-5)",
+  "var(--ev-avatar-6)",
+  "var(--ev-avatar-7)",
+  "var(--ev-avatar-8)",
 ];
-
-const stateLabels: Record<SummaryState, string> = {
-  pending: "等待中",
-  running: "进行中",
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已取消",
-  interrupted: "已中断",
-};
-
-const stageLabels = {
-  spawn: "创建",
-  send: "发送",
-  wait: "等待",
-  close: "关闭",
-  update: "更新",
-} as const;
-
-const providerLabels: Record<string, string> = {
-  codex: "Codex",
-  kimi: "Kimi Code",
-  claude: "Claude Code",
-};
-
-function stageText(stage: SummaryStage, state: SummaryState): string {
-  if (stage === "spawn" && state === "running") return "已启动";
-  if (stage === "send" && state === "running") return "已发送";
-  if (stage === "spawn" && state === "pending") return "已排队";
-  if (stage === "update") {
-    if (state === "running") return "开始执行";
-    return stateLabels[state];
-  }
-  return `${stageLabels[stage]} · ${stateLabels[state]}`;
-}
-
-function displayResult(agent: SummaryAgent): string | undefined {
-  const result = agent.result;
-  if (!result || agent.provider?.toLowerCase() !== "kimi") return result;
-  const lines = result.split("\n");
-  const index = lines.findIndex((line) => line === "[summary]");
-  if (index < 0) return result;
-  const header = lines.slice(0, index).join("\n");
-  if (!/actual_subagent_type|stop_reason/.test(header)) return result;
-  return lines.slice(index + 1).join("\n").replace(/^\n+/, "");
-}
-
-function providerLabel(id: string | undefined): string {
-  if (!id) return "Agent";
-  return providerLabels[id.toLowerCase()] ?? id;
-}
 
 const sourceIcons = {
   file: FileText,
@@ -177,15 +135,14 @@ function SectionTitle({
     <div className={styles.head}>
       <h3>{title}</h3>
       {onAdd && (
-        <button
+        <IconButton
           type="button"
-          className={styles.iconButton}
-          aria-label={addLabel}
+          aria-label={addLabel ?? title}
           title={addLabel}
           onClick={onAdd}
         >
           <Plus aria-hidden />
-        </button>
+        </IconButton>
       )}
     </div>
   );
@@ -257,7 +214,7 @@ function Changes({
       </div>
     );
   return (
-    <button
+    <Button variant="ghost"
       type="button"
       className={styles.row}
       title={recorded ? title + "，查看更改" : title}
@@ -265,7 +222,7 @@ function Changes({
     >
       {content}
       <ChevronRight aria-hidden />
-    </button>
+    </Button>
   );
 }
 
@@ -293,7 +250,7 @@ function SideList({
           return (
           <li key={chat.id}>
             {onShowSide ? (
-              <button
+              <Button variant="ghost"
                 type="button"
                 className={styles.row}
                 title={title}
@@ -301,7 +258,7 @@ function SideList({
               >
                 <MessageSquare aria-hidden />
                 <Ellipsis text={title} />
-              </button>
+              </Button>
             ) : (
               <div className={styles.row} title={title}>
                 <MessageSquare aria-hidden />
@@ -313,13 +270,13 @@ function SideList({
         })}
       </ul>
       {chats.length > 5 && (
-        <button
+        <Button variant="ghost"
           type="button"
           className={styles.more}
           onClick={() => setAll(!all)}
         >
           {all ? "收起" : `查看更多（${chats.length - 5}）`}
-        </button>
+        </Button>
       )}
     </>
   );
@@ -361,7 +318,7 @@ function Agents({
   ].filter(Boolean);
   return (
     <>
-      <button
+      <Button variant="ghost"
         type="button"
         className={styles.row}
         aria-expanded={open}
@@ -381,15 +338,15 @@ function Agents({
           <span className={styles.summary}>{summary.join(" · ")}</span>
         </span>
         {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
-      </button>
+      </Button>
       {open && (
         <ul className={styles.list}>
           {agents.map((agent) => (
             <li key={agent.id}>
-              <button
+              <Button variant="ghost"
                 type="button"
                 className={styles.row}
-                title={agent.name}
+                title={agentTitle(agent)}
                 onClick={() => setDetail(agent.id)}
               >
                 <span
@@ -397,12 +354,12 @@ function Agents({
                   data-state={agent.state}
                   aria-hidden
                 />
-                <Ellipsis text={agent.name} />
+                <Ellipsis text={agentTitle(agent)} />
                 <span className={styles.state}>
-                  {stateLabels[agent.state]}
+                  {statusLabels[agent.state]}
                 </span>
                 <ChevronRight aria-hidden />
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -421,22 +378,22 @@ function AgentDetail({
   onBack(): void;
 }) {
   const rows: [string, ReactNode][] = [
-    ["状态", stateLabels[agent.state]],
+    ["状态", statusLabels[agent.state]],
   ];
   if (agent.model) rows.push(["模型", agent.model]);
   if (agent.provider) rows.push(["来源 Agent", providerLabel(agent.provider)]);
   const result = displayResult(agent);
   return (
     <div className={styles.detail}>
-      <button
+      <Button variant="ghost"
         type="button"
         className={styles.row}
         aria-label="返回子智能体列表"
         onClick={onBack}
       >
         <ArrowLeft aria-hidden />
-        <Ellipsis text={agent.name} />
-      </button>
+        <Ellipsis text={agentTitle(agent)} />
+      </Button>
       <dl className={styles.meta}>
         {rows.map(([label, value]) => (
           <div key={label}>
@@ -527,14 +484,14 @@ function Sources({
       </>
     );
     return path && onOpenSource ? (
-      <button
+      <Button variant="ghost"
         type="button"
         className={styles.row}
         title={title}
         onClick={() => onOpenSource(path)}
       >
         {content}
-      </button>
+      </Button>
     ) : (
       <div className={styles.row} title={title}>
         {content}
@@ -549,13 +506,13 @@ function Sources({
         ))}
       </ul>
       {sources.length > 3 && (
-        <button
+        <Button variant="ghost"
           type="button"
           className={styles.more}
           onClick={() => setAll(!all)}
         >
           {all ? "收起" : `查看更多（${sources.length - 3}）`}
-        </button>
+        </Button>
       )}
     </>
   );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuideTopic } from "@best/contracts";
-import { knowledgeMap, topicDue, topicKey, topicStatus, type KnowledgeProject } from "../../../../../../src/renderer/src/workbench/code-guide/knowledge-model";
+import { knowledgeMap, topicDue, topicKey, topicStatus, type KnowledgeProject } from "@best/workspace/code-guide/knowledge-model";
 
 let n = 0;
 const make = (patch: Partial<GuideTopic> = {}): GuideTopic => ({

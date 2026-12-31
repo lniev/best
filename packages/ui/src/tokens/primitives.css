@@ -1,0 +1,38 @@
+/* Only semantic tokens reference the palette. Keep these names out of views. */
+:root {
+  --ev-white: #fff;
+  --ev-jade: #faf5eb;
+  --ev-ink: #24211e;
+  --ev-vermilion: #c93d32;
+  --ev-gray-25: #fafaf9;
+  --ev-gray-50: #f7f7f6;
+  --ev-gray-75: #f2f2f0;
+  --ev-gray-100: #f0f0ef;
+  --ev-gray-150: #eaeae8;
+  --ev-gray-200: #e7e6e3;
+  --ev-gray-300: #d4d3cf;
+  --ev-gray-400: #b0afac;
+  --ev-gray-450: #989793;
+  --ev-gray-500: #777671;
+  --ev-gray-550: #696863;
+  --ev-gray-600: #595854;
+  --ev-gray-650: #434340;
+  --ev-gray-700: #333332;
+  --ev-gray-750: #303030;
+  --ev-gray-800: #292929;
+  --ev-gray-850: #242424;
+  --ev-gray-900: #191919;
+  --ev-gray-950: #141414;
+  --ev-gray-975: #111;
+  --ev-neutral-light: #dededc;
+  --ev-neutral-dark: #302f2d;
+
+  --ev-space-1: 4px;
+  --ev-space-2: 8px;
+  --ev-space-3: 12px;
+  --ev-space-4: 16px;
+  --ev-space-5: 20px;
+  --ev-space-6: 24px;
+  --ev-space-8: 32px;
+  --ev-space-10: 40px;
+}

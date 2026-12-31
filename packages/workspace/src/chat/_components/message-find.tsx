@@ -1,24 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { findInMessage } from "@best/message-core";
+import { Button, IconButton } from "@best/ui/button";
+import { Input } from "@best/ui/input";
 import type { PartMessage } from "@best/contracts";
+import { hitIndex, locateHit, partHits, type Location, type SearchTarget } from "./message-find-model";
 import css from "./message-find.module.css";
 
-export type SearchTarget = { term: string; partId?: string; messageId?: string };
-
-export function partHits(messages: readonly PartMessage[], term: string) {
-  return messages.flatMap((message) =>
-    findInMessage(message.parts, term).map((hit) => ({ ...hit, messageId: message.id })));
-}
-
-function locate(view: HTMLElement, partId: string, messageId?: string) {
-  const part = Array.from(view.querySelectorAll<HTMLElement>("[data-message-part]"))
-    .find((element) => element.dataset.messagePart === partId);
-  if (part) return part.hidden ? part.parentElement : part;
-  if (messageId)
-    return Array.from(view.querySelectorAll<HTMLElement>("[data-message-container]"))
-      .find((element) => element.dataset.messageContainer === messageId);
-}
+export { partHits, type SearchTarget };
 
 export function MessageFind({
   viewport, active, target, read, onJump, onMore, onClose,
@@ -33,20 +21,22 @@ export function MessageFind({
 }) {
   const [open, setOpen] = useState(!!target);
   const [term, setTerm] = useState(target?.term ?? "");
-  const [selected, select] = useState(target?.partId);
+  const [selected, select] = useState<Location | undefined>(target);
   const [request, setRequest] = useState(target);
+  const [composing, setComposing] = useState(false);
   if (request !== target) {
     setRequest(target);
-    if (target) {
-      setOpen(true);
-      setTerm(target.term);
-      select(target.partId);
-    }
+    setOpen(!!target);
+    setTerm(target?.term ?? "");
+    select(target);
   }
   const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const hits = open && term.trim() && active ? partHits(read(), term) : [];
-  const index = Math.max(0, hits.findIndex((hit) => hit.partId === selected));
+  const restore = useRef<HTMLElement | null>(null);
+  const query = composing ? "" : term.trim();
+  const hits = open && query && active ? partHits(read(), query) : [];
+  const index = hitIndex(hits, selected);
   const hit = hits[index];
   const partId = hit?.partId;
   const messageId = hit?.messageId;
@@ -55,11 +45,20 @@ export function MessageFind({
   useEffect(() => {
     if (!active) return;
     function find(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.altKey ||
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey ||
           !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "f") return;
-      const panel = root.current?.parentElement?.parentElement;
-      if (!panel?.contains(event.target as Node) && !panel?.matches(":hover")) return;
+      const scope = "[data-model-pane], [data-design-preview]";
+      const panel = root.current?.closest(scope) ?? root.current?.parentElement;
+      if (!panel?.getClientRects().length) return;
+      const origin = event.target instanceof HTMLElement ? event.target : document.body;
+      if (origin === document.body || origin === document.documentElement) {
+        if (!panel.matches(":hover")) return;
+      } else {
+        const closest = origin.closest(scope);
+        if (closest ? closest !== panel : !panel.contains(origin)) return;
+      }
       event.preventDefault();
+      if (!root.current?.contains(origin) && origin !== document.body) restore.current = origin;
       setOpen(true);
       requestAnimationFrame(() => input.current?.select());
     }
@@ -68,62 +67,88 @@ export function MessageFind({
   }, [active]);
 
   useEffect(() => {
-    if (!partId || !active) return;
-    let animation: Animation | undefined;
+    if (!partId || !messageId || !active) return;
+    let node: HTMLElement | null;
     const frame = requestAnimationFrame(() => {
       const view = viewport.current;
       if (!view) return;
-      const node = locate(view, partId, messageId);
+      node = locateHit(view, messageId, partId);
       if (!node) return;
       jump.current?.();
-      const top = view.scrollTop + node.getBoundingClientRect().top - view.getBoundingClientRect().top - 54;
+      const top = view.scrollTop + node.getBoundingClientRect().top - view.getBoundingClientRect().top - 12;
       view.scrollTo({ top: Math.max(0, top), behavior: "instant" });
-      animation = node.animate?.(
-        [{ backgroundColor: "rgba(229,166,32,.26)" }, { backgroundColor: "transparent" }],
-        { duration: 1750 },
-      );
+      node.classList.add(css.hit);
     });
-    return () => { cancelAnimationFrame(frame); animation?.cancel(); };
-  }, [active, viewport, partId, messageId, term]);
+    return () => { cancelAnimationFrame(frame); node?.classList.remove(css.hit); };
+  }, [active, viewport, partId, messageId, query]);
 
   function close() {
     setOpen(false);
     setTerm("");
+    setComposing(false);
     select(undefined);
     onClose?.();
+    const origin = restore.current;
+    restore.current = null;
+    requestAnimationFrame(() => {
+      if (origin?.isConnected && origin.getClientRects().length) origin.focus({ preventScroll: true });
+      else trigger.current?.focus({ preventScroll: true });
+    });
   }
   function move(offset: number) {
-    if (hits.length) select(hits[(index + offset + hits.length) % hits.length].partId);
-    else onMore?.();
+    if (hits.length) {
+      const { partId, messageId } = hits[(index + offset + hits.length) % hits.length];
+      select({ partId, messageId });
+    } else onMore?.();
   }
   if (!active) return null;
   return (
-    <div className={css.find} ref={root} role="search" data-open={open}>
+    <div className={css.find} ref={root} role="search" aria-label="对话内搜索" data-open={open}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !open || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}>
       {open ? (
-        <>
+        <div className={css.field}>
           <Search size={14} aria-hidden />
-          <input ref={input} aria-label="搜索当前对话" placeholder="搜索当前对话" value={term} maxLength={200}
+          <Input ref={input} aria-label="搜索当前对话" placeholder="搜索当前对话" value={term} maxLength={200} autoComplete="off"
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
             onChange={(e) => { setTerm(e.target.value); select(undefined); }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Escape" || e.key === "Enter") {
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.key === "Escape") close();
-                else move(e.shiftKey ? -1 : 1);
-              }
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key !== "Enter") return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (query && !e.repeat) move(e.shiftKey ? -1 : 1);
             }} />
-          {term.trim() && <span role="status">{hit ? (index + 1) + "/" + hits.length : "无匹配"}</span>}
-          {onMore && <button type="button" onClick={onMore} title="加载更早消息">更早</button>}
-          <button type="button" aria-label="上一处" disabled={hits.length < 2} onClick={() => move(-1)}><ChevronUp /></button>
-          <button type="button" aria-label="下一处" disabled={hits.length < 2} onClick={() => move(1)}><ChevronDown /></button>
-          <button type="button" aria-label="关闭对话内搜索" onClick={close}><X /></button>
-        </>
+          {query && <span role="status">{hit ? (index + 1) + "/" + hits.length : "无匹配"}</span>}
+          <div className={css.actions}>
+            {onMore && (
+              <Button variant="ghost" size="xs" type="button" onClick={() => {
+                if (hit) select({ messageId, partId });
+                onMore();
+              }} title="加载更早消息">
+                更早
+              </Button>
+            )}
+            <IconButton type="button" aria-label="上一处" title="上一处 (Shift+Enter)" disabled={hits.length < 2} onClick={() => move(-1)}>
+              <ChevronUp aria-hidden />
+            </IconButton>
+            <IconButton type="button" aria-label="下一处" title="下一处 (Enter)" disabled={hits.length < 2} onClick={() => move(1)}>
+              <ChevronDown aria-hidden />
+            </IconButton>
+            <IconButton type="button" aria-label="关闭对话内搜索" title="关闭对话内搜索 (Esc)" onClick={close}>
+              <X aria-hidden />
+            </IconButton>
+          </div>
+        </div>
       ) : (
-        <button type="button" aria-label="查找对话内容" title="查找对话内容 (⌘/Ctrl F)"
+        <IconButton ref={trigger} type="button" aria-label="查找对话内容" title="查找对话内容 (⌘/Ctrl F)" aria-keyshortcuts="Control+f Meta+f"
           onClick={() => { setOpen(true); requestAnimationFrame(() => input.current?.focus()); }}>
-          <Search />
-        </button>
+          <Search aria-hidden />
+        </IconButton>
       )}
     </div>
   );

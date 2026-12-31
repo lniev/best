@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   bindingPlan,
   pluginToolTarget,
@@ -6,7 +6,10 @@ import {
   type PluginBindings,
 } from "../../_hooks/use-workspace-plugin-bindings";
 import { purposes } from "./plugin-category";
-import { FolderOpen, X } from "lucide-react";
+import { FolderOpen } from "lucide-react";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { ManagementBadge, ManagementNotice } from "../management";
 import {
   PLUGIN_PACKAGE_LIMITS as limits,
   type PluginReadOptions,
@@ -39,7 +42,6 @@ type Props = {
   panel: PackagePanel;
   management: PluginManagement;
   data: PluginCatalogSnapshot;
-  mobile: boolean;
   close: (focus?: "tasks") => void;
   saved: (
     notice: string | { removingId: string },
@@ -166,7 +168,7 @@ export function packageSubmission(
     waiting: false,
     heading: "正在提交插件包",
     message:
-      "正在核验并提交这份快照。若未收到提交结果，Best 只查询原操作回执，不会自动重新提交。停止等待无法撤回已送达的内容，请刷新目录核对结果。",
+      "正在核验并提交这份快照。若未收到提交结果，Everon 只查询原操作回执，不会自动重新提交。停止等待无法撤回已送达的内容，请刷新目录核对结果。",
     action: "停止等待",
   };
 }
@@ -178,16 +180,14 @@ function PackageDrawer({
   close,
   saved,
   open,
-  mobile,
   stale,
 }: Props & { stale: boolean }) {
   const { item } = panel;
   const { busy, cancelPackage, packageSupported, hostedTargets } = management;
   const [stage, setStage] = useState<Stage>({ phase: "choose" });
   const [consent, setConsent] = useState(false);
-  const heading = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useRef<HTMLHeadingElement>(null);
+  const title = useRef<HTMLSpanElement>(null);
+  const body = useRef<HTMLElement>(null);
   const pending = useRef<symbol | null>(null);
   const preview = stage.phase === "preview" ? stage.preview : null;
   const submission = packageSubmission(stage, management);
@@ -216,18 +216,15 @@ function PackageDrawer({
     !busy;
   const canSubmit = canConsent && consent;
   useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
     return () => {
       pending.current = null;
       if (!details) cancelPackage();
-      element.close();
     };
   }, [cancelPackage, details]);
 
   useLayoutEffect(() => {
     title.current?.focus();
-    dialog.current?.querySelector("article")?.scrollTo(0, 0);
+    body.current?.parentElement?.scrollTo(0, 0);
   }, [stage.phase]);
 
   useLayoutEffect(() => {
@@ -325,259 +322,223 @@ function PackageDrawer({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className={shared.drawer}
-      data-mobile={mobile}
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        event.preventDefault();
-        dismiss();
-      }}
-    >
-      <header className={shared.header}>
-        <h1 tabIndex={-1} ref={title} id={heading}>
-          {details
-            ? "插件详情"
-            : submission
-              ? submission.heading
-              : preview
-                ? preview.previous
-                  ? "升级预览"
-                  : "安装预览"
-                : item
-                  ? "升级插件"
-                  : "导入插件包"}
-        </h1>
-        <button
-          className={shared.icon}
-          aria-label={
-            submission?.waiting
-              ? "停止升级等待并关闭"
-              : (submission?.action ?? "关闭")
-          }
-          onClick={dismiss}
-        >
-          <X aria-hidden />
-        </button>
-      </header>
-      <article className={shared.scroll}>
-        <div className={shared.editor + " " + styles.package}>
-          {!packageSupported && (
-            <p role="status">
-              当前环境不支持运行插件包，仅可预览，不能安装、升级或打开。
-            </p>
-          )}
-          {!submission && blocked && (
-            <p role="alert" className={shared.error}>
-              {blocked}
-            </p>
-          )}
-          {(failure || (!submission && !catalog)) && (
-            <div role="alert" className={shared.error}>
-              {failure && management.packageIssue && (
-                <h2>{issueTitles[management.packageIssue]}</h2>
-              )}
-              {failure ||
-                "暂时无法核对工具声明，请刷新应用目录后再导入或升级。"}{" "}
-              <button
-                className={styles.retry}
-                disabled={busy || management.loading}
-                onClick={() => void management.refresh()}
-              >
-                刷新目录
-              </button>
-            </div>
-          )}
-          {stage.phase === "choose" && stage.error && (
-            <p role="alert" className={shared.error}>
-              {stage.error}
-            </p>
-          )}
-          {details && item ? (
+    <Dialog
+      size="drawer"
+      onClose={dismiss}
+      initialFocus={title}
+      closeLabel={submission?.waiting ? "停止升级等待并关闭" : submission?.action ?? "关闭"}
+      title={
+        <span tabIndex={-1} ref={title}>
+          {details ? "插件详情" : submission ? submission.heading :
+            preview ? (preview.previous ? "升级预览" : "安装预览") :
+            item ? "升级插件" : "导入插件包"}
+        </span>
+      }
+      footer={
+        <>
+          <Button
+            type="button"
+            variant={submission?.waiting ? "default" : "outline"}
+            onClick={dismiss}
+          >
+            {submission?.action ?? (details ? "关闭" : "取消")}
+          </Button>
+          {preview ? (
             <>
-              <section>
-                <h2>
-                  <bdi>{item.name}</bdi>　{item.packageVersion}
-                </h2>
-                <p>{kinds[item.kind]} · 本地目录 · 来源未经认证</p>
-                {dual && (
-                  <p className={styles.help}>
-                    此扩展同时显示在「插件」和「应用」里，启用状态、授权和卸载操作共用。
-                  </p>
-                )}
-                <p className={styles.help}>
-                  插件 ID　<bdi>{item.pluginId}</bdi>
-                </p>
-                {!item.enabled && <p>已停用，请在「更多操作」中启用。</p>}
-                {item.kind === "legacy" && (
-                  <p>旧版未声明侧栏入口，不能固定。</p>
-                )}
-              </section>
-              {item.kind !== "chat" && item.openViews.length > 0 && (
-                <section>
-                  <h2>工作区入口</h2>
-                  <div className={styles.views}>
-                    {item.openViews.map((view) => (
-                      <button
-                        key={view}
-                        disabled={
-                          busy || stale || !item.enabled || !packageSupported
-                        }
-                        onClick={() => open(item, view)}
-                      >
-                        打开 {view}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {managed?.readDeclaration && (
-                <>
-                  <ReadDeclaration declaration={managed.readDeclaration} />
-                  {managed.enabled &&
-                    !managed.removing &&
-                    management.readTools &&
-                    !busy && (
-                      <ToolBindings
-                        key={managed.revisionId}
-                        item={managed}
-                        bindings={management.readTools}
-                      />
-                    )}
-                </>
-              )}
-              <Capabilities
-                sdk={item.sdk}
-                hostedTargets={packageSupported ? hostedTargets : undefined}
-                requestedPermissions={item.requestedPermissions}
-                unsupported={
-                  managed?.unsupported ??
-                  item.unsupported.filter(
-                    (key) => key !== "tools" && key !== "mcp" && key !== "chat",
-                  )
-                }
-              />
+              <Button type="button" variant="outline" disabled={busy} onClick={reset}>
+                重新选择
+              </Button>
+              <Button type="button" disabled={!canSubmit} onClick={confirm}>
+                {preview.previous ? "确认上传并升级" : "确认上传并安装"}
+              </Button>
             </>
-          ) : submission ? (
-            <p role="status">{submission.message}</p>
-          ) : preview ? (
-            <PackagePreview
-              preview={preview}
+          ) : !details && !submission && (
+            <Button type="button" disabled={!catalog || busy || stale || stage.phase === "reading"} onClick={choose}>
+              <FolderOpen aria-hidden />选择目录
+            </Button>
+          )}
+        </>
+      }
+    >
+      <article ref={body} className={styles.package}>
+        {!packageSupported && (
+          <p role="status">
+            当前环境不支持运行插件包，仅可预览，不能安装、升级或打开。
+          </p>
+        )}
+        {!submission && blocked && (
+          <p role="alert" className={shared.error}>
+            {blocked}
+          </p>
+        )}
+        {(failure || (!submission && !catalog)) && (
+          <div role="alert" className={shared.error}>
+            {failure && management.packageIssue && (
+              <h2>{issueTitles[management.packageIssue]}</h2>
+            )}
+            {failure ||
+              "暂时无法核对工具声明，请刷新应用目录后再导入或升级。"}{" "}
+            <Button
+              type="button" variant="link"
+              disabled={busy || management.loading}
+              onClick={() => void management.refresh()}
+            >
+              刷新目录
+            </Button>
+          </div>
+        )}
+        {stage.phase === "choose" && stage.error && (
+          <p role="alert" className={shared.error}>
+            {stage.error}
+          </p>
+        )}
+        {details && item ? (
+          <>
+            <section>
+              <h2>
+                <bdi>{item.name}</bdi>　{item.packageVersion}
+              </h2>
+              <p>{kinds[item.kind]} · 本地目录 · <ManagementBadge tone="warning">来源未经认证</ManagementBadge></p>
+              {dual && (
+                <p className={styles.help}>
+                  此扩展同时显示在「插件」和「应用」里，启用状态、授权和卸载操作共用。
+                </p>
+              )}
+              <p className={styles.help}>
+                插件 ID　<bdi>{item.pluginId}</bdi>
+              </p>
+              {!item.enabled && <p>已停用，请在「更多操作」中启用。</p>}
+              {item.kind === "legacy" && (
+                <p>旧版未声明侧栏入口，不能固定。</p>
+              )}
+            </section>
+            {item.kind !== "chat" && item.openViews.length > 0 && (
+              <section>
+                <h2>工作区入口</h2>
+                <div className={styles.views}>
+                  {item.openViews.map((view) => (
+                    <Button type="button" variant="outline"
+                      key={view}
+                      disabled={
+                        busy || stale || !item.enabled || !packageSupported
+                      }
+                      onClick={() => open(item, view)}
+                    >
+                      打开 {view}
+                    </Button>
+                  ))}
+                </div>
+              </section>
+            )}
+            {managed?.readDeclaration && (
+              <>
+                <ReadDeclaration declaration={managed.readDeclaration} />
+                {managed.enabled &&
+                  !managed.removing &&
+                  management.readTools &&
+                  !busy && (
+                    <ToolBindings
+                      key={managed.revisionId}
+                      item={managed}
+                      bindings={management.readTools}
+                    />
+                  )}
+              </>
+            )}
+            <Capabilities
+              sdk={item.sdk}
               hostedTargets={packageSupported ? hostedTargets : undefined}
-              pinned={
-                !!preview.previous &&
-                data.pinnedIds.includes(preview.previous.installationId)
+              requestedPermissions={item.requestedPermissions}
+              unsupported={
+                managed?.unsupported ??
+                item.unsupported.filter(
+                  (key) => key !== "tools" && key !== "mcp" && key !== "chat",
+                )
               }
             />
-          ) : (
-            <>
-              {item && !stale && (
-                <p>
-                  当前为「<bdi>{item.name}</bdi>」{item.packageVersion}，请选择
-                  ID 为 <bdi>{item.pluginId}</bdi> 的更高版本。
-                </p>
-              )}
-              <section>
-                <h2>选择插件根目录</h2>
-                <p>{pluginDirectoryNotice}</p>
-                <p>
-                  选择目录只在本机检查文件，不运行插件。每次上传前都需要你重新确认。
-                </p>
-              </section>
-              <section>
-                <h2>支持的内容</h2>
-                <p>
-                  支持基础 HTML、包内样式、脚本和 PNG
-                  图片。插件可声明工作区入口、聊天面板和任务卡。任务需要本机配置和单独授权。可登记远程只读工具声明，随包技能不上传、不加载。
-                </p>
-                <p>
-                  桌面插件可按项目申请浏览器、终端、开发服务和文件权限。目录包按账号、插件版本和项目首次授权，之后写文件及运行其它命令可直接执行，终端可联网并访问项目外文件，可在项目设置撤销。
-                </p>
-                <p className={styles.help}>
-                  最多 {limits.files} 个文件，合计 {limits.totalBytes / 1048576}{" "}
-                  MiB。单个文件最多 {limits.fileBytes / 1024} KiB，plugin.json
-                  最多 {limits.manifestBytes / 1024} KiB。
-                </p>
-              </section>
-              <p className={styles.help}>
-                安装和升级需要配置插件私有存储。存储不可用时仍可预览或添加网址。
+          </>
+        ) : submission ? (
+          <ManagementNotice tone="progress">{submission.message}</ManagementNotice>
+        ) : preview ? (
+          <PackagePreview
+            preview={preview}
+            hostedTargets={packageSupported ? hostedTargets : undefined}
+            pinned={
+              !!preview.previous &&
+              data.pinnedIds.includes(preview.previous.installationId)
+            }
+          />
+        ) : (
+          <>
+            {item && !stale && (
+              <p>
+                当前为「<bdi>{item.name}</bdi>」{item.packageVersion}，请选择
+                ID 为 <bdi>{item.pluginId}</bdi> 的更高版本。
               </p>
-              {stage.phase === "reading" && (
-                <p role="status">正在选择并检查目录…</p>
-              )}
-              {stage.phase === "choose" &&
-                stage.failed &&
-                !management.error && (
-                  <p role="status">
-                    请核对最新目录。如需再次提交，请重新选择插件包。
-                  </p>
-                )}
-            </>
-          )}
-          {preview && !preview.blocked && (
-            <label className={styles.consent}>
-              <input
-                type="checkbox"
-                checked={consent && canConsent}
-                disabled={!canConsent}
-                onChange={(event) => setConsent(event.target.checked)}
-              />
-              <span>
-                我同意将以上 {preview.resources.length}{" "}
-                个文件上传至我的私有存储，并同步到本人账号的其他设备。
-                {preview.readSupport === "remote-read-v1"
-                  ? "我同意登记上述只读工具声明。"
-                  : preview.readSupport === "none-v1"
-                    ? "我同意移除旧版的只读工具声明。"
-                    : null}
-                {preview.readSupport &&
-                  preview.previous?.readDeclaration &&
-                  "我了解旧版的服务绑定和工具许可将失效。"}
-                运行结果不会上传。本次确认不授予操作权限。
-                {!preview.previous && "安装后默认停用。"}
-              </span>
-            </label>
-          )}
-          <footer className={shared.footer}>
-            <button
-              onClick={dismiss}
-              className={submission?.waiting ? shared.primary : undefined}
-            >
-              {submission?.action ?? (details ? "关闭" : "取消")}
-            </button>
-            {preview ? (
-              <>
-                <button disabled={busy} onClick={reset}>
-                  重新选择
-                </button>
-                <button
-                  className={shared.primary}
-                  disabled={!canSubmit}
-                  onClick={confirm}
-                >
-                  {preview.previous ? "确认上传并升级" : "确认上传并安装"}
-                </button>
-              </>
-            ) : (
-              !details &&
-              !submission && (
-                <button
-                  className={shared.primary}
-                  disabled={
-                    !catalog || busy || stale || stage.phase === "reading"
-                  }
-                  onClick={choose}
-                >
-                  <FolderOpen size={16} aria-hidden />
-                  选择目录
-                </button>
-              )
             )}
-          </footer>
-        </div>
+            <section>
+              <h2>选择插件根目录</h2>
+              <p>{pluginDirectoryNotice}</p>
+              <p>
+                选择目录只在本机检查文件，不运行插件。每次上传前都需要你重新确认。
+              </p>
+            </section>
+            <section>
+              <h2>支持的内容</h2>
+              <p>
+                支持基础 HTML、包内样式、脚本和 PNG
+                图片。插件可声明工作区入口、聊天面板和任务卡。任务需要本机配置和单独授权。可登记远程只读工具声明，随包技能不上传、不加载。
+              </p>
+              <p>
+                桌面插件可按项目申请浏览器、终端、开发服务和文件权限。目录包按账号、插件版本和项目首次授权，之后写文件及运行其它命令可直接执行，终端可联网并访问项目外文件，可在项目设置撤销。
+              </p>
+              <p className={styles.help}>
+                最多 {limits.files} 个文件，合计 {limits.totalBytes / 1048576}{" "}
+                MiB。单个文件最多 {limits.fileBytes / 1024} KiB，plugin.json
+                最多 {limits.manifestBytes / 1024} KiB。
+              </p>
+            </section>
+            <p className={styles.help}>
+              安装和升级需要配置插件私有存储。存储不可用时仍可预览或添加网址。
+            </p>
+            {stage.phase === "reading" && (
+              <ManagementNotice tone="progress">正在选择并检查目录…</ManagementNotice>
+            )}
+            {stage.phase === "choose" &&
+              stage.failed &&
+              !management.error && (
+                <p role="status">
+                  请核对最新目录。如需再次提交，请重新选择插件包。
+                </p>
+              )}
+          </>
+        )}
+        {preview && !preview.blocked && (
+          <label className={styles.consent}>
+            <input
+              type="checkbox"
+              checked={consent && canConsent}
+              disabled={!canConsent}
+              onChange={(event) => setConsent(event.target.checked)}
+            />
+            <span>
+              我同意将以上 {preview.resources.length}{" "}
+              个文件上传至我的私有存储，并同步到本人账号的其他设备。
+              {preview.readSupport === "remote-read-v1"
+                ? "我同意登记上述只读工具声明。"
+                : preview.readSupport === "none-v1"
+                  ? "我同意移除旧版的只读工具声明。"
+                  : null}
+              {preview.readSupport &&
+                preview.previous?.readDeclaration &&
+                "我了解旧版的服务绑定和工具许可将失效。"}
+              运行结果不会上传。本次确认不授予操作权限。
+              {!preview.previous && "安装后默认停用。"}
+            </span>
+          </label>
+        )}
       </article>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -774,15 +735,14 @@ function ToolBindings({
             只更改此插件的绑定。个人连接和工具开关保持不变，不会发起调用或把结果发给模型。
           </p>
           <div className={shared.footer}>
-            <button onClick={() => choose()}>取消</button>
-            <button
-              className={shared.primary}
+            <Button type="button" variant="outline" onClick={() => choose()}>取消</Button>
+            <Button type="button"
               onClick={(e) => {
                 if (e.detail < 2) void load(choice);
               }}
             >
               确认{action}
-            </button>
+            </Button>
           </div>
         </>
       ) : (
@@ -823,7 +783,7 @@ function ToolBindings({
                     {link && (
                       <div className={styles.toolRow}>
                         <ToolOrigin options={options} toolId={link.toolId} />
-                        <button
+                        <Button type="button" variant="outline"
                           aria-label={
                             "解绑 " +
                             tool.id +
@@ -834,7 +794,7 @@ function ToolBindings({
                           onClick={() => choose({ ref: tool.id, toolId: null })}
                         >
                           解绑
-                        </button>
+                        </Button>
                       </div>
                     )}
                     {!available.length && !link && (
@@ -850,7 +810,7 @@ function ToolBindings({
                         <div key={target.id} className={styles.toolRow}>
                           <ToolOrigin options={options} toolId={target.id} />
                           {allowed ? (
-                            <button
+                            <Button type="button" variant="outline"
                               aria-label={
                                 (link ? "换绑 " : "绑定 ") +
                                 tool.id +
@@ -863,7 +823,7 @@ function ToolBindings({
                               }
                             >
                               {link ? "换绑" : "绑定"}
-                            </button>
+                            </Button>
                           ) : (
                             <span className={styles.help}>
                               请先在同一服务的已绑定工具上换绑。
@@ -876,9 +836,9 @@ function ToolBindings({
                 );
               })}
             <div className={styles.views}>
-              <button onClick={() => void load()}>
+              <Button type="button" variant="outline" onClick={() => void load()}>
                 {options ? "刷新绑定" : "查看可绑定工具"}
-              </button>
+              </Button>
             </div>
           </>
         )

@@ -1,230 +1,147 @@
+/* Use the visible transcript, excluding a search row or paging controls. */
 .root {
-  --rail-fg: var(--text, var(--fg, #1f2126));
-  --rail-paper: var(--paper, var(--base, #ffffff));
-  --rail-label: var(--label, var(--mut, #6b6d73));
-  --rail-line: color-mix(in srgb, var(--line, #e2e3e7) 90%, transparent);
-  --rail-accent: var(--purple, #8b7cf6);
-  --rail-shadow: 0 1px 2px #00000014, 0 8px 20px -12px #00000033;
+  --rail-width: var(--ev-space-8);
   position: absolute;
-  inset: 0;
-  z-index: 5;
+  inset: auto 0 0;
+  height: 100%;
+  max-height: 100%;
+  z-index: 2;
   pointer-events: none;
+  container: turn-rail / size;
 }
-
-:global(html[data-theme="dark"]) .root,
-[data-theme="dark"] .root,
-.theme-dark .root {
-  --rail-fg: var(--text, var(--fg, #f3f3f4));
-  --rail-paper: var(--paper, var(--base, #1b1c1f));
-  --rail-label: var(--label, var(--mut, #9a9ba1));
-  --rail-line: color-mix(in srgb, var(--line, #343539) 85%, transparent);
-  --rail-shadow: 0 1px 2px #00000040, 0 8px 20px -12px #00000066;
-}
-
-.root .list {
+.list {
   position: absolute;
-  left: 0;
+  inset-inline-start: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 34px;
-  max-height: min(78%, 520px);
+  width: var(--rail-width);
+  max-height: min(82%, 520px);
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
-  padding: 2px 0;
+  padding-block: var(--ev-space-1);
   box-sizing: border-box;
   overflow: hidden auto;
   pointer-events: auto;
   scrollbar-width: none;
   overscroll-behavior: contain;
 }
-.root .list::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
+/* A continuous scale uses one keyboard stop and a narrow native hit area
+   per turn. Do not let a chat-wide button rule fill the selected tick. */
 .root .list .tick {
   display: flex;
   justify-content: flex-start;
   align-items: center;
-  gap: 0;
   flex: none;
-  width: 34px;
-  height: 10px;
+  width: 100%;
+  height: 11px;
   min-height: 0;
   margin: 0;
-  padding: 0 0 0 6px;
+  padding: 0 0 0 var(--ev-space-2);
   box-sizing: border-box;
-  background: transparent !important;
-  border: none;
-  border-radius: 0;
-  color: inherit;
-  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--ev-radius-inline);
   cursor: pointer;
-  pointer-events: auto;
 }
-
-.root .list .tick:focus-visible {
-  outline: 1.5px solid var(--rail-accent);
-  outline-offset: -1.5px;
+.root .tick:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: -2px;
 }
-
-.root .list .bar {
+.bar {
   display: block;
-  flex: none;
   width: 6px;
   height: 2px;
-  border-radius: 2px;
-  background: var(--rail-fg);
-  opacity: 0.24;
-  transform-origin: left center;
+  border-radius: var(--ev-radius-round);
+  background: var(--ev-text-muted);
+  opacity: .54;
   transition:
-    width 100ms ease,
-    opacity 100ms ease,
-    background-color 100ms ease;
+    width var(--ev-motion-fast) var(--ev-ease),
+    opacity var(--ev-motion-fast) var(--ev-ease),
+    background-color var(--ev-motion-fast) var(--ev-ease);
 }
-
-/* 打开/悬停/聚焦项：宽 26px 不透明；由 TSX 维护 data-open，不重复写 hover/focus */
-.root .list .tick[data-open] .bar {
-  width: 26px;
+.tick[data-open] + .tick .bar,
+.tick:has(+ .tick[data-open]) .bar { width: 18px; opacity: .84; }
+.tick[data-open] + .tick + .tick .bar,
+.tick:has(+ .tick + .tick[data-open]) .bar { width: 13px; opacity: .72; }
+.tick[data-open] + .tick + .tick + .tick .bar,
+.tick:has(+ .tick + .tick + .tick[data-open]) .bar { width: 9px; opacity: .64; }
+.root .tick:is([data-current], [data-open]) .bar {
+  width: 23px;
   opacity: 1;
+  background: var(--ev-text-primary);
 }
-/* 仅无预览时当前阅读位置常亮 */
-.root .list .tick[data-current] .bar {
-  width: 26px;
-  opacity: 1;
-}
-.root .list:has(.tick[data-open]) .tick[data-current]:not([data-open]) .bar {
-  width: 6px;
-  opacity: 0.24;
-}
-
-/* 以 data-open 为中心，上下紧邻第 1/2/3 条依次 20/14/9 并同步衰减 */
-.root .list .tick[data-open] + .tick .bar,
-.root .list .tick:has(+ .tick[data-open]) .bar {
-  width: 20px;
-  opacity: 0.68;
-}
-.root .list .tick[data-open] + .tick + .tick .bar,
-.root .list .tick:has(+ .tick + .tick[data-open]) .bar {
-  width: 14px;
-  opacity: 0.48;
-}
-.root .list .tick[data-open] + .tick + .tick + .tick .bar,
-.root .list .tick:has(+ .tick + .tick + .tick[data-open]) .bar {
-  width: 9px;
-  opacity: 0.34;
-}
-
-/* 书签在任何时候都用强调色，置于末尾以覆盖邻近规则 */
 .root .list .tick[data-marked] .bar {
-  background: var(--rail-accent);
+  background: var(--ev-link);
+  opacity: 1;
+  height: 3px;
 }
-
-.root .card {
+.card {
   position: absolute;
-  max-height: calc(100% - 6px);
-  padding: 8px;
+  inset-inline-start: calc(var(--rail-width) + var(--ev-space-1));
+  width: min(320px, calc(100% - var(--rail-width) - var(--ev-space-3)));
+  max-height: calc(100% - var(--ev-space-2));
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   pointer-events: auto;
-  color: var(--rail-fg);
-  background: var(--rail-paper);
-  border: 1px solid var(--rail-line);
-  border-radius: 14px;
-  box-shadow: var(--rail-shadow);
-  font: 13px/20px var(--font-system-sans, system-ui, -apple-system, sans-serif);
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-elevated);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-panel);
+  box-shadow: var(--ev-shadow-popover);
 }
-
-.root .card button.body {
+.card .body {
   display: block;
   width: 100%;
   min-width: 0;
-  height: auto;
-  margin: 0;
-  padding: 0;
-  text-align: left;
-  color: inherit;
-  font: inherit;
-  line-height: 20px;
-  background: transparent !important;
-  border: none;
-  cursor: pointer;
-  pointer-events: auto;
+  min-height: calc(var(--ev-icon-button-size) + var(--ev-space-2));
+  padding: var(--ev-space-2) var(--ev-space-3);
+  text-align: start;
+  font: var(--ev-type-control);
 }
-.root .card button.body:focus-visible {
-  outline: 1.5px solid var(--rail-accent);
-  outline-offset: 2px;
+.card .body:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: -2px;
 }
-
-.root .question {
+.question {
   display: block;
-  width: 100%;
-  min-width: 0;
-  padding-right: 25px;
-  box-sizing: border-box;
+  padding-inline-end: var(--ev-icon-button-size);
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--rail-fg);
+  white-space: nowrap;
 }
-
-.root .answer {
+.answer {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  margin-top: 2px;
-  line-height: 20px;
-  color: var(--rail-label);
-  white-space: pre-wrap;
+  margin-block-start: var(--ev-space-1);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-control);
+  font-weight: 400;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
-
-.root .card button.bookmark {
+.answer:empty { display: none; }
+.card .bookmark {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--rail-label);
-  cursor: pointer;
-  pointer-events: auto;
-  transition:
-    color 100ms ease,
-    background-color 100ms ease;
+  inset-block-start: var(--ev-space-1);
+  inset-inline-end: var(--ev-space-1);
+  z-index: 1;
+  color: var(--ev-text-secondary);
 }
-.root .card button.bookmark svg {
-  width: 14px;
-  height: 14px;
+.card .bookmark[data-on] { color: var(--ev-link); }
+@container turn-rail (width < 380px) {
+  .card .body { padding-inline: var(--ev-space-2); }
+  .question { padding-inline-end: calc(var(--ev-icon-button-size) + var(--ev-space-1)); }
 }
-.root .card button.bookmark:hover,
-.root .card button.bookmark:focus-visible {
-  background: color-mix(in srgb, var(--rail-fg) 7%, transparent);
-  color: var(--rail-fg);
+@container turn-rail (height < 122px) {
+  .answer { -webkit-line-clamp: 1; }
 }
-.root .card button.bookmark:focus-visible {
-  outline: 1.5px solid var(--rail-accent);
-  outline-offset: 1px;
+@container turn-rail (height < 72px) {
+  .answer { display: none; }
 }
-.root .card button.bookmark[data-on] {
-  color: var(--rail-accent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .root .list .bar,
-  .root .card button.bookmark {
-    transition: none;
-  }
+@media (pointer: coarse) {
+  .root .list .tick { height: var(--ev-icon-button-size); }
 }

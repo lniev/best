@@ -1,26 +1,20 @@
 .group {
   min-width: 0;
-  margin-block: 3px 5px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--message-muted, var(--label));
-  --summary-rule: var(--message-rule, var(--line));
+  margin-block: var(--ev-space-1);
+  font: var(--ev-type-control);
+  font-weight: 400;
+  color: var(--message-muted, var(--ev-text-secondary));
+  --summary-rule: var(--message-rule, var(--ev-border-default));
 }
 .group .trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 0;
-  min-height: 28px;
-  max-width: 100%;
+  padding-inline: 0;
   color: inherit;
   background: none;
-  font-size: inherit;
-  font-weight: 500;
+  font: var(--ev-type-control);
   white-space: nowrap;
 }
 .group .trigger:enabled:hover {
-  color: var(--message-ink, var(--text));
+  color: var(--message-ink, var(--ev-text-primary));
   background: none;
 }
 .group .trigger svg {
@@ -37,8 +31,7 @@
   transform: rotate(90deg);
 }
 .trigger time {
-  font-size: 12px;
-  font-weight: 400;
+  font: var(--ev-type-caption);
   font-variant-numeric: tabular-nums;
 }
 .latest {
@@ -78,14 +71,14 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--message-muted, var(--label));
-  box-shadow: 0 0 0 3px var(--paper);
+  background: var(--message-muted, var(--ev-text-secondary));
+  box-shadow: 0 0 0 3px var(--ev-surface-canvas);
 }
 @media (prefers-reduced-motion: no-preference) {
   .group[data-status="running"] .trigger > svg:first-child {
     animation: thinking 1.8s infinite ease-in-out;
   }
-  .arrow { transition: transform .14s ease; }
+  .arrow { transition: transform var(--ev-motion-fast) var(--ev-ease); }
 }
 @keyframes thinking {
   50% { opacity: .42 }

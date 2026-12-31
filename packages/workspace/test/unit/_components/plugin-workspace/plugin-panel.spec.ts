@@ -68,7 +68,7 @@ function render(
       taskOpen: desktopTask,
       covered: desktopTask,
       renderCaption: desktopTask
-        ? (content) => createElement("section", null, "Best", content)
+        ? (content) => createElement("section", null, "Everon", content)
         : undefined,
       full: false,
       toggle: unexpected,
@@ -125,7 +125,7 @@ test("a covering desktop task leaves the mounted plugin inert and keeps controls
   assert.match(html, /<main [^>]*inert=""[^>]*data-plugin-workspace/);
   assert.match(
     html,
-    /data-plugin-toolbar[^>]*><section>Best.*返回聊天.*&lt;示例&gt;.*全屏.*<\/section>.*1\.0\.1 · demo.*<\/header>.*data-plugin-container/,
+    /data-plugin-toolbar[^>]*><section>Everon.*返回聊天.*&lt;示例&gt;.*全屏.*<\/section>.*1\.0\.1 · demo.*<\/header>.*data-plugin-container/,
   );
   assert.match(html, /data-obscured="true" inert="" style="visibility:hidden"/);
   assert.doesNotMatch(html, /独立打开|data-plugin-external/);

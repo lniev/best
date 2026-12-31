@@ -1,5 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, RefreshCw, Settings, X } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import {
+  ManagementBadge,
+  ManagementNotice,
+  ManagementRow,
+  ManagementSwitch,
+} from "../management";
+import { FeedbackState } from "../feedback";
+import { BookOpen, RefreshCw, Settings } from "lucide-react";
 import type { LocalSkillSummary, LocalSkillDetail } from "@best/contracts";
 import type { useLocalSkills } from "../../_hooks/use-local-skills";
 import shared from "./skill-directory.module.css";
@@ -29,16 +38,16 @@ export function LocalSkillRefresh({
   disabled: boolean;
 }) {
   return (
-    <button
+    <Button
       type="button"
-      className={styles.refresh}
+      variant="outline"
       onClick={() => catalog.reload()}
       disabled={disabled || catalog.loading}
       aria-label="刷新本机技能"
     >
       <RefreshCw size={15} aria-hidden="true" />
-      <span>刷新本机技能</span>
-    </button>
+      刷新本机技能
+    </Button>
   );
 }
 
@@ -53,23 +62,8 @@ function LocalDetails({
   error: string | null;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
-
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const trigger =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-      trigger?.focus();
-    };
-  }, []);
 
   const copy = async () => {
     if (!detail) return;
@@ -83,35 +77,18 @@ function LocalDetails({
     }
   };
 
-  const titleId = `local-detail-${row.id}`;
   const shown =
     detail && detail.id === row.id && detail.revision === row.revision
       ? detail
       : null;
 
   return (
-    <dialog
-      ref={ref}
-      className={styles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
+    <Dialog
+      title={<bdi>{row.name}</bdi>}
+      onClose={onClose}
+      size="lg"
+      description="仅保存在本机，未上传。"
     >
-      <div className={styles.head}>
-        <h3 id={titleId}>
-          <bdi>{row.name}</bdi>
-        </h3>
-        <button
-          type="button"
-          className={styles.close}
-          onClick={onClose}
-          aria-label="关闭"
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
       <div className={styles.body}>
         <dl className={styles.meta}>
           <dt>标识</dt>
@@ -148,9 +125,9 @@ function LocalDetails({
               {shown.instructions}
             </pre>
             <div className={styles.copy}>
-              <button type="button" className={styles.copyBtn} onClick={copy}>
+              <Button type="button" variant="outline" onClick={copy}>
                 复制指令
-              </button>
+              </Button>
               {copied && (
                 <span className={styles.ok} role="status">
                   已复制
@@ -165,8 +142,7 @@ function LocalDetails({
           </>
         )}
       </div>
-      <p className={styles.footer}>仅保存在本机，未上传。</p>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -199,81 +175,46 @@ function LocalSettings({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    const trigger =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-      trigger?.focus();
-    };
-  }, []);
-
-  const titleId = `local-settings-${row.id}`;
   return (
-    <dialog
-      ref={ref}
-      className={styles.dialog}
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) onCancel();
-      }}
+    <Dialog
+      title={<bdi>{row.name}</bdi>}
+      onClose={onCancel}
+      busy={busy}
+      footer={
+        <>
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
+            取消
+          </Button>
+          <Button loading={busy} onClick={onSave}>
+            {busy ? "保存中…" : "保存"}
+          </Button>
+        </>
+      }
     >
-      <div className={styles.head}>
-        <h3 id={titleId}>
-          <bdi>{row.name}</bdi>
-        </h3>
-        <button
-          type="button"
-          className={styles.close}
-          onClick={onCancel}
-          disabled={busy}
-          aria-label="关闭"
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
       <div className={styles.body}>
-        <div className={styles.switchRow}>
-          <span className={styles.switchLabel}>启用技能</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={enabled}
-            aria-label="启用技能"
-            className={styles.switch}
-            data-checked={enabled}
-            disabled={busy}
-            onClick={onToggleEnabled}
-          >
-            <span className={styles.thumb} />
-          </button>
-        </div>
-        <div className={styles.switchRow}>
-          <span className={styles.switchLabel}>允许自动使用</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoTrigger}
-            aria-label="允许自动使用"
-            className={styles.switch}
-            data-checked={autoTrigger}
-            disabled={busy || !enabled}
-            onClick={onToggleAuto}
-          >
-            <span className={styles.thumb} />
-          </button>
-        </div>
-        <p className={styles.note}>
-          仅保存在本机，仅影响 Best。
-        </p>
+        <ManagementRow
+          title="启用技能"
+          actions={
+            <ManagementSwitch
+              label="启用技能"
+              checked={enabled}
+              disabled={busy}
+              onCheckedChange={onToggleEnabled}
+            />
+          }
+        />
+        <ManagementRow
+          title="允许自动使用"
+          actions={
+            <ManagementSwitch
+              label="允许自动使用"
+              checked={autoTrigger}
+              disabled={busy || !enabled}
+              onCheckedChange={onToggleAuto}
+            />
+          }
+        />
+        <p className={styles.note}>仅保存在本机，仅影响 Everon。</p>
         <p className={styles.note}>
           默认由你手动选择。开启后，桌面 Agent
           可以按需把技能正文和参考文档交给当前模型。技能更新后需要重新开启。
@@ -284,25 +225,7 @@ function LocalSettings({
           </p>
         )}
       </div>
-      <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.copyBtn}
-          onClick={onCancel}
-          disabled={busy}
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          className={styles.primary}
-          onClick={onSave}
-          disabled={busy}
-        >
-          {busy ? "保存中…" : "保存"}
-        </button>
-      </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -387,9 +310,7 @@ export function LocalSkillDirectory({
     const seq = ++settingsSeq.current;
     const { row, enabled } = settings;
     const autoTrigger = enabled && settings.autoTrigger;
-    setSettings((prev) =>
-      prev ? { ...prev, busy: true, error: null } : prev,
-    );
+    setSettings((prev) => (prev ? { ...prev, busy: true, error: null } : prev));
     try {
       await catalog.configure(row, enabled, autoTrigger);
       if (settingsSeq.current !== seq) return;
@@ -474,106 +395,92 @@ export function LocalSkillDirectory({
         </details>
       )}
       {catalog.loading && (
-        <p className={styles.note} role="status">
-          正在加载本机技能…
-        </p>
+        <FeedbackState tone="loading" title="正在加载本机技能…" />
       )}
       {catalog.error && (
-        <p className={styles.error} role="alert">
-          <span>加载本机技能失败：{catalog.error}</span>
-          <button
-            type="button"
-            className={styles.retry}
-            onClick={() => catalog.reload()}
-            disabled={disabled}
-          >
-            重试
-          </button>
-        </p>
-      )}
-      {!catalog.loading &&
-        !catalog.error &&
-        rows.length === 0 &&
-        (q ? (
-          <div className={styles.empty}>
-            <p>没有匹配“{search.trim()}”的本机技能。</p>
-            <button
+        <ManagementNotice
+          tone="danger"
+          actions={
+            <Button
               type="button"
-              className={styles.retry}
-              onClick={clear}
+              variant="outline"
+              onClick={() => catalog.reload()}
               disabled={disabled}
             >
+              重试
+            </Button>
+          }
+        >
+          加载本机技能失败：{catalog.error}
+        </ManagementNotice>
+      )}
+      {!catalog.loading && !catalog.error && !count && (
+        <FeedbackState
+          tone="empty"
+          title={q ? "没有匹配“" + search.trim() + "”的本机技能。" : "本机暂未安装技能。"}
+          actions={!!q && (
+            <Button type="button" variant="outline" onClick={clear} disabled={disabled}>
               清除搜索
-            </button>
-          </div>
-        ) : (
-          <p className={styles.note}>本机暂未安装技能。</p>
-        ))}
-      {rows.length > 0 && (
-        <ul className={shared.grid} aria-label="本机技能列表">
-          {rows.map((row) => (
-            <li key={`${row.id}:${row.revision}`} className={shared.row}>
-              <button
-                type="button"
-                className={shared.entry}
-                aria-haspopup="dialog"
-                disabled={
-                  disabled ||
-                  catalog.loading ||
-                  !!catalog.error ||
-                  !catalog.available
-                }
-                onClick={() => open(row)}
-              >
-                <span className={shared.icon} data-tone="green">
-                  <BookOpen aria-hidden="true" />
-                </span>
-                <span className={shared.detail}>
-                  <span className={shared.name}>
-                    <bdi>{row.name}</bdi>
-                    {catalog.canConfigure && (
-                      <small
-                        className={styles.modeLabel}
-                        data-auto={isAutoTrigger(row)}
-                      >
+            </Button>
+          )}
+        />
+      )}
+      {count > 0 && (
+        <ul className={shared.list} aria-label="本机技能列表">
+          {rows.map((row) => {
+            const locked =
+              disabled ||
+              catalog.loading ||
+              !!catalog.error ||
+              !catalog.available;
+            const source = row.sources.join(" · ");
+            return (
+              <li key={`${row.id}:${row.revision}`}>
+                <ManagementRow
+                  title={row.name}
+                  icon={<BookOpen aria-hidden />}
+                  description={
+                    <>
+                      <bdi>{row.description || row.slug}</bdi>
+                      <bdi className={styles.source} title={source}>
+                        {source}
+                      </bdi>
+                    </>
+                  }
+                  badges={
+                    catalog.canConfigure && (
+                      <ManagementBadge>
                         {!isEnabled(row)
                           ? "已停用"
                           : isAutoTrigger(row)
                             ? "自动"
                             : "仅手动"}
-                      </small>
-                    )}
-                  </span>
-                  <bdi className={shared.description}>
-                    {row.description || row.slug}
-                  </bdi>
-                  <bdi
-                    className={styles.source}
-                    title={row.sources.join(" · ")}
-                  >
-                    {row.sources.join(" · ")}
-                  </bdi>
-                </span>
-              </button>
-              {catalog.canConfigure && (
-                <button
-                  type="button"
-                  className={styles.gear}
-                  aria-label={`设置 ${row.name}`}
-                  aria-haspopup="dialog"
-                  disabled={
-                    disabled ||
-                    catalog.loading ||
-                    !!catalog.error ||
-                    !catalog.available
+                      </ManagementBadge>
+                    )
                   }
-                  onClick={() => openSettings(row)}
-                >
-                  <Settings size={16} aria-hidden="true" />
-                </button>
-              )}
-            </li>
-          ))}
+                  trigger={{
+                    "aria-haspopup": "dialog",
+                    disabled: locked,
+                    onClick: () => open(row),
+                  }}
+                  actions={
+                    catalog.canConfigure && (
+                      <IconButton
+                        type="button"
+                        aria-label={`设置 ${row.name}`}
+                        title="技能设置"
+                        aria-haspopup="dialog"
+                        disabled={locked}
+                        onClick={() => openSettings(row)}
+                      >
+                        <Settings aria-hidden />
+                      </IconButton>
+                    )
+                  }
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       {read && current && (

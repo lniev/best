@@ -1,5 +1,13 @@
 /// <reference types="vite/client" />
 import { useMemo, useState } from "react";
+import { Button, IconButton } from "@best/ui/button";
+import { Textarea } from "@best/ui/textarea";
+import {
+  ManagementSearch,
+  ManagementSelect,
+  ManagementNotice,
+} from "@best/workspace/management";
+import { ToolToolbar } from "@best/workspace/tool-panel";
 import type { GitChange, LocalTask } from "@best/desktop-sdk";
 import {
   ChevronRight,
@@ -8,6 +16,7 @@ import {
   Maximize2,
   Minus,
   Plus,
+  RefreshCw,
   Undo2,
 } from "lucide-react";
 import { DiffLineCounts, DiffMode, parseDiff, Patch } from "./diff";
@@ -143,13 +152,14 @@ function LocalPatch({
       <div className={styles.changeInfo}>
         <time>{new Date(task.createdAt).toLocaleString("zh-CN")}</time>
         {context.project.authorized && change.canUndo && !change.undone ? (
-          <button
+          <Button
             type="button"
+            variant="outline"
             disabled={!context.active || context.busy}
             onClick={() => context.undo(task.id, change.id)}
           >
-            <Undo2 size={13} aria-hidden /> 撤销本次修改
-          </button>
+            <Undo2 aria-hidden /> 撤销本次修改
+          </Button>
         ) : (
           <span>{change.undone ? "已撤销" : "历史差异 · 只读"}</span>
         )}
@@ -198,8 +208,9 @@ function ChangeEntry({
   return (
     <section className={styles.section}>
       <div className={styles.file}>
-        <button
+        <Button
           type="button"
+          variant="ghost"
           className={styles.disclosure}
           title={display(path)}
           aria-label={title + " " + display(path)}
@@ -215,9 +226,9 @@ function ChangeEntry({
             </small>
           </span>
           <DiffLineCounts {...stats} />
-        </button>
+        </Button>
         {"stage" in item && !conflict && (
-          <button
+          <IconButton
             type="button"
             title={action}
             aria-label={action + " " + display(path)}
@@ -230,23 +241,25 @@ function ChangeEntry({
               })
             }
           >
-            {staged ? <Minus size={15} /> : <Plus size={15} />}
-          </button>
+            {staged ? <Minus aria-hidden /> : <Plus aria-hidden />}
+          </IconButton>
         )}
         {onOpen && (
-          <button
+          <IconButton
             type="button"
             title="在标签页中打开差异"
             aria-label={"在标签页中打开差异 " + display(path)}
             onClick={() => onOpen(target)}
           >
             <Maximize2 size={14} aria-hidden />
-          </button>
+          </IconButton>
         )}
       </div>
       {conflict && onOpen && (
         <div className={styles.conflict}>
-          <button
+          <Button
+            type="button"
+            variant="outline"
             title="保留当前分支版本并暂存"
             disabled={context.busy}
             onClick={() =>
@@ -259,8 +272,10 @@ function ChangeEntry({
             }
           >
             用当前版本
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             title="保留合入分支版本并暂存"
             disabled={context.busy}
             onClick={() =>
@@ -273,11 +288,17 @@ function ChangeEntry({
             }
           >
             用传入版本
-          </button>
-          <button onClick={() => onOpen({ kind: "file", path })}>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpen({ kind: "file", path })}
+          >
             打开文件
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             title="已手工编辑并保存，标记为已解决"
             disabled={context.busy}
             onClick={() =>
@@ -290,7 +311,7 @@ function ChangeEntry({
             }
           >
             标记解决
-          </button>
+          </Button>
         </div>
       )}
       {expanded && (
@@ -329,10 +350,14 @@ export function Changes({
   context,
   revision,
   onOpen,
+  onRefresh,
+  refreshDisabled,
 }: {
   context: ReviewContext;
   revision: number;
   onOpen: Open;
+  onRefresh?(): void;
+  refreshDisabled?: boolean;
 }) {
   const { project } = context;
   const canCheckGit = project.authorized && project.kind === "worktree";
@@ -364,13 +389,14 @@ export function Changes({
   const staged =
     data?.files.filter((item) => item.stage === "staged").length ?? 0;
   const conflicts = data?.conflicts ?? 0;
-  const rows = source === "conversation"
-    ? conversationChanges
-    : local
-    ? changes
-    : (data?.files ?? []).filter(
-        (item) => source === "git" || item.stage === source,
-      );
+  const rows =
+    source === "conversation"
+      ? conversationChanges
+      : local
+        ? changes
+        : (data?.files ?? []).filter(
+            (item) => source === "git" || item.stage === source,
+          );
   const canCommit =
     !context.busy &&
     !!data?.git &&
@@ -392,8 +418,26 @@ export function Changes({
     : rows;
   return (
     <>
-      <div className={styles.tools}>
-        <select
+      <ToolToolbar
+        className={styles.tools}
+        actions={
+          <>
+            <DiffMode split={split} toggle={() => setSplit(!split)} />
+            {onRefresh && (
+              <IconButton
+                type="button"
+                title="刷新变更"
+                aria-label="刷新变更"
+                disabled={refreshDisabled || !canCheckGit}
+                onClick={onRefresh}
+              >
+                <RefreshCw aria-hidden />
+              </IconButton>
+            )}
+          </>
+        }
+      >
+        <ManagementSelect
           value={source}
           aria-label="变更范围"
           onChange={(event) => setFilter(event.target.value as Scope)}
@@ -411,19 +455,16 @@ export function Changes({
             </option>
           )}
           <option value="local">Agent 变更 · {changes.length}</option>
-        </select>
-        <DiffMode split={split} toggle={() => setSplit(!split)} />
-      </div>
+        </ManagementSelect>
+      </ToolToolbar>
       <div className={styles.search}>
-        <input
-          type="search"
-          aria-label="筛选变更文件"
-          placeholder="筛选变更文件"
+        <ManagementSearch
+          label="筛选变更文件"
           maxLength={256}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={setSearch}
         />
-        <span>{shown.length} 项</span>
+        {(local || data?.git) && <span role="status">{shown.length} 项</span>}
       </div>
       {!local && data?.merging && (
         <div className={styles.mergeInfo}>
@@ -432,38 +473,55 @@ export function Changes({
               ? "正在合并 · " + conflicts + " 个冲突"
               : "已解决所有冲突，请提交合并"}
           </strong>
-          <button
+          <Button
             type="button"
+            variant="outline"
             disabled={context.busy}
             onClick={() =>
               void context.git({ op: "abortMerge", projectId: project.id })
             }
           >
             取消合并
-          </button>
+          </Button>
         </div>
       )}
       <div className={styles.list}>
-        {!local && data?.branch && (
-          <div className={styles.branch}>
-            <GitBranch size={13} aria-hidden />
-            <bdi>{display(data.branch)}</bdi>
-          </div>
-        )}
+        <div className={styles.branch}>
+          <bdi title={display(project.name)}>
+            {display(project.alias || project.name)}
+          </bdi>
+          {!local && data?.branch && (
+            <>
+              <GitBranch aria-hidden />
+              <bdi title={display(data.branch)}>{display(data.branch)}</bdi>
+            </>
+          )}
+        </div>
         {!local && error ? (
-          <p className={styles.note} role="alert">
-            {error}
-          </p>
+          <ManagementNotice tone="danger">{error}</ManagementNotice>
         ) : !local && !data ? (
-          <p className={styles.note} role="status">
+          <ManagementNotice tone="progress">
             正在读取 Git 变更…
-          </p>
+          </ManagementNotice>
         ) : !local && !data?.git ? (
-          <p className={styles.note}>当前项目没有 Git 工作树。</p>
+          <ManagementNotice>当前项目没有 Git 工作树。</ManagementNotice>
         ) : !shown.length ? (
-          <p className={styles.note}>
+          <ManagementNotice
+            actions={
+              query && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSearch("")}
+                >
+                  清空筛选
+                </Button>
+              )
+            }
+          >
             {query ? "没有匹配的变更。" : "暂无变更。"}
-          </p>
+          </ManagementNotice>
         ) : (
           shown.map((item) => (
             <ChangeEntry
@@ -482,7 +540,7 @@ export function Changes({
       </div>
       {!local && data?.git && (
         <div className={styles.commit}>
-          <textarea
+          <Textarea
             rows={Math.min(5, getCommitMessageTextareaRows(context.message))}
             aria-label="提交说明"
             placeholder={data.merging ? "填写合并提交说明" : "填写提交说明"}
@@ -495,6 +553,7 @@ export function Changes({
                 e.key === "Enter" &&
                 (e.metaKey || e.ctrlKey) &&
                 !e.nativeEvent.isComposing &&
+                e.keyCode !== 229 &&
                 !e.repeat
               ) {
                 e.preventDefault();
@@ -506,15 +565,15 @@ export function Changes({
             <span>
               {conflicts ? "请先解决冲突" : "已暂存 " + staged + " 项"}
             </span>
-            <button
+            <Button
               type="button"
               disabled={!canCommit}
               onClick={commit}
               title="仅提交已暂存的修改（⌘ Enter）"
             >
-              <GitCommitHorizontal size={16} />
+              <GitCommitHorizontal aria-hidden />
               {data.merging ? "完成合并提交" : "提交"}
-            </button>
+            </Button>
           </div>
         </div>
       )}

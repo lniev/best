@@ -5,6 +5,7 @@ import type {
   DesktopAgentId,
 } from "@best/desktop-sdk";
 import { LOCAL_PROFILE_ID } from "../../../shared/local-profile";
+import type { ModelLabels } from "./model-labels";
 
 export function canStart(agent: LocalAgentInfo): boolean {
   return (
@@ -32,8 +33,8 @@ export function agentLabel(
   id: DesktopAgentId | undefined,
   name?: string,
 ): string {
-  if (id === "best-local") return "Best Local";
-  if (id === "cloud") return "Best Cloud";
+  if (id === "best-local") return "Everon Local";
+  if (id === "cloud") return "Everon Cloud";
   return name || id || "Agent";
 }
 
@@ -41,8 +42,10 @@ export function modelLabel(
   agentId: LocalTask["agentId"] | undefined,
   id: string,
   models?: readonly { name: string; id: string }[],
+  labels?: ModelLabels,
 ): string {
   if (agentId === "best-local") return "历史平台模型";
   if (id === "default") return "默认";
-  return models?.find((model) => model.id === id)?.name || id;
+  return models?.find((model) => model.id === id)?.name ||
+    (agentId && labels?.get(agentId)?.names.get(id)) || id;
 }

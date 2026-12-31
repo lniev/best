@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { register, registerHooks } from "node:module";
 
 // Match bundler-style relative imports when Node strips TypeScript for tests.
 const root = new URL("../", import.meta.url);
@@ -15,3 +15,6 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
+
+// Chain with the existing per-view TSX loaders, without mocking shared controls.
+register("./ui-loader.mjs", import.meta.url);

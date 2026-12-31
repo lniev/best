@@ -23,8 +23,9 @@ import {
   type RefObject,
 } from "react";
 import { canStart, agentLabel } from "./engine-options";
-import { ContextMenu } from "@base-ui/react/context-menu";
-import { Menu } from "@base-ui/react/menu";
+import { ContextMenu, Menu } from "@best/ui/menu";
+import { Button, IconButton } from "@best/ui/button";
+import { SidebarHeading, SidebarRow } from "@best/workspace/sidebar-list";
 import {
   Archive,
   Bot,
@@ -198,7 +199,7 @@ function CloudRow({ row }: { row: Conversation }) {
     row,
     <>
       <span className={styles.status}>{row.pinnedAt && <Pin aria-label="已置顶" />}</span>
-      <span className={styles.agent} aria-label="Best Cloud">
+      <span className={styles.agent} aria-label="Everon Cloud">
         <AgentIcon agent="cloud" size={13} />
       </span>
     </>,
@@ -284,83 +285,62 @@ const SessionRow = memo(function SessionRow({
         : name + " · 草稿";
   return (
     <>
-      <button
-        type="button"
+      <SidebarRow
+        label={title}
+        current={selected}
+        title={label + "\n" + title}
         disabled={disabled}
         data-history-key={rowKey}
-        className={styles.thread}
         data-session={sessionId}
         aria-haspopup="menu"
-        aria-keyshortcuts="Shift+F10 ContextMenu"
-        aria-current={selected ? "page" : undefined}
-        title={label + "\n" + title}
-        onKeyDown={(event) => {
-          if (
-            event.key === "ContextMenu" ||
-            (event.shiftKey && event.key === "F10")
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-            showMenu({
-              key: rowKey,
-              mode: "keyboard",
-              anchor: event.currentTarget,
-            });
-          }
-        }}
+        onMenuKey={event =>
+          showMenu({ key: rowKey, mode: "keyboard", anchor: event.currentTarget })
+        }
         onClick={() =>
           conversation
             ? actions.select(owner, conversation, false, term)
             : sessionId && actions.onSession(sessionId)
         }
-      >
-        {status ? (
-          <Status status={status} />
-        ) : (
-          <span
-            className={styles.status}
-            data-status={terminal ? phase : "draft"}
+        leading={
+          <>
+            {status ? (
+              <Status status={status} />
+            ) : (
+              <span className={styles.status} data-status={terminal ? phase : "draft"}>
+                <i />
+              </span>
+            )}
+            {kind && <BranchMarker kind={kind} />}
+            <span className={styles.agent} aria-label={terminal ? "终端" : name}>
+              {terminal ? (
+                <SquareTerminal aria-hidden />
+              ) : agentId ? (
+                <AgentIcon agent={agentId} size={13} />
+              ) : (
+                <SquarePen aria-hidden />
+              )}
+            </span>
+          </>
+        }
+        trailing={time !== undefined
+          ? <Elapsed time={time} />
+          : terminal ? terminalLabels[phase] : "草稿"}
+        actions={conversation && (
+          <IconButton
+            type="button"
+            disabled={disabled}
+            title="会话操作"
+            aria-label={"管理会话 " + title}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={event =>
+              showMenu({ key: rowKey, mode: "more", anchor: event.currentTarget })
+            }
           >
-            <i />
-          </span>
+            <Ellipsis aria-hidden />
+          </IconButton>
         )}
-        {kind && <BranchMarker kind={kind} />}
-        <span className={styles.agent} aria-label={terminal ? "终端" : name}>
-          {terminal ? (
-            <SquareTerminal />
-          ) : agentId ? (
-            <AgentIcon agent={agentId} size={13} />
-          ) : (
-            <SquarePen />
-          )}
-        </span>
-        <bdi>{title}</bdi>
-        {time !== undefined ? (
-          <Elapsed time={time} />
-        ) : (
-          <small>{terminal ? terminalLabels[phase] : "草稿"}</small>
-        )}
-      </button>
-      {conversation && (
-        <button
-          type="button"
-          className={styles.more}
-          disabled={disabled}
-          title="会话操作"
-          aria-label={"管理会话 " + title}
-          aria-haspopup="menu"
-          aria-expanded={moreOpen}
-          onClick={(e) =>
-            showMenu({
-              key: rowKey,
-              mode: "more",
-              anchor: e.currentTarget,
-            })
-          }
-        >
-          <Ellipsis />
-        </button>
-      )}
+      />
       {copyFailed && (
         <small className={styles.error} role="status">
           复制失败，请检查剪贴板权限
@@ -468,9 +448,7 @@ function SessionMenu({
                 <>
                   <ContextMenu.Item
                     disabled={disabled}
-                    onClick={() =>
-                      actions.select(owner, thread.first.conversationId, true)
-                    }
+                    onClick={() => actions.select(owner, thread.first.conversationId, true)}
                   >
                     <Settings2 />
                     项目设置
@@ -491,7 +469,7 @@ function SessionMenu({
                   </ContextMenu.Item>
                   <ContextMenu.Item
                     disabled={disabled || pending}
-                    data-danger=""
+                    tone="danger"
                     onClick={() =>
                       conversation &&
                       actions.onConversation("removeConversation", conversation)
@@ -517,7 +495,7 @@ export const ProjectHistory = memo(function ProjectHistory(props: Props) {
 const ConnectedList = memo(function ConnectedList(props: Props) {
   const { dispatch, source, query } = props;
   const reader = useMemo(() => source.select(query), [source, query]);
-  const view = useSyncExternalStore(reader.subscribe, reader.get);
+  const view = useSyncExternalStore(reader.subscribe, reader.get, reader.get);
   const actions = useMemo<ProjectActions>(
     () => ({
       onAdd: (...args) => dispatch((a) => a.onAdd(...args)),
@@ -532,7 +510,7 @@ const ConnectedList = memo(function ConnectedList(props: Props) {
     }),
     [dispatch],
   );
-  return view ? <ProjectList {...props} {...view} callbacks={actions} /> : null;
+  return view ? <ProjectList key={view.snapshot.userId} {...props} {...view} callbacks={actions} /> : null;
 });
 // Adapted from Orca 1.4.214 sidebar/worktree-list/rows/ProjectHeaderActions
 // (MIT, desktop/third-party/orca-LICENSE.txt).
@@ -560,8 +538,7 @@ function ProjectList(
     callbacks,
     hits,
   } = props;
-  const { onAdd, onNew, onManage, onTerminal, onFavorite, select } =
-    callbacks;
+  const { onAdd, onNew, onManage, onTerminal, onFavorite, select } = callbacks;
   const listing = useMemo(() => createProjectListing(snapshot), [snapshot]);
   const groups = useMemo(
     () => listing(query, sessions, hits, cloud, owners),
@@ -638,30 +615,29 @@ function ProjectList(
     );
   }
 
-  function actions(p: LocalProject) {
-    const label = p.alias || p.name;
+  function actions(p: LocalProject, label = p.alias || p.name) {
     return (
-      <div className={styles.actions}>
+      <>
         <Menu.Trigger
           id={scope + p.id}
           handle={menu}
           payload={p.id}
           disabled={disabled}
-          aria-label={"管理项目 " + label}
+          render={<IconButton aria-label={"管理项目 " + label} />}
           title="项目操作"
         >
-          <Ellipsis />
+          <Ellipsis aria-hidden />
         </Menu.Trigger>
         <Menu.Trigger
           handle={create}
           payload={p.id}
           disabled={disabled}
-          aria-label={"在 " + label + " 新建对话"}
+          render={<IconButton aria-label={"在 " + label + " 新建对话"} />}
           title="新建终端或 Agent 会话"
         >
-          <Plus />
+          <Plus aria-hidden />
         </Menu.Trigger>
-      </div>
+      </>
     );
   }
   function context(p: LocalProject) {
@@ -763,18 +739,15 @@ function ProjectList(
   function renderRow(row: HistoryRow) {
     if (row.kind === "unassigned") {
       return (
-        <div className={styles.row} data-current={!row.expanded && selectedId === unassigned}>
-          <button
-            className={styles.group}
-            aria-expanded={row.expanded}
-            disabled={search}
-            onClick={() => toggle(unassigned)}
-          >
-            <Folder className={styles.mark} />
-            <ChevronDown className={styles.chevron} />
-            未分配项目
-          </button>
-        </div>
+        <SidebarRow
+          kind="project"
+          label="未分配项目"
+          leading={<Folder aria-hidden />}
+          containsCurrent={!row.expanded && selectedId === unassigned}
+          expanded={row.expanded}
+          disabled={search}
+          onClick={() => toggle(unassigned)}
+        />
       );
     }
     if (row.kind === "group") {
@@ -793,50 +766,31 @@ function ProjectList(
       const here = groupId === root.id;
       return (
         <section key={root.id} aria-label={label}>
-          <div
-            className={styles.row}
-            data-current={
-              here &&
-              (!expanded || (!nested && !conversationId && !selectedCloud && !activeSession))
+          <SidebarRow
+            kind="project"
+            label={label}
+            title={[root.name, root.authorized ? "本机" : "只读", stamp.format(root.lastOpenedAt)].join(" · ")}
+            expanded={hasChildren && !search ? expanded : undefined}
+            disabled={disabled}
+            current={selectedId === root.id &&
+              !conversationId && !selectedCloud && !activeSession && !nested}
+            containsCurrent={here &&
+              (!expanded || (!nested && !conversationId && !selectedCloud && !activeSession))}
+            containerProps={{ onContextMenu: context(root) }}
+            onMenuKey={() => menu.open(scope + root.id)}
+            onClick={() => hasChildren && !search ? toggle(root.id) : open(root)}
+            leading={<Icon aria-hidden />}
+            badges={
+              <>
+                {root.favorite && <Star className={styles.star} aria-label="已收藏" />}
+                {!root.authorized && (!nested || !expanded) && (
+                  <LockKeyhole aria-label="只读" />
+                )}
+                {status && <Status status={status} />}
+              </>
             }
-            onContextMenu={context(root)}
-          >
-            <button
-              type="button"
-              className={styles.group}
-              disabled={disabled}
-              aria-expanded={hasChildren && !search ? expanded : undefined}
-              aria-current={
-                selectedId === root.id &&
-                !conversationId &&
-                !selectedCloud &&
-                !activeSession &&
-                !nested
-                  ? "page"
-                  : undefined
-              }
-              title={
-                root.name +
-                " · " +
-                (root.authorized ? "本机" : "只读") +
-                " · " +
-                stamp.format(root.lastOpenedAt)
-              }
-              onClick={() =>
-                hasChildren && !search ? toggle(root.id) : open(root)
-              }
-            >
-              <Icon className={styles.mark} />
-              <ChevronDown className={styles.chevron} />
-              <bdi>{label}</bdi>
-              {root.favorite && <Star className={styles.star} />}
-              {!root.authorized && (!nested || !expanded) && (
-                <LockKeyhole aria-label="只读" />
-              )}
-              {status && <Status status={status} />}
-            </button>
-            {actions(root)}
-          </div>
+            actions={actions(root, label)}
+          />
         </section>
       );
     }
@@ -854,42 +808,40 @@ function ProjectList(
         <div
           key={p.id}
           className={styles.tree}
-          style={{ marginBlock: 0 }}
           data-selected={selected}
         >
-          <div className={styles.row} onContextMenu={context(p)}>
-            <button
-              type="button"
-              className={styles.checkout}
-              title={p.name}
-              aria-current={
-                selected && !conversationId && !selectedCloud && !activeSession
-                  ? "page"
-                  : undefined
-              }
-              disabled={disabled}
-              onClick={() => open(p)}
-            >
-              <GitBranch />
-              <bdi>{title}</bdi>
-              {!p.authorized && <LockKeyhole aria-label="只读" />}
-              {!main && p.favorite && <Star className={styles.star} />}
-            </button>
-            {!main && actions(p)}
-          </div>
+          <SidebarRow
+            kind="workspace"
+            label={title}
+            title={p.name}
+            current={selected && !conversationId && !selectedCloud && !activeSession}
+            disabled={disabled}
+            containerProps={{ onContextMenu: context(p) }}
+            onMenuKey={main ? undefined : () => menu.open(scope + p.id)}
+            onClick={() => open(p)}
+            leading={<GitBranch aria-hidden />}
+            badges={
+              <>
+                {!p.authorized && <LockKeyhole aria-label="只读" />}
+                {!main && p.favorite && <Star className={styles.star} aria-label="已收藏" />}
+              </>
+            }
+            actions={!main && actions(p)}
+          />
           {count > 0 && (
             <div className={styles.children}>
               {count > 1 && !search && (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   className={styles.count}
                   aria-label={title + "的会话"}
                   aria-expanded={expanded}
                   onClick={() => toggle(key)}
                 >
                   {count} 个会话
-                  <ChevronDown />
-                </button>
+                  <ChevronDown aria-hidden />
+                </Button>
               )}
             </div>
           )}
@@ -899,8 +851,9 @@ function ProjectList(
     const go = (root: string | null) =>
       setBrowsing({ projectId: row.project, selected: conversationId, root });
     const body = () => {
-      if (row.kind === "cloud") return <CloudRow row={row.conversation} />;
-      if (row.kind === "session") return sessionRow(row.session);
+      if (row.kind === "cloud" || row.kind === "session") {
+        return row.kind === "cloud" ? <CloudRow row={row.conversation} /> : sessionRow(row.session);
+      }
       if (row.kind === "trail") {
         const { branch } = row;
         const root = branch.root;
@@ -908,26 +861,26 @@ function ProjectList(
         return (
           <div key="scope-bar" className={styles.scopeBar} title={branch.trail}>
             {branch.root && (
-              <button
+              <IconButton
                 type="button"
-                className={styles.scopeButton}
                 aria-label="上一级分支"
                 onClick={() => go(branch.up)}
               >
-                <ChevronLeft size={14} aria-hidden />
-              </button>
+                <ChevronLeft aria-hidden />
+              </IconButton>
             )}
             <bdi className={styles.scopeLevel} title={branch.trail}>
               第{root.depth + 1}层
             </bdi>
-            <button
+            <Button
               type="button"
-              className={styles.scopeButton}
+              variant="ghost"
+              size="xs"
               aria-label="回到项目"
               onClick={() => go(null)}
             >
               回到项目
-            </button>
+            </Button>
           </div>
         );
       }
@@ -948,41 +901,39 @@ function ProjectList(
             </div>
           ) : null}
           <div className={styles.threadRow}>
-            {enter ? (
-              <span className={styles.foldSpace} aria-hidden />
-            ) : !search && thread.hasChildren ? (
-              <button
+            {!enter && !search && thread.hasChildren && (
+              <IconButton
                 type="button"
                 className={styles.fold}
                 aria-label={collapsed ? "展开子会话" : "收起子会话"}
                 aria-expanded={!collapsed}
                 onClick={() => toggle(foldKey)}
               >
-                <Chevron size={14} aria-hidden />
-              </button>
-            ) : (
-              <span className={styles.foldSpace} aria-hidden />
+                <Chevron aria-hidden />
+              </IconButton>
             )}
             {sessionRow(thread)}
             {enter ? (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 className={styles.dive}
                 title={`进入子分支 · ${children} 个`}
                 aria-label={`进入子分支 · ${children} 个`}
                 onClick={() => go(thread.first.conversationId)}
               >
                 <span>{children}</span>
-                <ChevronRight size={14} aria-hidden />
-              </button>
+                <ChevronRight aria-hidden />
+              </Button>
             ) : null}
           </div>
         </div>
       );
     };
     return row.tree ? (
-      <div className={styles.tree} style={{ marginBlock: 0 }}>
-        <div className={styles.children} style={{ marginTop: 0 }}>
+      <div className={styles.tree}>
+        <div className={styles.children}>
           {body()}
         </div>
       </div>
@@ -994,7 +945,7 @@ function ProjectList(
   // and keeps the management entry available even when no agent is enabled.
   function createMenu(projectId: string) {
     const agents = [
-      { id: "cloud" as const, name: "Best Cloud" },
+      { id: "cloud" as const, name: "Everon Cloud" },
       ...snapshot.agents.filter(canStart),
     ];
     return (
@@ -1042,41 +993,38 @@ function ProjectList(
   }
 
   return (
-    <div className={styles.history}>
-      <div className={styles.heading}>
-        <span>项目</span>
-        {!!snapshot.archivedConversations?.length && (
-          <ArchiveList
-            snapshot={snapshot}
-            disabled={disabled}
-            onConversation={callbacks.onConversation}
-            popup={popup}
-          />
-        )}
-        {!search && !!groupIds.length && (
-          <button
+    <div className={styles.history} data-density="compact">
+      <SidebarHeading label="项目" actions={
+        <>
+          {!!snapshot.archivedConversations?.length && (
+            <ArchiveList
+              snapshot={snapshot}
+              disabled={disabled}
+              onConversation={callbacks.onConversation}
+              popup={popup}
+            />
+          )}
+          {!search && !!groupIds.length && (
+            <IconButton
+              type="button"
+              onClick={() => setClosed(allClosed ? new Set() : new Set(groupIds))}
+              aria-label={allClosed ? "展开全部项目" : "折叠全部项目"}
+              title={allClosed ? "展开全部项目" : "折叠全部项目"}
+            >
+              {allClosed ? <ChevronsUpDown aria-hidden /> : <ChevronsDownUp aria-hidden />}
+            </IconButton>
+          )}
+          <IconButton
             type="button"
-            onClick={() =>
-              setClosed(
-                allClosed ? new Set() : new Set(groupIds),
-              )
-            }
-            aria-label={allClosed ? "展开全部项目" : "折叠全部项目"}
-            title={allClosed ? "展开全部项目" : "折叠全部项目"}
+            title="添加文件夹"
+            aria-label="添加项目"
+            disabled={disabled}
+            onClick={onAdd}
           >
-            {allClosed ? <ChevronsUpDown /> : <ChevronsDownUp />}
-          </button>
-        )}
-        <button
-          type="button"
-          title="添加文件夹"
-          aria-label="添加项目"
-          disabled={disabled}
-          onClick={onAdd}
-        >
-          <FolderPlus />
-        </button>
-      </div>
+            <FolderPlus aria-hidden />
+          </IconButton>
+        </>
+      } />
       {!groupIds.length && (
         <p className={styles.empty}>
           {search ? "未找到匹配的项目或会话" : "尚未添加项目"}

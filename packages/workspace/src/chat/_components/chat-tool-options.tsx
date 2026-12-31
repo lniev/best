@@ -1,3 +1,5 @@
+import { FeedbackState } from "../../_components/feedback";
+import { Button } from "@best/ui/button";
 import { Check, Globe, Monitor, Puzzle } from "lucide-react";
 import type { ChatTool } from "../_lib/chat-mcp";
 import type { ChatPluginChoice, ChatPluginOptions } from "../_lib/chat-plugins";
@@ -59,11 +61,9 @@ export function ChatToolOptions({
   );
   if (!visible.length)
     return (
-      <p role="status">
-        {search
+      <FeedbackState compact tone="empty" title={search
           ? "未找到匹配的工具"
-          : "暂无可用工具，请在扩展中心的 MCP 页逐项启用工具。"}
-      </p>
+          : "暂无可用工具，请在扩展中心的 MCP 页逐项启用工具。"} />
     );
 
   function checked(source: Source) {
@@ -102,7 +102,7 @@ export function ChatToolOptions({
           const selected = checked(source);
           const other = !direct && plugin && plugin.options !== source.options;
           return (
-            <button
+            <Button variant="ghost"
               key={direct ? "personal" : source.tool.link.linkId}
               type="button"
               aria-pressed={selected}
@@ -142,7 +142,7 @@ export function ChatToolOptions({
                 )}
               </span>
               {selected && <Check aria-hidden />}
-            </button>
+            </Button>
           );
         })}
       </div>

@@ -10,6 +10,7 @@ import {
   type CSSProperties,
 } from "react";
 import { Check, CircleAlert, Copy, Plus } from "lucide-react";
+import { Button, type ButtonProps } from "@best/ui/button";
 import { code } from "@streamdown/code";
 import { copyBrowserText, CopyTextContext } from "../_lib/copy-text";
 import {
@@ -67,6 +68,7 @@ export async function copyCode(source: string, writeText = copyBrowserText) {
 
 type Revision = { source: string; language: string };
 type CodeProps = { revision: Revision };
+type CodeButtonProps = ButtonProps & { [key: `data-best-${string}`]: string };
 
 // Keep the controls mounted while streaming. Feedback belongs to the exact
 // revision acted on, even when a later edit restores the original text.
@@ -103,9 +105,11 @@ function CopyCode({ revision }: CodeProps) {
 
   const icon =
     label === "已复制" ? Check : label === "复制失败" ? CircleAlert : Copy;
-  return createElement(
-    "button",
+  return createElement<CodeButtonProps>(
+    Button,
     {
+      variant: "ghost",
+      size: "xs",
       type: "button",
       "aria-label": "复制代码",
       "data-best-code-copy": "",
@@ -205,9 +209,11 @@ function AttachCode({ revision }: CodeProps) {
   return createElement(
     "div",
     { "data-best-code-action": "" },
-    createElement(
-      "button",
+    createElement<CodeButtonProps>(
+      Button,
       {
+        variant: "ghost",
+        size: "xs",
         "aria-label": "加入对话",
         "data-best-code-attach": "",
         type: "button",

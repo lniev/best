@@ -1,14 +1,12 @@
 .root {
-  --positive: color-mix(in srgb, #11935a 72%, var(--text));
-  --negative: color-mix(in srgb, #e24b42 72%, var(--text));
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--ev-space-5);
   min-width: 0;
-  padding: 12px 0 8px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text);
+  padding-bottom: var(--ev-space-2);
+  font: var(--ev-type-control);
+  font-weight: 400;
+  color: var(--ev-text-primary);
   font-variant-numeric: tabular-nums;
 }
 .root :is(h3, h4, p, ul, ol, dl, dd, pre) {
@@ -19,7 +17,7 @@
   padding: 0;
   list-style: none;
 }
-.root svg {
+.root :is(.row, .more) svg {
   width: 15px;
   height: 15px;
   flex: none;
@@ -29,69 +27,50 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ev-control-gap);
   min-width: 0;
 }
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--ev-space-2);
   min-height: 22px;
 }
 .head h3 {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--label);
-}
-.root .iconButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: 6px;
-  color: var(--label);
-}
-.iconButton {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.iconButton:hover {
-  background: var(--hover);
-  color: var(--text);
+  font: var(--ev-type-control);
+  color: var(--ev-text-secondary);
 }
 .empty {
-  color: var(--faint);
-  font-size: 12px;
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
 }
 
 .row {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: var(--ev-space-2);
   min-width: 0;
   padding: 5px 6px;
   margin-inline: -6px;
   width: calc(100% + 12px);
+  max-width: none;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--ev-radius-row);
   background: transparent;
   text-align: left;
   font: inherit;
-  color: var(--text);
+  color: var(--ev-text-primary);
 }
 button.row {
   cursor: pointer;
 }
 button.row:hover {
-  background: var(--hover);
+  background: var(--ev-surface-hover);
 }
 .row > svg {
-  color: var(--faint);
+  color: var(--ev-text-muted);
 }
 .grow {
   display: flex;
@@ -125,20 +104,20 @@ button.row:hover {
 }
 .files {
   flex: none;
-  color: var(--label);
-  font-size: 12px;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
   white-space: nowrap;
 }
 .state {
   flex: none;
-  color: var(--label);
-  font-size: 12px;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
   white-space: nowrap;
 }
 .count {
   flex: none;
-  color: var(--faint);
-  font-size: 12px;
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
 }
 
 .list {
@@ -151,19 +130,18 @@ button.row:hover {
 }
 .more {
   align-self: flex-start;
-  padding: 4px 6px;
+  padding: var(--ev-space-1) 6px;
   margin-inline: -6px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--ev-radius-row);
   background: transparent;
-  font: inherit;
-  font-size: 12px;
-  color: var(--label);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
   cursor: pointer;
 }
 .more:hover {
-  background: var(--hover);
-  color: var(--text);
+  background: var(--ev-surface-hover);
+  color: var(--ev-text-primary);
 }
 
 .icons {
@@ -182,31 +160,31 @@ button.row:hover {
   height: 6px;
   flex: none;
   border-radius: 50%;
-  background: var(--faint);
+  background: var(--ev-text-muted);
 }
 .dot[data-state="completed"] {
-  background: var(--accent);
+  background: var(--ev-success);
 }
 .dot[data-state="running"] {
-  background: #5596ed;
+  background: var(--ev-progress);
 }
 .dot[data-state="pending"] {
-  background: var(--warn);
+  background: var(--ev-warning);
 }
 .dot[data-state="failed"] {
-  background: var(--danger);
+  background: var(--ev-danger);
 }
 
 .detail {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--ev-space-3);
   min-width: 0;
 }
 .meta {
   display: grid;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--ev-space-1);
+  font: var(--ev-type-caption);
 }
 .meta > div {
   display: flex;
@@ -215,19 +193,19 @@ button.row:hover {
 }
 .meta dt {
   flex: none;
-  color: var(--faint);
+  color: var(--ev-text-muted);
 }
 .meta dd {
   min-width: 0;
-  color: var(--text);
+  color: var(--ev-text-primary);
   overflow-wrap: anywhere;
 }
 .stages {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--label);
+  gap: var(--ev-space-1);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
 }
 .stages li {
   display: flex;
@@ -237,30 +215,30 @@ button.row:hover {
 .block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--ev-space-1);
   min-width: 0;
 }
 .block h4 {
-  font-size: 12px;
+  font: var(--ev-type-caption);
   font-weight: 550;
-  color: var(--label);
+  color: var(--ev-text-secondary);
 }
 .block pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
-  color: var(--text);
+  color: var(--ev-text-primary);
 }
 
 .moreDetails {
   min-width: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  padding-top: var(--ev-space-3);
+  border-top: 1px solid var(--ev-border-default);
 }
 .moreDetails > summary {
   cursor: pointer;
-  font-size: 12px;
-  color: var(--label);
+  font: var(--ev-type-caption);
+  color: var(--ev-text-secondary);
   list-style: none;
 }
 .moreDetails > summary::-webkit-details-marker {
@@ -270,13 +248,13 @@ button.row:hover {
   content: "▸";
   display: inline-block;
   width: 14px;
-  color: var(--faint);
+  color: var(--ev-text-muted);
 }
 .moreDetails[open] > summary::before {
   content: "▾";
 }
 .moreDetails > summary:hover {
-  color: var(--text);
+  color: var(--ev-text-primary);
 }
 .moreDetails > :not(summary) {
   margin-top: 10px;

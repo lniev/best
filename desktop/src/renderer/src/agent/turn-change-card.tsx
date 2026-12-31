@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Button } from "@best/ui/button";
 import { useMemo, useState } from "react";
 import { ChevronDown, FileDiff, Undo2 } from "lucide-react";
 import type { LocalTask } from "@best/desktop-sdk";
@@ -88,7 +89,7 @@ function FileRow({
     </>
   );
   return preview ? (
-    <button
+    <Button variant="ghost" size="sm"
       type="button"
       className={styles.file}
       aria-label={"预览文件变更 " + path}
@@ -97,7 +98,7 @@ function FileRow({
       onClick={() => open(preview)}
     >
       {details}
-    </button>
+    </Button>
   ) : (
     <div className={styles.file} title={path}>
       {details}
@@ -172,7 +173,7 @@ export function TurnChangeCard({
           </div>
         )}
         {canUndo && (
-          <button
+          <Button variant="ghost" size="xs"
             type="button"
             aria-label="撤销本轮变更"
             title={
@@ -188,18 +189,17 @@ export function TurnChangeCard({
           >
             撤销
             <Undo2 size={14} aria-hidden />
-          </button>
+          </Button>
         )}
         {preview && (
-          <button
+          <Button variant="outline" size="xs"
             type="button"
-            className={styles.review}
             aria-label="查看变更"
             disabled={disabled}
             onClick={() => open(preview)}
           >
             查看变更
-          </button>
+          </Button>
         )}
       </header>
       {task.changeNotice && (
@@ -216,7 +216,7 @@ export function TurnChangeCard({
         />
       ))}
       {(hidden > 0 || expanded) && (
-        <button
+        <Button variant="ghost" size="xs"
           type="button"
           className={styles.more}
           aria-expanded={expanded}
@@ -224,7 +224,7 @@ export function TurnChangeCard({
         >
           <ChevronDown size={14} aria-hidden />
           {expanded ? "收起文件列表" : "再显示 " + hidden + " 个文件"}
-        </button>
+        </Button>
       )}
     </section>
   );

@@ -3,6 +3,8 @@
 import { ipcRenderer } from 'electron'
 import { pluginResourcesSchema, pluginParamsSchema } from '@best/contracts'
 import { mountPluginAppControls, type AppControls } from '@best/workspace/plugin-app-controls'
+import controls from '@best/ui/controls.css?inline'
+import feedback from '@best/workspace/feedback.css?inline'
 import styles from '@best/workspace/plugin-app-controls/styles.css?inline'
 import type { AppCommand, AppConnect, AppReply } from '../shared/plugin-app'
 import type { PluginBridge } from '../shared/plugins'
@@ -13,7 +15,7 @@ import { appPort, exact, type Send } from './app-port'
 type Open = NonNullable<PluginBridge['openApp']>
 type Status = Parameters<Parameters<Open>[2]>[0]
 const targetSchema = pluginResourcesSchema.omit({ files: true })
-const css = styles + '\n:host{font:14px/1.5 system-ui} button,input,select{font:inherit}'
+const css = [controls, feedback, styles].join('\n')
 
 export function createAppViews(bounds: () => number[] | null) {
   if (!trusted()) return

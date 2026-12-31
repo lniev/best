@@ -7,21 +7,25 @@ const components = new Set(
     "chat-tool-options",
     "chat-tool-picker",
     "chat-confirmation",
+    "../../_components/approval-card",
+    "../../_components/feedback",
+    "../../_components/management",
     "../../../../ui/src/button",
   ].map((name) => new URL(name + ".tsx", root).href),
 );
 const styles = new Set(
-  ["chat", "chat-tools"].map(
+  ["chat", "chat-tools", "../../_components/approval-card", "../../_components/feedback", "../../_components/management"].map(
     (name) => new URL(name + ".module.css", root).href,
   ),
 );
 export async function resolve(specifier, context, nextResolve) {
   if (
     components.has(context.parentURL) &&
-    specifier === "./chat-tool-options"
+    specifier.startsWith(".") &&
+    components.has(new URL(specifier + ".tsx", context.parentURL).href)
   ) {
     return {
-      url: new URL("chat-tool-options.tsx", root).href,
+      url: new URL(specifier + ".tsx", context.parentURL).href,
       shortCircuit: true,
     };
   }

@@ -1,7 +1,13 @@
+import { lazy, Suspense, useId } from "react";
+import { IconButton, Button } from "@best/ui/button";
 import type { CloudAttachment } from "@best/contracts";
 import { ArrowLeft, FileText, X } from "lucide-react";
+import { sourceKind } from "../../../_components/tools/source-kind";
+import { ImagePreview } from "../image-preview";
+import { formatBytes, kindLabel, type FileSummary } from "./api";
 import styles from "./file-library.module.css";
-import type { FileSummary } from "./api";
+
+const SourceView = lazy(() => import("../../../_components/tools/source-view"));
 
 type Props = {
   file: FileSummary;
@@ -9,70 +15,65 @@ type Props = {
   loading: boolean;
   failed: boolean;
   closeOnly?: boolean;
+  embedded?: boolean;
+  disabled?: boolean;
   onBack(): void;
   onRetry(): void;
 };
 
 export function FilePreview({
-  file,
-  attachment,
-  loading,
-  failed,
-  closeOnly = false,
-  onBack,
-  onRetry,
+  file, attachment, loading, failed, closeOnly = false, embedded = false,
+  disabled = false, onBack, onRetry,
 }: Props) {
-  const headingId = `file-preview-${file.id}`;
+  const headingId = useId();
   return (
-    <section className={styles.pane} aria-labelledby={headingId}>
-      <header className={styles.paneHeader}>
-        {!closeOnly && (
-          <button
+    <section
+      className={styles.pane}
+      data-embedded={embedded || undefined}
+      aria-labelledby={embedded ? undefined : headingId}
+      aria-label={embedded ? file.name : undefined}
+      onKeyDown={event => {
+        if (embedded || disabled || event.key !== "Escape" || event.defaultPrevented ||
+            event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof Element) ||
+            event.target.closest("dialog") !== event.currentTarget.closest("dialog")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onBack();
+      }}
+    >
+      {!embedded && (
+        <header className={styles.paneHeader}>
+          <IconButton
             type="button"
-            className={styles.iconButton}
             onClick={onBack}
-            aria-label="返回文件列表"
+            aria-label={closeOnly ? "关闭预览" : "返回文件列表"}
+            title={closeOnly ? "关闭预览" : "返回文件列表"}
+            autoFocus
+            disabled={disabled}
           >
-            <ArrowLeft aria-hidden="true" />
-          </button>
-        )}
-        <div className={styles.paneTitle}>
-          <h3 id={headingId}>{file.name}</h3>
-          <small>{file.kind === "image" ? "图片" : "文本"}</small>
-        </div>
-        {closeOnly && (
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={onBack}
-            aria-label="关闭预览"
-          >
-            <X aria-hidden="true" />
-          </button>
-        )}
-      </header>
+            {closeOnly ? <X aria-hidden /> : <ArrowLeft aria-hidden />}
+          </IconButton>
+          <div className={styles.paneTitle}>
+            <h3 id={headingId} title={file.name}><bdi>{file.name}</bdi></h3>
+            <small>{kindLabel(file.kind)} · {formatBytes(file.sizeBytes)}</small>
+          </div>
+        </header>
+      )}
       <div className={styles.paneBody}>
         {loading ? (
-          <div className={styles.status} role="status">
-            <span className={styles.spinner} aria-hidden="true" />
-            正在读取预览…
-          </div>
+          <p className={styles.status} role="status">正在读取预览…</p>
         ) : failed || !attachment ? (
           <div className={styles.status} role="alert">
-            <FileText aria-hidden="true" />
+            <FileText aria-hidden />
             <p>文件已删除或暂时不可用。</p>
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={onRetry}
-            >
-              重试
-            </button>
+            <Button type="button" variant="outline" disabled={disabled} onClick={onRetry}>重试</Button>
           </div>
         ) : attachment.kind === "image" ? (
-          <div className={styles.imageWrap}>
-            <img src={attachment.data} alt={file.name} />
-          </div>
+          <ImagePreview src={attachment.data} name={file.name} onRetry={onRetry} />
+        ) : sourceKind(file.name) ? (
+          <Suspense fallback={<pre className={styles.text}>{attachment.text}</pre>}>
+            <SourceView key={file.id} name={file.name} text={attachment.text} />
+          </Suspense>
         ) : (
           <pre className={styles.text}>{attachment.text}</pre>
         )}

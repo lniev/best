@@ -1,12 +1,9 @@
 /// <reference types="vite/client" />
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  FileText,
-  FolderOpen,
-  GitCompareArrows,
-  Pencil,
-  RefreshCw,
-} from "lucide-react";
+import { FileText, GitCompareArrows, Pencil, RefreshCw } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { ToolToolbar } from "@best/workspace/tool-panel";
+import { ManagementNotice } from "@best/workspace/management";
 import { Editor, type Editors } from "../editor";
 import { FileTree } from "./file-tree";
 import { filePosition, numberLines, pageSize } from "./file-position";
@@ -32,9 +29,13 @@ export function ReviewPanel({
   mode,
   revision,
   onOpen,
+  onRefresh,
+  refreshDisabled,
   ...context
 }: ReviewContext & {
   mode: Mode;
+  onRefresh?(): void;
+  refreshDisabled?: boolean;
   revision: number;
   onOpen: Open;
 }) {
@@ -43,17 +44,25 @@ export function ReviewPanel({
   return (
     <section
       className={styles.review}
+      data-density="compact"
       role="tabpanel"
       aria-label={files ? "文件" : "变更"}
       key={project.id}
     >
-      {!project.authorized && <p className={styles.note}>{permission}</p>}
+      {!project.authorized && (
+        <div className={styles.note}>
+          <ManagementNotice tone="warning" role="status">
+            {permission}
+          </ManagementNotice>
+        </div>
+      )}
       {active &&
         (files ? (
           project.authorized && (
             <FileTree
-              key={revision}
               context={context}
+              onRefresh={onRefresh}
+              refreshDisabled={refreshDisabled}
               revision={revision}
               onOpen={onOpen}
             />
@@ -64,6 +73,8 @@ export function ReviewPanel({
             context={context}
             revision={revision}
             onOpen={onOpen}
+            onRefresh={onRefresh}
+            refreshDisabled={refreshDisabled}
           />
         ))}
     </section>
@@ -176,23 +187,25 @@ function FilePreview({
         UTF-8 · {lines.count} 行 · 只读
         {lines.offsets.length > 1 && (
           <>
-            <button
+            <Button
+              variant="outline"
               type="button"
               disabled={!page}
               onClick={() => navigate({ page: page - 1, target })}
             >
               上一页
-            </button>
+            </Button>
             <span>
               {page + 1} / {lines.offsets.length}
             </span>
-            <button
+            <Button
+              variant="outline"
               type="button"
               disabled={page >= lines.offsets.length - 1}
               onClick={() => navigate({ page: page + 1, target })}
             >
               下一页
-            </button>
+            </Button>
           </>
         )}
       </footer>
@@ -210,6 +223,31 @@ export function ReviewPreview({
   const [split, setSplit] = useState(false);
   const canRead = context.project.authorized || target.kind === "change";
   const key = JSON.stringify([context.project.id, target, revision]);
+  if (target.kind === "folder") {
+    return (
+      <section
+        className={styles.preview}
+        data-density="compact"
+        aria-label="文件夹预览"
+      >
+        {canRead ? (
+          <FileTree
+            rootPath={target.path}
+            context={context}
+            revision={revision}
+            onOpen={onOpen}
+            onRefresh={() => refresh((value) => value + 1)}
+          />
+        ) : (
+          <div className={styles.note}>
+            <ManagementNotice tone="warning" role="status">
+              {permission}
+            </ManagementNotice>
+          </div>
+        )}
+      </section>
+    );
+  }
   if (target.kind === "file" && editors && canRead && context.active) {
     const tab = editors.get(context.project.id, target.path);
     if (tab)
@@ -224,51 +262,53 @@ export function ReviewPreview({
       );
   }
   return (
-    <section className={styles.preview} aria-label="项目预览">
-      <header className={styles.previewHeader}>
+    <section
+      className={styles.preview}
+      data-density="compact"
+      aria-label="项目预览"
+    >
+      <ToolToolbar className={styles.previewHeader}>
         {target.kind === "file" ? (
           <FileText size={15} aria-hidden />
-        ) : target.kind === "folder" ? (
-          <FolderOpen size={15} aria-hidden />
         ) : (
           <GitCompareArrows size={15} aria-hidden />
         )}
         <bdi title={display(target.path)}>{display(target.path)}</bdi>
-        <span>
+        <span className={styles.mode}>
           {target.kind === "file"
             ? "只读"
-            : target.kind === "folder"
-              ? "文件夹"
-              : target.kind === "diff"
-                ? stageLabels[target.stage]
-                : "本轮变更"}
+            : target.kind === "diff"
+              ? stageLabels[target.stage]
+              : "本轮变更"}
         </span>
         {target.kind === "file" && editors && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
             disabled={!canRead || !context.active}
+            aria-label="编辑"
             title="编辑文件"
             onClick={() => editors.open(context.project.id, target.path)}
           >
             <Pencil size={14} aria-hidden />
-            编辑
-          </button>
+            <span className={styles.mode}>编辑</span>
+          </Button>
         )}
         {(target.kind === "diff" || target.kind === "change") && (
           <DiffMode split={split} toggle={() => setSplit(!split)} />
         )}
         {target.kind !== "change" && (
-          <button
+          <IconButton
             type="button"
             disabled={!canRead || !context.active}
             aria-label="刷新预览"
             title="刷新预览"
             onClick={() => refresh((value) => value + 1)}
           >
-            <RefreshCw size={15} aria-hidden />
-          </button>
+            <RefreshCw aria-hidden />
+          </IconButton>
         )}
-      </header>
+      </ToolToolbar>
       {!canRead ? (
         <p className={styles.note}>{permission}</p>
       ) : (
@@ -279,14 +319,6 @@ export function ReviewPreview({
             context={context}
             target={target}
             revision={revision}
-          />
-        ) : target.kind === "folder" ? (
-          <FileTree
-            key={key}
-            rootPath={target.path}
-            context={context}
-            revision={revision}
-            onOpen={onOpen}
           />
         ) : (
           <div className={styles.list} key={key}>

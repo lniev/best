@@ -1,0 +1,80 @@
+/* The native desktop view starts below 44 + 43px in a docked pane and
+   42 + 39px when detached. Keep the input inside that protected area. */
+header.toolbar {
+  --bar-min: 43px;
+  container: browser-bar / inline-size;
+  min-height: max(var(--bar-min), calc(var(--ev-input-height) + 2 * var(--ev-space-1)));
+  padding-block: var(--ev-space-1);
+  background: var(--ev-surface-sidebar);
+  -webkit-app-region: no-drag;
+}
+header.toolbar[data-detached] { --bar-min: 39px; }
+header.toolbar[data-private] { background: var(--ev-surface-selected); }
+.navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+  gap: var(--ev-space-1);
+  margin: 0;
+}
+.address,
+.find {
+  display: flex;
+  position: relative;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+}
+.address {
+  flex: 1 1 72px;
+}
+.address input,
+.address bdi,
+.find input {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--ev-type-control);
+  font-weight: 400;
+  user-select: text;
+}
+.address input::placeholder { text-overflow: ellipsis; }
+.address > svg,
+.find > svg {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  color: var(--ev-text-secondary);
+  flex: none;
+}
+.address:not(:focus-within):has(bdi) input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.address bdi { user-select: none; }
+.address:focus-within bdi { display: none; }
+.count {
+  flex: none;
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+  font-variant-numeric: tabular-nums;
+}
+@container browser-bar (max-width: 285px) {
+  .navigation { gap: 2px; }
+  .navigation button { --ev-icon-button-size: 24px; }
+  .address, .find { padding-inline: var(--ev-space-1); }
+  .address input, .address bdi, .find input { font: var(--ev-type-caption); }
+  .find > svg { display: none; }
+}
+@container browser-bar (max-width: 205px) {
+  .address { flex-basis: 100%; order: -1; }
+  .navigation button:last-child { margin-inline-start: auto; }
+}

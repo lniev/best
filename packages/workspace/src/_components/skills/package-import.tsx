@@ -1,8 +1,9 @@
 import { DirectoryAdd } from "./catalog";
-import { Menu } from "@base-ui/react/menu";
-import { Plus } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Import } from "lucide-react";
+import { Menu } from "@best/ui/menu";
+import { Button } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { useRef, useState, type RefObject } from "react";
+import { Import, Plus } from "lucide-react";
 import { SkillResources } from "./skill-resources";
 import { usePackageImport } from "./use-package-import";
 import type { ToolCatalog } from "./use-skill-tools";
@@ -45,7 +46,11 @@ export function PackageImport({
         </Menu.Item>
       </DirectoryAdd>
       {open ? (
-        <PackageDialog {...props} onClose={() => setOpen(false)} />
+        <PackageDialog
+          {...props}
+          returnFocus={button}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </>
   );
@@ -56,22 +61,18 @@ function PackageDialog({
   tools,
   refreshLists,
   onClose,
-}: ImportProps & { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  returnFocus,
+}: ImportProps & {
+  onClose: () => void;
+  returnFocus: RefObject<HTMLButtonElement | null>;
+}) {
   const directory = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const references = useRef<HTMLInputElement>(null);
   const [manual, setManual] = useState<File[]>([]);
-  const heading = useId();
   const state = usePackageImport(userId, refreshLists);
   const { preview, reading, saving, done, error } = state;
   const directorySupported = "webkitdirectory" in HTMLInputElement.prototype;
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-
   function close() {
     state.cancel();
     if (saving) refreshLists();
@@ -85,17 +86,25 @@ function PackageDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className={`${styles.confirm} ${styles.packageDialog}`}
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
-        close();
-      }}
+    <Dialog
+      title="导入技能包"
+      size="lg"
+      showClose={false}
+      onClose={close}
+      returnFocus={returnFocus}
+      footer={
+        <>
+          <Button variant="outline" onClick={close}>
+            {done ? "关闭" : saving ? "停止请求" : "取消"}
+          </Button>
+          {preview && (
+            <Button disabled={saving || reading} onClick={state.confirm}>
+              确认导入
+            </Button>
+          )}
+        </>
+      }
     >
-      <h2 id={heading}>导入技能包</h2>
       {done ? (
         <p role="status">
           已导入当前账号，自动匹配已关闭。可在技能列表中查看。
@@ -126,12 +135,13 @@ function PackageDialog({
                 void state.choose({ files: selected });
               }}
             />
-            <button
+            <Button
+              variant="outline"
               disabled={saving || reading}
               onClick={() => pick(files.current)}
             >
               选择文件
-            </button>
+            </Button>
             {directorySupported && (
               <>
                 <input
@@ -146,7 +156,8 @@ function PackageDialog({
                     void state.choose({ directory: selected });
                   }}
                 />
-                <button
+                <Button
+                  variant="outline"
                   disabled={saving || reading}
                   onClick={() => {
                     if (!directory.current) return;
@@ -155,7 +166,7 @@ function PackageDialog({
                   }}
                 >
                   选择文件夹
-                </button>
+                </Button>
               </>
             )}
             {manual.length > 0 && (
@@ -174,13 +185,14 @@ function PackageDialog({
                       });
                   }}
                 />
-                <button
+                <Button
+                  variant="outline"
                   disabled={saving || reading}
                   onClick={() => pick(references.current)}
                 >
                   {preview?.draft.references?.length ? "重选引用" : "添加引用"}
                   （放入 references/）
-                </button>
+                </Button>
               </>
             )}
           </section>
@@ -217,20 +229,6 @@ function PackageDialog({
           )}
         </>
       )}
-      <div>
-        <button onClick={close}>
-          {done ? "关闭" : saving ? "停止请求" : "取消"}
-        </button>
-        {preview && (
-          <button
-            className={styles.primary}
-            disabled={saving || reading}
-            onClick={state.confirm}
-          >
-            确认导入
-          </button>
-        )}
-      </div>
-    </dialog>
+    </Dialog>
   );
 }

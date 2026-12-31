@@ -1,3 +1,4 @@
+import { Button, IconButton } from "@best/ui/button";
 import { ArrowDown, ArrowUp, ListOrdered, PinOff, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PluginCatalogSnapshot } from "@best/contracts";
@@ -74,7 +75,7 @@ export function PluginNavigation({
           {pins.map((item) => {
             const id = item.installationId;
             return (
-              <button
+              <IconButton
                 key={id}
                 type="button"
                 aria-label={item.name}
@@ -105,12 +106,12 @@ export function PluginNavigation({
                 }
               >
                 <PluginIcon icon={item.icon} />
-              </button>
+              </IconButton>
             );
           })}
         </div>
       )}
-      <button
+      <IconButton
         className={styles.manage}
         type="button"
         aria-label="固定应用与排序"
@@ -122,7 +123,7 @@ export function PluginNavigation({
         }}
       >
         <ListOrdered size={18} aria-hidden />
-      </button>
+      </IconButton>
       {!editing && (
         <span className={styles.feedback} role="status">
           {feedback}
@@ -132,22 +133,24 @@ export function PluginNavigation({
         <dialog
           ref={dialog}
           aria-label="固定应用与排序"
+          data-slot="dialog"
           className={styles.drawer}
           onCancel={(event) => {
             event.preventDefault();
             close();
           }}
         >
-          <header>
+          <header data-slot="dialog-header">
             <h2>固定应用</h2>
-            <button type="button" aria-label="关闭固定应用" onClick={close}>
-              <X />
-            </button>
+            <IconButton type="button" aria-label="关闭固定应用" onClick={close}>
+              <X aria-hidden />
+            </IconButton>
           </header>
-          <p>取消固定后仍可在扩展中心打开。</p>
+          <div data-slot="dialog-body">
+          <p data-slot="dialog-description">取消固定后仍可在扩展中心打开。</p>
           {pins.map((item, index) => (
             <div className={styles.row} key={item.installationId}>
-              <button
+              <Button variant="ghost"
                 type="button"
                 aria-current={
                   item.installationId === current ? "page" : undefined
@@ -165,13 +168,13 @@ export function PluginNavigation({
               >
                 <PluginIcon icon={item.icon} />
                 <bdi>{item.name}</bdi>
-              </button>
+              </Button>
               {([-1, 1] as const).map((delta) => {
                 const target = pins[index + delta];
                 const label = delta === -1 ? "上移" : "下移";
                 const Icon = delta === -1 ? ArrowUp : ArrowDown;
                 return (
-                  <button
+                  <IconButton
                     type="button"
                     key={delta}
                     title={label}
@@ -186,11 +189,11 @@ export function PluginNavigation({
                         );
                     }}
                   >
-                    <Icon />
-                  </button>
+                    <Icon aria-hidden />
+                  </IconButton>
                 );
               })}
-              <button
+              <IconButton
                 type="button"
                 title="取消固定"
                 aria-label={"取消固定" + item.name}
@@ -207,12 +210,13 @@ export function PluginNavigation({
                   }
                 }}
               >
-                <PinOff />
-              </button>
+                <PinOff aria-hidden />
+              </IconButton>
             </div>
           ))}
           {!pins.length && <p>暂无可用的固定应用</p>}
-          <p role="status">{error || feedback}</p>
+          <p role={error ? "alert" : "status"}>{error || feedback}</p>
+          </div>
         </dialog>
       )}
     </>

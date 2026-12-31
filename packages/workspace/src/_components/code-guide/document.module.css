@@ -1,0 +1,42 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  container: guide-document / inline-size;
+  background: var(--ev-surface-canvas);
+  color: var(--ev-text-primary);
+}
+.header bdi {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--ev-text-primary);
+  font-weight: 600;
+}
+.header > svg { flex: none; width: var(--ev-icon-size); }
+.tip, .draft {
+  padding: var(--ev-space-2) var(--ev-space-3);
+  border-top: 1px solid var(--ev-border-default);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-caption);
+}
+.draft { flex: none; overflow: auto; max-height: 32%; }
+.draft pre {
+  max-height: 90px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--ev-space-1);
+  font: var(--ev-type-control);
+  color: var(--ev-text-primary);
+}
+@container guide-document (width < 520px) {
+  .header > svg { display: none; }
+  .header button { padding-inline: var(--ev-space-1); }
+}
+@container guide-document (width < 340px) {
+  .header button svg, .header bdi { display: none; }
+}

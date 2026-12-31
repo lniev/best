@@ -7,7 +7,16 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Button, IconButton } from "@best/ui/button";
+import {
+  ManagementBadge,
+  ManagementFilters,
+  ManagementNotice,
+  ManagementPage,
+  ManagementRow,
+} from "../management";
+import { FeedbackState } from "../feedback";
+import { Menu } from "@best/ui/menu";
 import { Tabs } from "@base-ui/react/tabs";
 import type { SkillSummary } from "@best/contracts";
 import {
@@ -88,27 +97,6 @@ export type SkillDirectoryProps = {
   };
 };
 
-function SkillLabel({ skill }: { skill: SkillSummary }) {
-  const { Icon, tone } = skillDirectoryIcon(skill);
-  return (
-    <>
-      <span className={styles.icon} data-tone={tone}>
-        <Icon aria-hidden />
-      </span>
-      <span className={styles.detail}>
-        <span className={styles.name}>
-          <bdi>{skill.name}</bdi>
-          {skill.autoTrigger && <small title="允许自动匹配">自动</small>}
-          {!skill.enabled && <small>已停用</small>}
-        </span>
-        <bdi className={styles.description}>
-          {skill.description || skill.slug}
-        </bdi>
-      </span>
-    </>
-  );
-}
-
 function SkillEntries({
   state: { skills },
   disabled,
@@ -128,31 +116,50 @@ function SkillEntries({
 
   return (
     <>
-      <ul className={styles.grid} aria-label="我的技能">
-        {skills.map((skill) => (
-          <li key={skill.id} className={styles.row}>
-            <button
-              type="button"
-              className={styles.entry}
-              title={`${skill.name} · ${skill.slug}`}
-              disabled={disabled}
-              aria-haspopup="dialog"
-              onClick={(event) => onSelect(skill.id, event.currentTarget)}
-            >
-              <SkillLabel skill={skill} />
-            </button>
-            <Menu.Trigger
-              className={styles.manage}
-              handle={menu}
-              payload={skill}
-              disabled={disabled}
-              aria-label={`管理技能：${skill.name}`}
-              title="更多操作"
-            >
-              <Ellipsis size={21} aria-hidden />
-            </Menu.Trigger>
-          </li>
-        ))}
+      <ul className={styles.list} aria-label="我的技能">
+        {skills.map((skill) => {
+          const { Icon } = skillDirectoryIcon(skill);
+          return (
+            <li key={skill.id}>
+              <ManagementRow
+                title={skill.name}
+                description={<bdi>{skill.description || skill.slug}</bdi>}
+                icon={<Icon aria-hidden />}
+                badges={
+                  <>
+                    {skill.autoTrigger && (
+                      <ManagementBadge title="允许自动匹配">
+                        自动
+                      </ManagementBadge>
+                    )}
+                    {!skill.enabled && (
+                      <ManagementBadge>已停用</ManagementBadge>
+                    )}
+                  </>
+                }
+                trigger={{
+                  title: `${skill.name} · ${skill.slug}`,
+                  disabled,
+                  "aria-haspopup": "dialog",
+                  onClick: (event) => onSelect(skill.id, event.currentTarget),
+                }}
+                actions={
+                  <Menu.Trigger
+                    render={
+                      <IconButton aria-label={`管理技能：${skill.name}`} />
+                    }
+                    handle={menu}
+                    payload={skill}
+                    disabled={disabled}
+                    title="更多操作"
+                  >
+                    <Ellipsis aria-hidden />
+                  </Menu.Trigger>
+                }
+              />
+            </li>
+          );
+        })}
       </ul>
       <div ref={portal} />
       <Menu.Root
@@ -185,10 +192,7 @@ function SkillEntries({
                     <Zap size={16} aria-hidden />
                     {skill.autoTrigger ? "关闭自动匹配" : "允许自动匹配"}
                   </Menu.Item>
-                  <Menu.Item
-                    className={styles.danger}
-                    onClick={() => run(skill, "delete")}
-                  >
+                  <Menu.Item tone="danger" onClick={() => run(skill, "delete")}>
                     <Trash2 size={16} aria-hidden />
                     删除技能
                   </Menu.Item>
@@ -199,20 +203,6 @@ function SkillEntries({
         }
       </Menu.Root>
     </>
-  );
-}
-
-function SkillLoading() {
-  return (
-    <div className={styles.grid} role="status" aria-label="正在加载技能">
-      {Array.from({ length: 6 }, (_, index) => (
-        <div key={index} className={styles.row} aria-hidden>
-          <span className={styles.icon} />
-          <span className={styles.skeleton} />
-          <span className={styles.manage} />
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -305,8 +295,10 @@ export function SkillDirectory(props: SkillDirectoryProps) {
       return;
     }
     if (query === undefined) return;
-    if (next === "plugins") { setShowBackends(false); plugins?.onSearch(query); }
-    else if (next === "apps") apps?.onSearch(query);
+    if (next === "plugins") {
+      setShowBackends(false);
+      plugins?.onSearch(query);
+    } else if (next === "apps") apps?.onSearch(query);
     else {
       setDeviceSkills(false);
       onSearch(query);
@@ -378,232 +370,204 @@ export function SkillDirectory(props: SkillDirectoryProps) {
   return (
     <>
       {renderCaption?.(null)}
-      <main
+      <ManagementPage
+        as="main"
         ref={scrollRef}
         aria-label="扩展中心"
-        className={styles.directory}
         tabIndex={-1}
       >
-        <div className={styles.content}>
-          <Tabs.Root
-            value={active}
-            onValueChange={(value) => {
-              if (
-                value === "plugins" ||
-                value === "apps" ||
-                value === "mcp" ||
-                value === "skills"
-              ) {
-                choose(value);
-              }
-            }}
-          >
-            <DirectoryHeader
-              active={active}
-              groups={groups}
-              disabled={disabled}
-              actions={
-                onDevice && localSkills ? (
-                  <LocalSkillRefresh
-                    catalog={localSkills}
-                    disabled={disabled}
-                  />
-                ) : localActive || backendsActive ? null : active === "mcp" ? (
-                  mcp?.actions
-                ) : active === "skills" ? (
-                  (importSlot ?? (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={(event) => onSelect(null, event.currentTarget)}
-                    >
-                      新建技能
-                    </button>
-                  ))
-                ) : (
-                  selected?.actions
-                )
-              }
-              search={
-                onDevice ? localSearch : (selected?.search ?? state.search)
-              }
-              searchLabel={onDevice ? "搜索本机技能" : undefined}
-              onSearch={changeSearch}
-              toolbar={
-                localActive || backendsActive ? (
-                  <span />
-                ) : active === "mcp" ? (
-                  mcp?.toolbar
-                ) : undefined
-              }
-              choose={choose}
-            />
-            <Tabs.Panel value="plugins" className={styles.panel}>
-              {backendPlugins && session.user?.id !== undefined && (
-                <div className={styles.localTabs}>
-                  <button
-                    type="button"
-                    aria-pressed={!showBackends}
-                    onClick={() => setShowBackends(false)}
-                  >
-                    插件包
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={showBackends}
-                    onClick={() => setShowBackends(true)}
-                  >
-                    本机后端
-                  </button>
-                </div>
-              )}
-              {backendsActive && session.user
-                ? backendPlugins(session.user.id)
-                : plugins?.content}
-            </Tabs.Panel>
-            <Tabs.Panel value="apps" className={styles.panel}>
-              {local && apps && (
-                <div className={styles.localTabs}>
-                  <button
-                    type="button"
-                    aria-pressed={!showLocal}
-                    onClick={() => setShowLocal(false)}
-                  >
-                    网站与应用包
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={showLocal}
-                    onClick={() => setShowLocal(true)}
-                  >
-                    本机应用
-                  </button>
-                </div>
-              )}
-              {localActive ? local : apps?.content}
-            </Tabs.Panel>
-            <Tabs.Panel value="mcp" className={styles.panel}>
-              {mcp?.content}
-            </Tabs.Panel>
-            <Tabs.Panel value="skills" className={styles.panel}>
-              {localSkills?.available && (
-                <div
-                  className={styles.localTabs}
-                  role="group"
-                  aria-label="技能来源"
-                >
-                  <button
+        <Tabs.Root
+          value={active}
+          onValueChange={(value) => {
+            if (
+              value === "plugins" ||
+              value === "apps" ||
+              value === "mcp" ||
+              value === "skills"
+            ) {
+              choose(value);
+            }
+          }}
+        >
+          <DirectoryHeader
+            active={active}
+            groups={groups}
+            disabled={disabled}
+            actions={
+              onDevice && localSkills ? (
+                <LocalSkillRefresh catalog={localSkills} disabled={disabled} />
+              ) : localActive || backendsActive ? null : active === "mcp" ? (
+                mcp?.actions
+              ) : active === "skills" ? (
+                (importSlot ?? (
+                  <Button
                     type="button"
                     disabled={disabled}
-                    aria-pressed={!onDevice}
-                    onClick={() => setDeviceSkills(false)}
+                    onClick={(event) => onSelect(null, event.currentTarget)}
                   >
-                    个人技能
-                    {personalCount !== undefined && (
-                      <span aria-hidden="true">
-                        {personalCount}
-                        {hasMore ? "+" : ""}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={onDevice}
-                    onClick={() => setDeviceSkills(true)}
-                  >
-                    本机技能
-                    {deviceCount !== undefined && (
-                      <span aria-hidden="true">
-                        {deviceCount}
-                        {localSkills.truncated ? "+" : ""}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              )}
-              {onDevice && localSkills ? (
-                <LocalSkillDirectory
-                  search={localSearch}
-                  catalog={localSkills}
-                  disabled={disabled}
-                  clear={() => setLocalSearch("")}
-                />
+                    新建技能
+                  </Button>
+                ))
               ) : (
-                <>
-                  {notice}
-                  <h2>
-                    我的技能
-                    {(skills.length > 0 || empty) && (
-                      <span>
-                        {hasMore ? `已加载 ${skills.length}` : skills.length}
-                      </span>
+                selected?.actions
+              )
+            }
+            search={onDevice ? localSearch : (selected?.search ?? state.search)}
+            searchLabel={onDevice ? "搜索本机技能" : undefined}
+            onSearch={changeSearch}
+            toolbar={
+              localActive || backendsActive
+                ? null
+                : active === "mcp"
+                  ? mcp?.toolbar
+                  : undefined
+            }
+            choose={choose}
+          />
+          <Tabs.Panel value="plugins" className={styles.panel}>
+            {backendPlugins && session.user?.id !== undefined && (
+              <ManagementFilters
+                label="插件来源"
+                value={showBackends ? "local" : "package"}
+                options={[
+                  { value: "package", label: "插件包" },
+                  { value: "local", label: "本机后端" },
+                ]}
+                onChange={(value) => setShowBackends(value === "local")}
+                disabled={disabled}
+              />
+            )}
+            {backendsActive && session.user
+              ? backendPlugins(session.user.id)
+              : plugins?.content}
+          </Tabs.Panel>
+          <Tabs.Panel value="apps" className={styles.panel}>
+            {local && apps && (
+              <ManagementFilters
+                label="应用来源"
+                value={showLocal ? "local" : "cloud"}
+                options={[
+                  { value: "cloud", label: "网站与应用包" },
+                  { value: "local", label: "本机应用" },
+                ]}
+                onChange={(value) => setShowLocal(value === "local")}
+                disabled={disabled}
+              />
+            )}
+            {localActive ? local : apps?.content}
+          </Tabs.Panel>
+          <Tabs.Panel value="mcp" className={styles.panel}>
+            {mcp?.content}
+          </Tabs.Panel>
+          <Tabs.Panel value="skills" className={styles.panel}>
+            {localSkills?.available && (
+              <ManagementFilters
+                label="技能来源"
+                value={onDevice ? "device" : "personal"}
+                options={[
+                  {
+                    value: "personal",
+                    label: "个人技能",
+                    count:
+                      personalCount === undefined
+                        ? undefined
+                        : `${personalCount}${hasMore ? "+" : ""}`,
+                  },
+                  {
+                    value: "device",
+                    label: "本机技能",
+                    count:
+                      deviceCount === undefined
+                        ? undefined
+                        : `${deviceCount}${localSkills.truncated ? "+" : ""}`,
+                  },
+                ]}
+                onChange={(value) => setDeviceSkills(value === "device")}
+                disabled={disabled}
+              />
+            )}
+            {onDevice && localSkills ? (
+              <LocalSkillDirectory
+                search={localSearch}
+                catalog={localSkills}
+                disabled={disabled}
+                clear={() => setLocalSearch("")}
+              />
+            ) : (
+              <>
+                {notice}
+                <h2>
+                  我的技能
+                  {(skills.length > 0 || empty) && (
+                    <span>
+                      {hasMore ? `已加载 ${skills.length}` : skills.length}
+                    </span>
+                  )}
+                </h2>
+                {skills.length > 0 ? (
+                  <SkillEntries
+                    state={state}
+                    disabled={disabled}
+                    onSelect={onSelect}
+                    onAction={onAction}
+                  />
+                ) : loading ? (
+                  <FeedbackState tone="loading" title="正在加载技能…" />
+                ) : empty ? (
+                  <FeedbackState
+                    tone="empty"
+                    icon={searching ? SearchX : Layers}
+                    title={searching ? "未找到匹配的技能" : "还没有技能"}
+                    description={!searching && "点击「新建技能」，保存常用的 Markdown 指令。"}
+                    actions={searching && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={disabled}
+                        onClick={() => changeSearch("")}
+                      >
+                        清空搜索条件
+                      </Button>
                     )}
-                  </h2>
-                  {skills.length > 0 ? (
-                    <SkillEntries
-                      state={state}
-                      disabled={disabled}
-                      onSelect={onSelect}
-                      onAction={onAction}
-                    />
-                  ) : loading ? (
-                    <SkillLoading />
-                  ) : empty ? (
-                    <div className={styles.empty} role="status">
-                      {searching ? (
-                        <SearchX size={32} aria-hidden />
-                      ) : (
-                        <Layers size={32} aria-hidden />
-                      )}
-                      <strong>
-                        {searching ? "未找到匹配的技能" : "还没有技能"}
-                      </strong>
-                      {searching ? (
-                        <button
+                  />
+                ) : null}
+                {error ? (
+                  <ManagementNotice
+                    tone="danger"
+                    actions={
+                      retry && (
+                        <Button
                           type="button"
-                          disabled={disabled}
-                          onClick={() => changeSearch("")}
-                        >
-                          清空搜索条件
-                        </button>
-                      ) : (
-                        <p>点击「新建技能」，保存常用的 Markdown 指令。</p>
-                      )}
-                    </div>
-                  ) : null}
-                  {error ? (
-                    <div className={styles.status} role="alert">
-                      <p className={styles.danger}>{error}</p>
-                      {retry && (
-                        <button
-                          type="button"
+                          variant="outline"
                           onClick={retry}
                           disabled={disabled}
                         >
                           重试
-                        </button>
-                      )}
+                        </Button>
+                      )
+                    }
+                  >
+                    {error}
+                  </ManagementNotice>
+                ) : (
+                  hasMore && (
+                    <div className={styles.status}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={state.more}
+                        disabled={disabled || loadingMore}
+                      >
+                        {loadingMore ? "正在加载…" : "加载更多"}
+                      </Button>
                     </div>
-                  ) : (
-                    hasMore && (
-                      <div className={styles.status}>
-                        <button
-                          type="button"
-                          onClick={state.more}
-                          disabled={disabled || loadingMore}
-                        >
-                          {loadingMore ? "正在加载…" : "加载更多"}
-                        </button>
-                      </div>
-                    )
-                  )}
-                </>
-              )}
-            </Tabs.Panel>
-          </Tabs.Root>
-        </div>
-      </main>
+                  )
+                )}
+              </>
+            )}
+          </Tabs.Panel>
+        </Tabs.Root>
+      </ManagementPage>
     </>
   );
 }

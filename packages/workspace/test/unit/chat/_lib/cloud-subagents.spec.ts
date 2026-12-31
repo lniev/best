@@ -6,12 +6,23 @@ import type {
   ChatMessage,
 } from "@best/contracts";
 import { cloudMessageParts } from "@best/message-core";
-import { collectCloudSubagents } from "../../../../src/chat/_lib/cloud-subagents";
+import {
+  collectCloudSubagents,
+  inlineCloudParts,
+  inlineCloudSubagents,
+} from "../../../../src/chat/_lib/cloud-subagents";
 import { answerBlocks } from "../../../../src/chat/_lib/activity-groups";
 
 const id = () => crypto.randomUUID();
 const now = new Date().toISOString();
 const model = id();
+const option = { id: model, name: "工作模型", isDefault: true };
+const catalog = {
+  kind: "select" as const,
+  selected: option,
+  revoked: false,
+  options: [option],
+};
 const tool = { kind: "tool", name: "bash", status: "completed" } as const;
 type SubagentActivity = Extract<ChatActivity, { kind: "subagent" }>;
 const sub = (status: SubagentActivity["status"]): SubagentActivity => ({
@@ -152,4 +163,84 @@ test("answerBlocks hides subagents by default while keeping tools and markdown",
     answerBlocks(message({ content: "左中", activities: [subEntry] })),
     [{ type: "text", text: "左中" }],
   );
+});
+
+test("keeps one inline marker at dispatch, separating the tool groups on each side", () => {
+  const first = part({ ...sub("completed"), task: "请核实接口兼容性。再汇总。", result: "无异常", durationMs: 1300 });
+  const second = part({ ...sub("running"), agent: "reviewer" });
+  const before = part(tool);
+  const after = part(tool);
+  const row = message({
+    status: "generating",
+    content: "开始汇总",
+    activities: [before, first, second, after].map((part) => ({ offset: 2, part })),
+  });
+  const modern = { ...row, partsVersion: 1 as const, parts: cloudMessageParts(row) };
+  for (const source of [row, modern]) {
+    const { parts, anchor } = inlineCloudParts(source, true);
+    assert.equal(anchor, first.id);
+    assert.deepEqual(parts.map((p) => p.id), [
+      row.id + ":text:0", before.id, first.id, after.id, row.id + ":text:2",
+    ]);
+    const groups = answerBlocks(source, undefined, false, anchor)
+      .filter((block) => block.type === "activity-group");
+    assert.deepEqual(groups.map((g) => g.id), [before.id, after.id]);
+    assert.deepEqual(groups.flatMap((g) => g.steps.map((s) => s.id)), [before.id, after.id]);
+    const visible = inlineCloudSubagents([source], row.conversationId, catalog).get(row.id)!;
+    assert.deepEqual(visible.map((item) => [item.title, item.status]), [
+      ["核实接口兼容性", "completed"], ["审查任务", "running"],
+    ]);
+    assert.equal(visible[0].task, "请核实接口兼容性。再汇总。");
+    assert.equal(visible[0].model, option.name);
+    assert.equal(visible[0].duration, "1.3 秒");
+    assert.equal(visible[0].result, "无异常");
+    assert.equal(visible[1].result, undefined);
+    assert.equal(visible[1].duration, undefined);
+  }
+});
+
+test("retains the first marker across updates and keeps empty-body and historical delegations distinct", () => {
+  const eventId = id();
+  const running = message({
+    status: "generating",
+    activities: [{ offset: 0, part: part(sub("running"), eventId) }],
+  });
+  const failed = {
+    ...running,
+    status: "failed" as const,
+    activities: [{ offset: 0, part: part({ ...sub("failed"), error: "timeout" }, eventId) }],
+  };
+  const other = { ...running, id: id(), status: "stopped" as const };
+  const groups = inlineCloudSubagents([failed, running, other], running.conversationId, catalog);
+  assert.equal(groups.size, 2);
+  assert.equal(groups.get(running.id)?.length, 1);
+  assert.equal(groups.get(running.id)?.[0].status, "failed");
+  assert.equal(groups.get(running.id)?.[0].error, "操作超时");
+  assert.equal(groups.get(other.id)?.[0].status, "cancelled");
+  assert.notEqual(groups.get(other.id)?.[0].id, groups.get(running.id)?.[0].id);
+  for (const row of [running, failed, other]) {
+    const { parts, anchor } = inlineCloudParts(row, true);
+    assert.equal(parts.length, 1);
+    assert.equal(anchor, eventId);
+  }
+});
+
+test("never exposes delegation details when the model, message or conversation is no longer available", () => {
+  const event = part({ ...sub("completed"), task: "检查文档", result: "测试结果" });
+  const row = message({ content: "左右", activities: [{ offset: 1, part: event }] });
+  const { conversationId } = row;
+  for (const unavailable of [
+    null, { ...catalog, revoked: true }, { ...catalog, selected: undefined },
+    { ...catalog, options: [] }, { kind: "loading" as const },
+  ]) {
+    assert.equal(inlineCloudSubagents([row], conversationId, unavailable).size, 0);
+  }
+  assert.equal(inlineCloudSubagents([row], null, catalog).size, 0);
+  assert.equal(inlineCloudSubagents([row], id(), catalog).size, 0);
+  const redacted = { ...row, redacted: true as const };
+  assert.equal(inlineCloudSubagents([row, redacted], conversationId, catalog).size, 0);
+  const { parts, anchor } = inlineCloudParts(row, false);
+  assert.equal(anchor, undefined);
+  assert.deepEqual(parts, [{ id: row.id + ":text:0", type: "markdown", text: "左右" }]);
+  assert.doesNotMatch(JSON.stringify(parts), /检查文档|测试结果/);
 });

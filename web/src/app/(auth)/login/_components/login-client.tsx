@@ -16,7 +16,7 @@ export default function LoginClient() {
       home={
         <Link
           href="/"
-          className="mt-5 rounded px-3 py-2 text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+          className="mt-5 rounded px-3 py-2 text-sm text-muted-foreground hover:underline"
         >
           <span aria-hidden="true">← </span>返回首页
         </Link>

@@ -8,7 +8,9 @@ import {
   type Skill,
   type SkillSummary,
 } from "@best/contracts";
-import { BookOpen, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Button, IconButton } from "@best/ui/button";
+import { Dialog } from "@best/ui/dialog";
+import { BookOpen, Plus, RefreshCw } from "lucide-react";
 import {
   useContext,
   useEffect,
@@ -17,11 +19,15 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
+  type RefObject,
 } from "react";
 import { WorkspaceApiContext } from "../../api";
 import { useExtensionSlots, useSession } from "../../session";
 import { fetchSkill, fetchSkills } from "../../_lib/skill-api";
 import { useLocalSkills } from "../../_hooks/use-local-skills";
+import { ManagementFilters } from "../../_components/management";
+import { SkillOption, SkillSearch } from "./skill-picker";
 import styles from "./agent-skill-picker.module.css";
 
 type Props = {
@@ -45,7 +51,6 @@ export function AgentSkillPicker({
   const { auth, session } = useSession();
   const requestLogin = useExtensionSlots()?.requestLogin;
   const [owner] = useState(session);
-  const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -73,9 +78,6 @@ export function AgentSkillPicker({
     latest.current = { onAdd, onClose, onSelectLocal };
   }, [onAdd, onClose, onSelectLocal]);
   useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    input.current?.focus();
     const check = () => {
       if ((!owner.user && !requestLogin) || auth?.getSnapshot() !== owner) {
         request.current?.abort();
@@ -87,7 +89,6 @@ export function AgentSkillPicker({
     return () => {
       request.current?.abort();
       unsubscribe?.();
-      dialog.close();
     };
   }, [auth, owner, requestLogin]);
 
@@ -110,7 +111,7 @@ export function AgentSkillPicker({
     initialPageParam: null as string | null,
     queryFn: ({ signal, pageParam }) => {
       if (!services || !owner.user || auth?.getSnapshot() !== owner)
-        throw new Error("请先登录 Best");
+        throw new Error("请先登录 Everon");
       return fetchSkills(
         services.api,
         {
@@ -332,312 +333,221 @@ export function AgentSkillPicker({
     setSource(next);
   }
 
+  const local = source === "local";
+  const current = local ? localPreview : preview;
+  const issue = local ? localError : error;
+  const tooLarge = local ? localOversized : oversized;
+  const syncing = local && (!localSkills.available || localSkills.loading || !!localSkills.error);
+  const label = local ? "本机技能" : "个人技能";
+  const add = () => {
+    if (local && localPreview) void readLocal(localPreview, localPreview);
+    if (!local && preview) void read(preview, preview);
+  };
+
   return (
-    <dialog
+    <Dialog
       className={styles.dialog}
-      ref={ref}
-      aria-label={source === "local" ? "本机技能" : "个人技能"}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
+      size="lg"
+      title={<><BookOpen aria-hidden />{localSkills.available ? "选择技能" : label}</>}
+      closeLabel="关闭技能选择"
+      initialFocus={input}
+      onClose={close}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape" && (event.nativeEvent.isComposing || event.keyCode === 229))
+          event.preventDefault();
       }}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <header>
-        <BookOpen size={17} aria-hidden />
-        <h2>
-          {localSkills.available
-            ? "选择技能"
-            : source === "local"
-              ? "本机技能"
-              : "个人技能"}
-        </h2>
-        {localSkills.available && (
-          <div className={styles.sources} role="group" aria-label="技能来源">
-            <button
-              type="button"
-              aria-pressed={source === "personal"}
-              onClick={() => changeSource("personal")}
-            >
-              个人技能
-            </button>
-            <button
-              type="button"
-              aria-pressed={source === "local"}
-              onClick={() => changeSource("local")}
-            >
-              本机技能
-            </button>
-            {source === "local" && (
-              <button
-                type="button"
-                disabled={localSkills.loading}
-                onClick={() => reloadLocal()}
-              >
-                <RefreshCw size={14} aria-hidden />
-                刷新
-              </button>
+      footer={
+        <>
+          <div className={styles.footerText}>
+            <p>
+              {local && onSelectLocal
+                ? <>发送时会核对技能版本，并将指令交给 <bdi>{agentName}</bdi>。不会授予工具权限。</>
+                : <>发送时仅将这版指令作为文本附件交给 <bdi>{agentName}</bdi>。不会授予工具权限，也不附带关联文件或其他数据。</>}
+            </p>
+            {(issue || tooLarge) && (
+              <p role="alert">{issue || "指令超过 32768 个字符，请先在技能管理中精简内容。"}</p>
             )}
           </div>
-        )}
-        <button type="button" aria-label="关闭技能选择" onClick={close}>
-          <X size={16} aria-hidden />
-        </button>
-      </header>
+          <Button type="button" variant="outline" onClick={close}>取消</Button>
+          <Button type="button" disabled={busy || !current || tooLarge || syncing} onClick={add}>
+            <Plus aria-hidden />
+            {busy && current ? "正在核对…" : "加入对话"}
+          </Button>
+        </>
+      }
+    >
+      {localSkills.available && (
+        <div className={styles.sources}>
+          <ManagementFilters
+            label="技能来源"
+            value={source}
+            options={[
+              { value: "personal", label: "个人技能" },
+              { value: "local", label: "本机技能" },
+            ]}
+            onChange={changeSource}
+          />
+          {local && (
+            <IconButton type="button" disabled={localSkills.loading} onClick={reloadLocal}
+              aria-label="刷新本机技能" title="刷新本机技能">
+              <RefreshCw aria-hidden />
+            </IconButton>
+          )}
+        </div>
+      )}
       <div className={styles.content}>
-        {source === "local" ? (
-          <section className={styles.catalog} aria-label="已发现的本机技能">
-            <label>
-              <Search size={15} aria-hidden />
-              <input
-                aria-label="搜索本机技能"
-                placeholder="搜索本机技能名称、标识或描述"
-                autoComplete="off"
-                value={localSearch}
-                disabled={busy}
-                onChange={(event) => {
-                  setLocalSearch(event.target.value);
-                  selectLocal(undefined);
-                  reportLocal("");
-                }}
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "Enter" ||
-                    event.nativeEvent.isComposing ||
-                    event.keyCode === 229
-                  )
-                    return;
-                  event.preventDefault();
-                  const first = localRows[0];
-                  if (
-                    first &&
-                    !busy &&
-                    !localSkills.loading &&
-                    !localSkills.error &&
-                    !event.repeat
-                  )
-                    void readLocal(first);
-                }}
-              />
-            </label>
-            <div
-              className={styles.list}
-              aria-busy={busy || localSkills.loading}
-            >
-              {localSkills.warnings.length > 0 && (
-                <p role="status">
-                  本机技能扫描提示 {localSkills.warnings.join("、")}
-                </p>
-              )}
-              {localSkills.loading ? (
-                <p role="status">正在加载本机技能…</p>
-              ) : localSkills.error ? (
-                <button type="button" onClick={() => reloadLocal()}>
-                  加载失败，点击重试
-                </button>
-              ) : !localRows.length ? (
-                <p role="status">
-                  {localTerm ? "没有找到匹配的本机技能。" : "暂无本机技能。"}
-                </p>
-              ) : (
-                localRows.map((row) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    aria-label={"预览本机技能 " + row.name}
-                    aria-pressed={
-                      row.id === localPreview?.id &&
-                      row.revision === localPreview?.revision
-                    }
-                    disabled={busy || localSkills.loading}
-                    onClick={() => void readLocal(row)}
-                  >
-                    <bdi>{row.name}</bdi>
-                    <small>
-                      /{row.slug}
-                      {row.sources.length ? " · " + row.sources.join("、") : ""}
-                    </small>
-                  </button>
-                ))
-              )}
-              {localSkills.truncated && !localSkills.loading && (
-                <p role="status">本机技能过多，仅显示部分结果。</p>
-              )}
-            </div>
-          </section>
+        {local ? (
+          <Catalog
+            key="local"
+            input={input}
+            local
+            busy={busy}
+            loading={localSkills.loading}
+            failed={!!localSkills.error}
+            rows={localRows}
+            picked={row => row.id === localPreview?.id && row.revision === localPreview?.revision}
+            choose={row => void readLocal(row)}
+            retry={reloadLocal}
+            value={localSearch}
+            onChange={next => {
+              setLocalSearch(next);
+              selectLocal(undefined);
+              reportLocal("");
+            }}
+            warnings={localSkills.warnings.length > 0 && (
+              <p role="status">本机技能扫描提示 {localSkills.warnings.join("、")}</p>
+            )}
+          >
+            {localSkills.truncated && !localSkills.loading && (
+              <p role="status">本机技能过多，仅显示部分结果。</p>
+            )}
+          </Catalog>
         ) : (
-          <section className={styles.catalog} aria-label="已启用的个人技能">
-            <label>
-              <Search size={15} aria-hidden />
-              <input
-                ref={input}
-                aria-label="搜索个人技能"
-                placeholder="搜索技能名称、标识或描述"
-                autoComplete="off"
-                maxLength={SKILL_LIMITS.search}
-                value={search}
-                disabled={busy}
-                onChange={(event) => {
-                  filter({
-                    search: event.target.value,
-                    revision: revision + 1,
-                  });
-                  select(undefined);
-                  report("");
-                }}
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== "Enter" ||
-                    event.nativeEvent.isComposing ||
-                    event.keyCode === 229
-                  )
-                    return;
-                  event.preventDefault();
-                  const first = rows.values().next().value;
-                  if (first && !loading && !failed && !event.repeat)
-                    void read(first);
-                }}
-              />
-            </label>
-            <div className={styles.list} aria-busy={loading}>
-              {term === undefined ? (
-                <p role="alert">请检查搜索关键词。</p>
-              ) : loading ? (
-                <p role="status">正在加载技能…</p>
-              ) : failed ? (
-                <button type="button" onClick={() => void query.refetch()}>
-                  加载失败，点击重试
-                </button>
-              ) : !rows.size ? (
-                <p role="status">
-                  {term ? "没有找到匹配的技能。" : "暂无已启用的个人技能。"}
-                </p>
-              ) : (
-                Array.from(rows.values(), (row) => (
-                  <button
-                    key={row.id}
-                    type="button"
-                    aria-label={"预览技能 " + row.name}
-                    aria-pressed={row.id === preview?.id}
-                    disabled={busy}
-                    onClick={() => void read(row)}
-                  >
-                    <bdi>{row.name}</bdi>
-                    <small>
-                      /{row.slug} · v{row.version}
-                    </small>
-                  </button>
-                ))
-              )}
-              {query.hasNextPage && !failed && (
-                <button
-                  type="button"
-                  disabled={query.isFetching || busy}
-                  onClick={() => void query.fetchNextPage()}
-                >
-                  {query.isFetchingNextPage
-                    ? "正在加载…"
-                    : query.isFetchNextPageError
-                      ? "重试加载下一页"
-                      : "加载更多技能"}
-                </button>
-              )}
-            </div>
-          </section>
+          <Catalog
+            key="personal"
+            input={input}
+            busy={busy}
+            loading={loading}
+            failed={failed}
+            invalid={term === undefined}
+            rows={Array.from(rows.values())}
+            picked={row => row.id === preview?.id && row.version === preview.version}
+            choose={row => void read(row)}
+            retry={() => void query.refetch()}
+            value={search}
+            onChange={next => {
+              filter({ search: next, revision: revision + 1 });
+              select(undefined);
+              report("");
+            }}
+          >
+            {query.hasNextPage && !failed && (
+              <Button type="button" variant="ghost" disabled={query.isFetching || busy}
+                onClick={() => void query.fetchNextPage()}>
+                {query.isFetchingNextPage ? "正在加载…" : query.isFetchNextPageError ? "重试加载下一页" : "加载更多技能"}
+              </Button>
+            )}
+          </Catalog>
         )}
-        <section className={styles.preview} aria-label="预览" aria-busy={busy}>
-          {source === "local" ? (
-            localPreview ? (
-              <>
-                <h3>
-                  <bdi>{localPreview.name}</bdi> · /{localPreview.slug}
-                </h3>
-                {localPreview.sources.length > 0 && (
-                  <p className={styles.sourcesLine}>
-                    来源：{localPreview.sources.join("、")}
-                  </p>
-                )}
-                <pre tabIndex={0} aria-label="技能指令预览">
-                  {localPreview.instructions}
-                </pre>
-              </>
-            ) : (
-              <p role="status">
-                {busy
-                  ? "正在读取指令…"
-                  : "选择一项本机技能，预览本次将附加的指令。"}
-              </p>
-            )
-          ) : preview ? (
+        <section key={current?.id} className={styles.preview} aria-label="预览" aria-busy={busy}>
+          {current ? (
             <>
               <h3>
-                <bdi>{preview.name}</bdi> · v{preview.version}
+                <bdi>{current.name}</bdi> · {"version" in current ? "v" + current.version : "/" + current.slug}
               </h3>
-              <pre tabIndex={0} aria-label="技能指令预览">
-                {preview.instructions}
-              </pre>
+              {"sources" in current && current.sources.length > 0 && (
+                <p className={styles.sourcesLine}>来源：{current.sources.join("、")}</p>
+              )}
+              <pre tabIndex={0} aria-label="技能指令预览">{current.instructions}</pre>
             </>
           ) : (
             <p role="status">
-              {busy ? "正在读取指令…" : "选择一项技能，预览本次将附加的指令。"}
+              {busy ? "正在读取指令…" : "选择一项" + label + "，预览本次将附加的指令。"}
             </p>
           )}
         </section>
       </div>
-      <footer>
-        <p>
-          {source === "local" && onSelectLocal ? (
-            <>
-              发送时会核对技能版本，并将指令交给 <bdi>{agentName}</bdi>
-              。不会授予工具权限。
-            </>
-          ) : (
-            <>
-              发送时仅将这版指令作为文本附件交给 <bdi>{agentName}</bdi>
-              。不会授予工具权限，也不附带关联文件或其他数据。
-            </>
-          )}
-        </p>
-        {(source === "local"
-          ? localError || localOversized
-          : error || oversized) && (
-          <p className={styles.error} role="alert">
-            {source === "local"
-              ? localError ||
-                "指令超过 32768 个字符，请先在技能管理中精简内容。"
-              : error || "指令超过 32768 个字符，请先在技能管理中精简内容。"}
-          </p>
-        )}
-        <div>
-          <button type="button" onClick={close}>
-            取消
-          </button>
-          <button
-            type="button"
-            disabled={
-              source === "local"
-                ? busy ||
-                  !localPreview ||
-                  localOversized ||
-                  !localSkills.available ||
-                  localSkills.loading ||
-                  !!localSkills.error
-                : busy || !preview || oversized
-            }
-            className={styles.primary}
-            onClick={() =>
-              source === "local"
-                ? localPreview && void readLocal(localPreview, localPreview)
-                : preview && void read(preview, preview)
-            }
-          >
-            <Plus size={15} aria-hidden />
-            {busy && (source === "local" ? localPreview : preview)
-              ? "正在核对…"
-              : "加入对话"}
-          </button>
-        </div>
-      </footer>
-    </dialog>
+    </Dialog>
+  );
+}
+
+function Catalog<T extends SkillSummary | LocalSkillSummary>({
+  input, local, busy, loading, failed, invalid, rows, picked, choose, retry,
+  value, onChange, warnings, children,
+}: {
+  input: RefObject<HTMLInputElement | null>;
+  local?: boolean;
+  busy: boolean;
+  loading: boolean;
+  failed: boolean;
+  invalid?: boolean;
+  rows: T[];
+  picked(row: T): boolean;
+  choose(row: T): void;
+  retry(): void;
+  value: string;
+  onChange(value: string): void;
+  warnings?: ReactNode;
+  children?: ReactNode;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const blocked = busy || loading || failed || invalid;
+  const name = local ? "本机技能" : "个人技能";
+  function focus(index: number) {
+    if (blocked) return;
+    if (index < 0) input.current?.focus();
+    else list.current?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")[index]?.focus();
+  }
+  return (
+    <section className={styles.catalog} aria-label={local ? "已发现的本机技能" : "已启用的个人技能"}>
+      <SkillSearch
+        ref={input}
+        aria-label={"搜索" + name}
+        aria-invalid={invalid || undefined}
+        placeholder="搜索技能名称、标识或描述"
+        maxLength={local ? undefined : SKILL_LIMITS.search}
+        value={value}
+        readOnly={busy}
+        onChange={event => onChange(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            if (!event.repeat && !blocked && rows[0]) choose(rows[0]);
+          } else if (rows.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            focus(event.key === "ArrowDown" ? 0 : rows.length - 1);
+          }
+        }}
+      />
+      <div className={styles.list} ref={list} aria-busy={busy || loading}>
+        {warnings}
+        {invalid ? (
+          <p role="alert">请检查搜索关键词。</p>
+        ) : loading ? (
+          <p role="status">正在加载{name}…</p>
+        ) : failed ? (
+          <Button type="button" variant="outline" onClick={retry}>加载失败，点击重试</Button>
+        ) : !rows.length ? (
+          <p role="status">{value.trim() ? "没有找到匹配的" + name + "。" : local ? "暂无本机技能。" : "暂无已启用的个人技能。"}</p>
+        ) : rows.map((row, index) => (
+          <SkillOption key={row.id} item={row}
+            meta={"sources" in row ? row.sources.join("、") : "v" + row.version}
+            aria-label={(local ? "预览本机技能 " : "预览技能 ") + row.name}
+            aria-pressed={picked(row)}
+            disabled={busy} focusableWhenDisabled
+            onClick={() => choose(row)}
+            onKeyDown={event => {
+              if (event.key === "Enter" && event.repeat) event.preventDefault();
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                event.preventDefault();
+                focus(event.key === "ArrowUp" ? index - 1 : (index + 1) % rows.length);
+              }
+            }}
+          />
+        ))}
+        {children}
+      </div>
+    </section>
   );
 }

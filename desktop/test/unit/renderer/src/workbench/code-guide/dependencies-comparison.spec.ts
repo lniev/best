@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import Comparison, {
   comparisonIndex,
   fileChanges,
-} from "../../../../../../src/renderer/src/workbench/code-guide/dependencies-comparison";
+} from "@best/workspace/code-guide/dependencies-comparison";
 import type {
   ModuleView,
   Relation,
-} from "../../../../../../src/renderer/src/workbench/code-guide/dependencies-model";
+} from "@best/workspace/code-guide/dependencies-model";
 
 const rel = (target: string, line: number, extra: Partial<Relation> = {}): Relation => ({
   target,

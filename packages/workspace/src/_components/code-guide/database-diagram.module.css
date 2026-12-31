@@ -1,0 +1,85 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ev-space-1) var(--ev-space-2);
+  min-width: 0;
+  padding: var(--ev-space-1) var(--ev-space-2);
+}
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ev-space-1);
+  font: var(--ev-type-control);
+  font-weight: 600;
+}
+.count, .legend { font: var(--ev-type-caption); color: var(--ev-text-secondary); }
+.toggle { margin-inline-start: auto; }
+.canvas {
+  position: relative;
+  height: clamp(228px, 42cqh, 370px);
+  width: 100%;
+  background: var(--ev-surface-canvas);
+  border-top: 1px solid var(--ev-border-default);
+}
+.canvas[data-active="false"] { pointer-events: none; }
+.loading { padding: var(--ev-space-4); text-align: center; color: var(--ev-text-secondary); }
+@container dbpanel (width < 320px) {
+  .legend { flex-basis: 100%; order: 1; }
+}
+/* 表卡片：宽 188px（含边框），表头 32px，行高 22px（与 TSX 常量匹配） */
+.table {
+  width: 188px; box-sizing: border-box; border: 1px solid var(--ev-border-default); border-radius: var(--ev-radius-control);
+  background: var(--ev-surface-canvas); overflow: hidden; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.head {
+  display: flex; align-items: center; width: 100%; height: 32px; min-height: 0; box-sizing: border-box; padding-inline: var(--ev-space-2);
+  border-radius: 0; border: 0; border-bottom: 1px solid var(--ev-border-default); background: var(--ev-surface-sidebar); text-align: left; cursor: pointer;
+  white-space: nowrap; overflow: hidden;
+}
+.head:hover:not(:disabled) { background: var(--ev-surface-selected); }
+.head[data-selected="true"] { background: var(--ev-surface-selected); border-bottom-color: var(--ev-link); }
+.head:focus-visible { outline: var(--ev-focus-width) solid var(--ev-focus); outline-offset: -2px; }
+.name {
+  flex: 1 1 auto; min-width: 0; font: var(--ev-type-control); font-weight: 600; line-height: 1.2; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.head[data-selected="true"] .name { color: var(--ev-link); }
+
+.rows { margin: 0; padding: 0; list-style: none; }
+.row {
+  display: flex; align-items: center; gap: var(--ev-space-1); height: 22px; box-sizing: border-box;
+  padding-inline: var(--ev-space-2); border-top: 1px solid color-mix(in srgb, var(--ev-border-default) 55%, transparent); font: var(--ev-type-caption);
+  line-height: 1; white-space: nowrap; min-width: 0;
+}
+.row:first-child { border-top: 0; }
+.pk, .fk, .blank {
+  flex: none; display: inline-grid; place-items: center; width: 44px; height: 18px; box-sizing: border-box;
+  border-radius: var(--ev-radius-inline); font: var(--ev-type-caption); font-weight: 600; line-height: 1; white-space: nowrap; overflow: hidden;
+}
+.pk { background: var(--ev-surface-selected); color: var(--ev-link); border: 1px solid color-mix(in srgb, var(--ev-link) 35%, transparent); }
+.fk { background: var(--ev-surface-sidebar); color: var(--ev-text-secondary); border: 1px solid color-mix(in srgb, var(--ev-border-default) 70%, transparent); }
+.blank { background: transparent; }
+.field {
+  flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--ev-font-mono); color: var(--ev-text-primary);
+}
+.type {
+  flex: 0 1 auto; min-width: 0; max-width: 30%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--ev-text-secondary);
+}
+.missing {
+  margin: 0; height: 22px; padding-inline: var(--ev-space-2); box-sizing: border-box; border-top: 1px dashed var(--ev-border-default);
+  font: var(--ev-type-caption); line-height: 22px; color: var(--ev-text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* 边：默认暗色，选中边加粗 */
+.edge path { stroke: var(--ev-text-primary); stroke-width: 1.5; stroke-linecap: round; opacity: .75; transition: stroke var(--ev-motion-fast), stroke-width var(--ev-motion-fast), opacity var(--ev-motion-fast); }
+.edge[data-selected="true"] path { stroke: var(--ev-link); stroke-width: 2.4; opacity: 1; }

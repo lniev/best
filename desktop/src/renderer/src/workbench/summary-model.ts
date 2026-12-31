@@ -19,6 +19,8 @@ export type SummaryAgent = {
   task?: string;
   result?: string;
   state: SummaryState;
+  startedAt?: number;
+  finishedAt?: number;
   stages: { stage: SummaryStage; state: SummaryState; label?: string }[];
 };
 
@@ -142,10 +144,76 @@ function addContext(sources: Map<string, SummarySource>, task: LocalTask, author
   }
 }
 
+type ObservedAgent = SummaryAgent & { firstSeq: number; afterSteer: number };
+
+export function collectAgents(tasks: readonly LocalTask[], authorized: boolean) {
+  const agents = new Map<string, ObservedAgent>();
+  for (const task of tasks) {
+    let afterSteer = 0;
+    for (const event of task.events) {
+      if (event.kind === "steer") afterSteer = event.seq;
+      const activity = event.activity;
+      if (!activity?.subagent) continue;
+      const { subagent: sub, state } = activity;
+      const { stage = "update", recordedAt } = sub;
+      const id = task.agentId + ":" + sub.key;
+      const label = stage === "update" && SAFE_TEXT.has(event.text) ? event.text : undefined;
+      let agent = agents.get(id);
+      if (!agent) {
+        agent = {
+          id, provider: task.agentId, name: "子智能体 " + (agents.size + 1),
+          state: "pending", stages: [], firstSeq: event.seq, afterSteer,
+        };
+        agents.set(id, agent);
+      }
+      const last = agent.stages.at(-1);
+      const active = state === "running" || state === "pending";
+      const settled = last && last.state !== "running" && last.state !== "pending";
+      // A late progress frame cannot restart a completed task. An explicit
+      // follow-up starts a new interval without moving its original row.
+      if (active && settled && stage !== "send") continue;
+      if (last?.state === "running" && state === "pending" && stage !== "send") continue;
+      if (active && stage === "send") {
+        agent.result = undefined;
+        if (settled) {
+          agent.startedAt = recordedAt;
+          agent.finishedAt = undefined;
+        }
+      }
+      if (authorized) {
+        if (sub.name) agent.name = sub.name;
+        if (sub.model) agent.model = sub.model;
+        if (sub.task) agent.task = sub.task;
+        if (sub.result && !active) agent.result = sub.result;
+      }
+      if (active && !last && (stage === "spawn" || state === "running"))
+        agent.startedAt = recordedAt;
+      if (active && state === "running" && last?.state === "pending" && last.stage !== "spawn")
+        agent.startedAt ??= recordedAt;
+      if (!active && !settled && recordedAt !== undefined && agent.startedAt !== undefined && recordedAt >= agent.startedAt)
+        agent.finishedAt = recordedAt;
+      agent.state = active && !ACTIVE_PARENT.has(task.status)
+        ? task.status === "failed" || task.status === "cancelled" ? task.status : "interrupted"
+        : state;
+      if (!last || last.stage !== stage || last.state !== state || last.label !== label) {
+        const entry: Stage = { stage, state };
+        if (label !== undefined) entry.label = label;
+        agent.stages.push(entry);
+      }
+    }
+  }
+  // If the parent stops before the provider reports a final child event,
+  // the last row in details must not still read “已启动” or “开始执行”.
+  for (const agent of agents.values()) {
+    const last = agent.stages.at(-1);
+    if (last && last.state !== agent.state)
+      agent.stages.push({ stage: "update", state: agent.state });
+  }
+  return [...agents.values()];
+}
+
 export function summarize(tasks: readonly LocalTask[], authorized: boolean): Summary {
-  const agents = new Map<string, SummaryAgent>();
   const sources = new Map<string, SummarySource>();
-  let subCount = 0;
 
   for (const task of tasks) {
     addContext(sources, task, authorized);
@@ -153,43 +221,8 @@ export function summarize(tasks: readonly LocalTask[], authorized: boolean): Sum
 
     for (const event of task.events) {
       const activity = event.activity;
-      if (!activity) continue;
-      const state = activity.state as SummaryState;
-      const sub = activity.subagent;
-
-      if (sub) {
-        const id = task.agentId + ":" + sub.key;
-        const stage: SummaryStage = sub.stage ?? "update";
-        const label = stage === "update" && SAFE_TEXT.has(event.text) ? event.text : undefined;
-        let agent = agents.get(id);
-        if (!agent) {
-          subCount += 1;
-          agent = { id, provider: task.agentId, name: "子智能体 " + subCount, state: "pending", stages: [] };
-          agents.set(id, agent);
-        }
-        if (authorized) {
-          if (sub.name) agent.name = sub.name;
-          if (sub.model) agent.model = sub.model;
-          if (sub.task) agent.task = sub.task;
-          if (sub.result) agent.result = sub.result;
-        }
-        if (stage === "send" && (state === "running" || state === "pending")) agent.result = undefined;
-        let next = state;
-        if (!ACTIVE_PARENT.has(task.status) && (state === "running" || state === "pending")) {
-          next = task.status === "failed" || task.status === "cancelled"
-            ? (task.status as SummaryState)
-            : "interrupted";
-        }
-        agent.state = next;
-        const last = agent.stages[agent.stages.length - 1];
-        if (!last || last.stage !== stage || last.state !== state || last.label !== label) {
-          const entry: Stage = { stage, state };
-          if (label !== undefined) entry.label = label;
-          agent.stages.push(entry);
-        }
-        continue;
-      }
-
+      if (!activity || activity.subagent) continue;
+      const state = activity.state;
       if (state !== "completed" || seen.has(activity.id)) continue;
       const { action } = activity;
       if (action !== "read" && action !== "search" && action !== "tool") continue;
@@ -201,7 +234,7 @@ export function summarize(tasks: readonly LocalTask[], authorized: boolean): Sum
     }
   }
 
-  return { changes: diffCounts(tasks), agents: [...agents.values()], sources: [...sources.values()] };
+  return { changes: diffCounts(tasks), agents: collectAgents(tasks, authorized), sources: [...sources.values()] };
 }
 
 export function sideChats(

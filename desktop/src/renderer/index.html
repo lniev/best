@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Best</title>
+    <title>Everon</title>
+    <link rel="icon" href="/assets/everon-icon.svg" type="image/svg+xml" />
     <style>
       #startup {
         position: fixed;
@@ -11,28 +12,33 @@
         display: grid;
         place-content: center;
         justify-items: center;
-        gap: 14px;
-        font: 14px system-ui, sans-serif;
-        color: #60606a;
-        background: white;
+        padding: var(--ev-space-4, 16px);
+        gap: var(--ev-space-3, 12px);
+        font: var(--ev-type-body, 14px/22px system-ui, sans-serif);
+        text-align: center;
+        color-scheme: light dark;
+        color: var(--ev-text-secondary, CanvasText);
+        background: var(--ev-surface-canvas, Canvas);
       }
       #startup button {
         border: 1px solid currentColor;
         background: transparent;
         color: inherit;
-        padding: 7px 16px;
-        border-radius: 8px;
+        min-height: var(--ev-button-height, 32px);
+        padding: var(--ev-space-1, 4px) var(--ev-space-3, 12px);
+        font: var(--ev-type-control, 500 13px/20px system-ui, sans-serif);
+        border-radius: var(--ev-radius-control, 8px);
         cursor: pointer;
       }
-      @media (prefers-color-scheme: dark) {
-        #startup { color: #b7b8bd; background: #1a1b1d; }
-      }
+      #startup button:hover { background: var(--ev-surface-hover, ButtonFace); }
+      #startup button:focus-visible { outline: 2px solid var(--ev-focus, Highlight); outline-offset: 2px; }
     </style>
   </head>
   <body class="min-h-full flex flex-col">
     <div id="root">
-      <div id="startup">
-        <span role="status">正在打开 Best…</span>
+      <div id="startup" data-feedback="loading">
+        <img src="/assets/everon-icon.svg" width="64" height="64" alt="" />
+        <span role="status">正在打开 Everon…</span>
         <button type="button" hidden>重新加载</button>
       </div>
     </div>

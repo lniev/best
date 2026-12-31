@@ -1,12 +1,13 @@
 import {
-  useEffect,
-  useEffectEvent,
   useId,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Button, IconButton } from "@best/ui/button";
+import { Menu } from "@best/ui/menu";
+import { SidebarHeading, SidebarRow } from "../../_components/sidebar-list";
+import { FeedbackState } from "../../_components/feedback";
 import type { Conversation } from "@best/contracts";
 import {
   ChevronRight,
@@ -16,9 +17,7 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Search,
   Trash2,
-  X,
 } from "lucide-react";
 import type { AgentChatSlots, ProjectConversationRow } from "../../session";
 import type { ChatViewProps } from "../_lib/chat-view";
@@ -26,7 +25,7 @@ import {
   DeleteConversationDialog,
   RenameConversation,
 } from "./conversation-forms";
-import { isConversationSearchKey } from "./conversation-search";
+import { SidebarSearch, type DesktopSearch } from "./conversation-sidebar";
 import { groupConversations } from "./history-groups";
 import styles from "./chat.module.css";
 
@@ -59,11 +58,7 @@ export function History({
   conversationProjects,
 }: ChatViewProps & Pick<AgentChatSlots, "projects" | "conversationProjects"> & {
   local?: boolean;
-  desktopSearch?: {
-    active: boolean;
-    reveal: () => void;
-    cancel: () => void;
-  };
+  desktopSearch?: DesktopSearch;
 }) {
   const byProject = !!projects;
   const groups = useMemo(
@@ -138,43 +133,6 @@ export function History({
     }
   }
 
-  const platform =
-    desktopSearch && typeof document !== "undefined"
-      ? document.documentElement.dataset.bestDesktop
-      : undefined;
-  const active = desktopSearch?.active;
-  const reveal = useEffectEvent(() => desktopSearch?.reveal());
-  useEffect(() => {
-    if (!active) return;
-    let frame = 0;
-    function focusSearch(event: KeyboardEvent) {
-      if (!isConversationSearchKey(platform, event)) return;
-      const field = input.current;
-      if (
-        !field ||
-        field.closest("[inert]") ||
-        document.querySelector(
-          ':modal, [aria-modal="true"], [role="menu"], [role="dialog"]',
-        )
-      )
-        return;
-      event.preventDefault();
-      // The search box lives in the sidebar, which may still be collapsed.
-      reveal();
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (field !== input.current || !field.getClientRects().length) return;
-        field.focus({ preventScroll: true });
-        field.select();
-      });
-    }
-    window.addEventListener("keydown", focusSearch);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("keydown", focusSearch);
-    };
-  }, [active, platform]);
-
   const renderRow: ProjectConversationRow = (row, leading, trailing) => {
     const current = action?.row.id === row.id ? action : null;
     const title = row.title || "新对话";
@@ -196,127 +154,60 @@ export function History({
       />
     ) : (
       <div key={row.id}>
-        <div
-          className={styles.row}
-          data-project-row={projects ? "" : undefined}
-          onContextMenu={(event) => openRowMenu(event, row.id)}
-          onKeyDown={(event) => {
-            if (
-              !event.defaultPrevented &&
-              !event.nativeEvent.isComposing &&
-              !event.repeat &&
-              (event.key === "ContextMenu" ||
-                (event.shiftKey && event.key === "F10"))
-            )
-              openRowMenu(event, row.id);
-          }}
-        >
-          <button
-            className={styles.entry}
-            title={row.match ? title + "\n" + row.match.snippet : title}
-            aria-keyshortcuts="Shift+F10 ContextMenu"
-            aria-current={
-              !local && conversationId === row.id
-                ? "page"
-                : undefined
-            }
-            onClick={() => onSelect(row.id)}
-          >
-            {leading}
-            <span>
-              {title}
-              {searching && row.match && <small className={styles.match}>{row.match.snippet}</small>}
-            </span>
-            {trailing}
-          </button>
-          <Menu.Trigger
-            id={menuScope + row.id}
-            className={styles.manage}
-            data-manage={row.id}
-            handle={menu}
-            payload={row}
-            disabled={pending}
-            aria-label={`管理对话：${title}`}
-            title="更多操作"
-          >
-            {pending && current?.kind === "pin" ? (
-              <LoaderCircle className={styles.spin} aria-hidden />
-            ) : (
-              <Ellipsis aria-hidden />
-            )}
-          </Menu.Trigger>
-        </div>
+        <SidebarRow
+          label={title}
+          title={row.match ? title + "\n" + row.match.snippet : title}
+          current={!local && conversationId === row.id}
+          snippet={searching ? row.match?.snippet : undefined}
+          leading={leading ?? (row.pinnedAt && <Pin aria-label="已置顶" />)}
+          trailing={trailing}
+          onClick={() => onSelect(row.id)}
+          onMenuKey={(event) => openRowMenu(event, row.id)}
+          containerProps={{ onContextMenu: event => openRowMenu(event, row.id) }}
+          actions={
+            <Menu.Trigger
+              id={menuScope + row.id}
+              render={<IconButton aria-label={`管理对话：${title}`} />}
+              data-manage={row.id}
+              handle={menu}
+              payload={row}
+              disabled={pending}
+              title="更多操作"
+            >
+              {pending && current?.kind === "pin" ? (
+                <LoaderCircle className={styles.spin} aria-hidden />
+              ) : (
+                <Ellipsis aria-hidden />
+              )}
+            </Menu.Trigger>
+          }
+        />
         {current?.kind === "pin" && current.error && (
-          <p role="alert" className={styles.historyError}>
-            {current.error}
-          </p>
+          <FeedbackState compact tone="error" className={styles.historyStatus} title={current.error} />
         )}
       </div>
     );
   };
 
-  // Keep the input, list and management focus recovery on one search state.
-  const searchField = (
-    <div className={styles.search}>
-      <Search aria-hidden />
-      <input
-        ref={input}
-        type="search"
-        onFocus={desktopSearch?.reveal}
-        aria-keyshortcuts={
-          platform === "darwin"
-            ? "Meta+K"
-            : platform === "win32"
-              ? "Control+K"
-              : undefined
-        }
-        aria-label={projects ? "搜索项目和会话" : "搜索会话"}
-        placeholder={projects ? "搜索项目和会话" : "搜索会话"}
-        autoComplete="off"
-        maxLength={200}
-        value={query}
-        onChange={(event) => changeSearch(event.target.value)}
-        onKeyDown={(event) => {
-          if (
-            event.key === "Escape" &&
-            (query || desktopSearch) &&
-            !event.nativeEvent.isComposing &&
-            (!desktopSearch || event.keyCode !== 229)
-          ) {
-            event.preventDefault();
-            if (query) changeSearch("");
-            else desktopSearch?.cancel();
-          }
-        }}
-      />
-      {desktopSearch && !query && (
-        <kbd aria-hidden>{platform === "darwin" ? "⌘ K" : "Ctrl K"}</kbd>
-      )}
-      {query && (
-        <button
-          className={styles.icon}
-          aria-label="清空搜索"
-          onClick={() => {
-            changeSearch("");
-            input.current?.focus();
-          }}
-        >
-          <X aria-hidden />
-        </button>
-      )}
-    </div>
-  );
   return (
     <>
-      {searchField}
+      <SidebarSearch
+        field={input}
+        query={query}
+        onChange={changeSearch}
+        projects={byProject}
+        desktop={desktopSearch}
+      />
       {projects && searching && !search && (
-        <button
+        <Button
+          type="button"
+          variant="ghost"
           className={styles.more}
           onClick={() => onSearchChange(query)}
           title="将当前关键词发送到云端，搜索全部历史消息"
         >
           搜索云端消息正文
-        </button>
+        </Button>
       )}
       <nav
         ref={history}
@@ -328,40 +219,37 @@ export function History({
           projects(query, conversations, renderRow, local ? undefined : conversationId ?? undefined)
         ) : (
           groups.map(([label, entries]) => (
-            <section className={styles.group} key={label}>
-              <h2>{label}</h2>
+            <section className={styles.historyGroup} key={label}>
+              <SidebarHeading label={label} />
               {entries.map((row) => renderRow(row))}
             </section>
           ))
         )}
         <div>
           {loadingConversations && (!projects || search) ? (
-            <p role="status" className={styles.historyStatus}>
-              {searching ? "正在搜索…" : "正在加载对话…"}
-            </p>
+            <FeedbackState compact tone="loading" className={styles.historyStatus}
+              title={searching ? "正在搜索…" : "正在加载对话…"} />
           ) : conversationsError ? (
-            <div role="alert" className={styles.historyError}>
-              {conversationsError}
-              <button
-                onClick={onReloadConversations}
-                disabled={loadingMoreConversations}
-              >
+            <FeedbackState compact tone="error" className={styles.historyStatus} title={conversationsError} actions={
+              <Button type="button" variant="outline" size="xs" onClick={onReloadConversations}
+                loading={loadingMoreConversations}>
                 {loadingMoreConversations ? "正在重试…" : "重试"}
-              </button>
-            </div>
+              </Button>
+            } />
           ) : !projects && !groups.length ? (
-            <p role="status" className={styles.historyStatus}>
-              {searching ? "未找到匹配的对话" : "暂无历史对话"}
-            </p>
+            <FeedbackState compact tone="empty" className={styles.historyStatus}
+              title={searching ? "未找到匹配的对话" : "暂无历史对话"} />
           ) : (
             hasMoreConversations && (
-              <button
+              <Button
+                type="button"
+                variant="ghost"
                 className={styles.more}
                 onClick={onMoreConversations}
                 disabled={loadingMoreConversations}
               >
                 {loadingMoreConversations ? "正在加载…" : "加载更多对话"}
-              </button>
+              </Button>
             )
           )}
         </div>
@@ -427,7 +315,7 @@ export function History({
                     </Menu.SubmenuRoot>
                   )}
                   <Menu.Item
-                    className={styles.danger}
+                    tone="danger"
                     onClick={() => setAction({ row, kind: "delete" })}
                   >
                     <Trash2 aria-hidden />

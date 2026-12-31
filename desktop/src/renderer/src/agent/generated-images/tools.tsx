@@ -1,4 +1,5 @@
-import { Menu } from "@base-ui/react/menu";
+import { IconButton } from "@best/ui/button";
+import { Menu } from "@best/ui/menu";
 import { executionImageSchema, type ExecutionImage } from "@best/contracts";
 import {
   Copy,
@@ -37,7 +38,6 @@ export function ImageTools({
   zoom,
   close,
 }: Props) {
-  const host = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -84,16 +84,15 @@ export function ImageTools({
         className={styles.tools}
         role="group"
         aria-label="图片操作"
-        ref={host}
       >
         {zoom && (
-          <button type="button" aria-label="放大" title="放大" onClick={zoom}>
+          <IconButton type="button" aria-label="放大" title="放大" onClick={zoom}>
             <Maximize aria-hidden />
-          </button>
+          </IconButton>
         )}
         {onAction && (
           <>
-            <button
+            <IconButton
               type="button"
               aria-label="复制图片"
               title="复制图片"
@@ -101,8 +100,8 @@ export function ImageTools({
               onClick={() => void run("copy")}
             >
               <Copy aria-hidden />
-            </button>
-            <button
+            </IconButton>
+            <IconButton
               type="button"
               aria-label="下载"
               title="下载"
@@ -110,49 +109,37 @@ export function ImageTools({
               onClick={() => void run("download")}
             >
               <Download aria-hidden />
-            </button>
+            </IconButton>
           </>
         )}
         {(onReference || onAction) && (
           <Menu.Root modal={false}>
             <Menu.Trigger
-              type="button"
+              render={<IconButton aria-label="更多" type="button" />}
               disabled={busy}
-              aria-label="更多"
               title="更多"
             >
               <Ellipsis aria-hidden />
             </Menu.Trigger>
-            <Menu.Portal container={host} className={styles.portal}>
-              <Menu.Positioner
-                positionMethod="fixed"
-                side="bottom"
-                align="end"
-                sideOffset={6}
-                collisionPadding={8}
-                className={styles.position}
-              >
-                <Menu.Popup className={styles.menu} aria-label="更多图片操作">
-                  {onReference && (
-                    <Menu.Item onClick={() => void run("reference")}>
-                      <Quote aria-hidden />
-                      引用图片
-                    </Menu.Item>
-                  )}
-                  {onAction && (
-                    <>
-                      <Menu.Item onClick={() => void run("save")}>
-                        <Save aria-hidden />
-                        保存到项目
-                      </Menu.Item>
-                      <Menu.Item onClick={() => void run("reveal")}>
-                        <FolderOpen aria-hidden />在 Finder 中显示
-                      </Menu.Item>
-                    </>
-                  )}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
+            <Menu.Content className={styles.menu} aria-label="更多图片操作">
+              {onReference && (
+                <Menu.Item onClick={() => void run("reference")}>
+                  <Quote aria-hidden />
+                  引用图片
+                </Menu.Item>
+              )}
+              {onAction && (
+                <>
+                  <Menu.Item onClick={() => void run("save")}>
+                    <Save aria-hidden />
+                    保存到项目
+                  </Menu.Item>
+                  <Menu.Item onClick={() => void run("reveal")}>
+                    <FolderOpen aria-hidden />在 Finder 中显示
+                  </Menu.Item>
+                </>
+              )}
+            </Menu.Content>
           </Menu.Root>
         )}
       </div>

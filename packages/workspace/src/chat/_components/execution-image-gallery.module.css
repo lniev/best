@@ -1,365 +1,91 @@
 .gallery {
   min-width: 0;
-  margin-block: 4px 6px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--message-muted, var(--quiet, var(--label, #6b7280)));
+  margin-block: var(--ev-space-1);
+  color: var(--ev-text-secondary);
+  font: var(--ev-type-control);
 }
-
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  max-width: 100%;
-  min-height: 28px;
-  padding: 3px 4px;
-  border: 0;
-  background: none;
-  color: var(--message-muted, var(--label, #6b7280));
-  font-size: 13px;
-  line-height: 1.4;
-  cursor: pointer;
+.gallery .toggle {
+  justify-content: flex-start;
+  padding-inline: var(--ev-space-1);
+  gap: var(--ev-space-1);
 }
-
-.toggle:hover {
-  color: var(--message-ink, var(--text, var(--label)));
-}
-
-.toggle:focus-visible,
-.thumb:focus-visible,
-.retry:focus-visible,
-.dialogClose:focus-visible,
-.nav:focus-visible,
-.stageRetry:focus-visible {
-  outline: 2px solid var(--active, #3b82f6);
-  outline-offset: 2px;
-}
-
-.icon {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--message-muted, var(--quiet, var(--label)));
-  stroke-width: 1.65;
-}
-
 .label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.arrow {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--message-muted, var(--label));
-  transition: transform 0.15s ease;
-}
-
-.toggle[aria-expanded="true"] .arrow {
-  transform: rotate(90deg);
-}
-
+.arrow { transition: transform var(--ev-motion-fast) var(--ev-ease); }
+.toggle[aria-expanded="true"] .arrow { transform: rotate(90deg); }
 .track {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  margin-top: 4px;
-  margin-inline-start: 4px;
-  padding: 0 0 2px 16px;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  gap: var(--ev-space-2);
+  margin: var(--ev-space-1) 0 0 var(--ev-space-2);
+  padding: 0 0 var(--ev-space-1) var(--ev-space-4);
+  overflow: auto hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-  border-left: 1px solid var(--message-rule, var(--line, rgba(0, 0, 0, 0.12)));
+  border-inline-start: 1px solid var(--ev-border-default);
 }
-
 .slot {
   position: relative;
-  flex: 0 0 145px;
-  width: 145px;
-  height: 81px;
-  border-radius: 5px;
+  flex: none;
+  width: min(144px, 100%);
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--ev-radius-control);
   overflow: hidden;
-  background: var(--message-shade, var(--shade, var(--side, rgba(127, 127, 127, 0.1))));
+  background: var(--ev-surface-subtle);
 }
-
-.slot[data-active="true"] {
-  box-shadow: 0 0 0 1px var(--active, #3b82f6);
-}
-
-.thumb,
-.retry,
-.placeholder {
+.slot .thumb, .slot .retry, .placeholder {
   position: absolute;
   inset: 0;
-  display: block;
   width: 100%;
   height: 100%;
-}
-
-.thumb {
   padding: 0;
-  border: 1px solid var(--message-line, var(--line, rgba(0, 0, 0, 0.14)));
-  border-radius: 5px;
-  background: none;
-  cursor: zoom-in;
+  border: 1px solid var(--ev-border-default);
+  border-radius: inherit;
 }
-
-.thumbImage {
+.slot .thumb { display: block; cursor: zoom-in; }
+.slot .thumb:focus-visible, .slot .retry:focus-visible { outline-offset: -2px; }
+.slot[data-active="true"] .thumb { border-color: var(--ev-focus); }
+.slot .thumbImage {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 4px;
+  border-radius: inherit;
 }
-
 .generated {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(174px, 100%), 1fr));
-  gap: 8px;
+  gap: var(--ev-space-2);
   width: min(480px, 100%);
 }
-
-.generated .slot {
-  width: 100%;
-  height: auto;
-  min-width: 0;
-  aspect-ratio: 4 / 3;
-  border-radius: 12px;
-}
-
+.generated .slot { width: 100%; aspect-ratio: 4 / 3; border-radius: var(--ev-radius-panel); }
 .generated .slot:only-child[data-state="ready"] {
   width: fit-content;
   max-width: 100%;
   aspect-ratio: auto;
 }
-
-.generated .thumb,
-.generated .thumbImage,
-.generated .retry {
-  border-radius: inherit;
-}
-
-.generated .thumbImage {
-  object-fit: contain;
-}
-
+.generated .thumbImage { object-fit: contain; }
 .generated .slot:only-child .thumb {
   position: static;
   width: fit-content;
   height: auto;
   max-width: 100%;
-  border: 0;
 }
-
 .generated .slot:only-child .thumbImage {
   width: auto;
   height: auto;
   max-width: 100%;
   max-height: min(60dvh, 560px);
 }
-
 .placeholder {
-  background: linear-gradient(
-    90deg,
-    var(--message-shade, var(--shade, rgba(127, 127, 127, 0.08))) 0%,
-    var(--message-rule, var(--hover, rgba(127, 127, 127, 0.16))) 50%,
-    var(--message-shade, var(--shade, rgba(127, 127, 127, 0.08))) 100%
-  );
+  background: linear-gradient(90deg, var(--ev-surface-subtle), var(--ev-surface-hover), var(--ev-surface-subtle));
   background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
 }
-
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
-  }
+@media (prefers-reduced-motion: no-preference) {
+  .placeholder { animation: shimmer 1.4s linear infinite; }
 }
-
-.retry,
-.stageRetry {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--message-line, var(--line, rgba(0, 0, 0, 0.14)));
-  border-radius: 5px;
-  background: var(--message-shade, var(--shade, var(--side)));
-  color: var(--message-muted, var(--label));
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.retry {
-  flex-direction: column;
-  padding: 0;
-}
-
-.retry:hover,
-.stageRetry:hover {
-  color: var(--message-ink, var(--text, var(--label)));
-}
-
-.retryIcon {
-  width: 18px;
-  height: 18px;
-}
-
-.dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--message-ink, var(--text, var(--label, #111827)));
-  max-width: min(1040px, calc(100vw - 32px));
-  width: 100%;
-  max-height: calc(100dvh - 32px);
-  overflow: visible;
-}
-
-.dialog::backdrop {
-  background: rgba(0, 0, 0, 0.62);
-}
-
-.dialogPanel {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-radius: 12px;
-  background: var(--message-side, var(--side, var(--field, #111827)));
-  border: 1px solid var(--message-line, var(--line, rgba(255, 255, 255, 0.12)));
-  box-shadow: var(--depth, 0 18px 48px rgba(0, 0, 0, 0.35));
-  overflow: hidden;
-}
-
-.dialogHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px 8px 16px;
-}
-
-.pageCount {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--message-muted, var(--label));
-}
-
-.dialogClose,
-.nav {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 8px;
-  background: var(--message-shade, var(--shade, rgba(127, 127, 127, 0.14)));
-  color: var(--message-ink, var(--text, var(--label)));
-  cursor: pointer;
-}
-
-.dialogClose {
-  width: 32px;
-  height: 32px;
-}
-
-.dialogClose:hover,
-.nav:hover {
-  background: var(--message-rule, var(--hover, rgba(127, 127, 127, 0.24)));
-}
-
-.dialogClose svg,
-.nav svg {
-  width: 18px;
-  height: 18px;
-}
-
-.stage {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: min(60dvh, 520px);
-  padding: 12px 56px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.original {
-  display: block;
-  max-width: 100%;
-  max-height: min(72dvh, 720px);
-  object-fit: contain;
-  border-radius: 8px;
-}
-
-.stageLoading {
-  font-size: 13px;
-  color: var(--message-muted, var(--label));
-}
-
-.stageRetry {
-  padding: 12px 18px;
-}
-
-.stageRetry svg {
-  width: 18px;
-  height: 18px;
-}
-
-.nav {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 36px;
-  height: 36px;
-  z-index: 1;
-}
-
-.navPrev {
-  left: 10px;
-}
-
-.navNext {
-  right: 10px;
-}
-
-@media (max-width: 480px) {
-  .stage {
-    padding: 8px 44px;
-  }
-  .nav {
-    width: 32px;
-    height: 32px;
-  }
-  .navPrev {
-    left: 4px;
-  }
-  .navNext {
-    right: 4px;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .slot,
-  .thumb {
-    border-color: var(--message-line, var(--line, rgba(255, 255, 255, 0.16)));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .arrow {
-    transition: none;
-  }
-  .placeholder {
-    animation: none;
-  }
-}
+@keyframes shimmer { to { background-position: -200% 0; } }

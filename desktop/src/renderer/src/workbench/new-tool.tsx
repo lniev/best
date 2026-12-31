@@ -7,7 +7,9 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "@best/ui/menu";
+import { Button, IconButton } from "@best/ui/button";
+import { InputGroup, InputGroupInput } from "@best/ui/input-group";
 import {
   Activity,
   BookOpenText,
@@ -220,9 +222,9 @@ function Launcher({
   return (
     <section className={styles.root} aria-label="新标签页">
       <div className={styles.launch}>
-        <div className={styles.find}>
+        <InputGroup className={styles.find} aria-label="搜索文件或打开页面">
           <Search aria-hidden />
-          <input
+          <InputGroupInput
             aria-label="搜索文件或输入 URL"
             placeholder="搜索文件或输入 URL"
             autoComplete="off"
@@ -243,7 +245,7 @@ function Launcher({
             onChange={(event) => change(event.target.value)}
           />
           {draft && (
-            <button
+            <IconButton
               aria-label="清空搜索"
               type="button"
               disabled={blocked}
@@ -253,9 +255,9 @@ function Launcher({
               }}
             >
               <X aria-hidden />
-            </button>
+            </IconButton>
           )}
-        </div>
+        </InputGroup>
         {!!count && (
           <div
             id={id}
@@ -302,41 +304,34 @@ function Launcher({
             }
           >
             <Menu.Trigger
-              type="button"
+              render={<IconButton aria-label="更多打开方式" />}
               title="更多打开方式"
-              aria-label="更多打开方式"
               disabled={blocked}
             >
               <Ellipsis aria-hidden />
             </Menu.Trigger>
-            <Menu.Portal container={portal}>
-              <Menu.Positioner
-                align="end"
-                sideOffset={5}
-                collisionPadding={8}
-                className={styles.float}
-              >
-                <Menu.Popup className={styles.menu} aria-label="更多打开方式">
-                  {more.map(([kind, label, Icon]) => (
-                    <Menu.Item key={kind} onClick={() => open(kind)}>
-                      <Icon aria-hidden />
-                      {label}
-                    </Menu.Item>
-                  ))}
-                  {canOpenGuide && owner && (
-                    <Menu.Item key="guide" onClick={() => open("guide")}>
-                      <BookOpenText aria-hidden />
-                      代码导读
-                    </Menu.Item>
-                  )}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
+            <Menu.Content container={portal} aria-label="更多打开方式"
+              positioner={{ align: "end", sideOffset: 5, className: styles.float }}
+            >
+              {more.map(([kind, label, Icon]) => (
+                <Menu.Item key={kind} onClick={() => open(kind)}>
+                  <Icon aria-hidden />
+                  {label}
+                </Menu.Item>
+              ))}
+              {canOpenGuide && owner && (
+                <Menu.Item key="guide" onClick={() => open("guide")}>
+                  <BookOpenText aria-hidden />
+                  代码导读
+                </Menu.Item>
+              )}
+            </Menu.Content>
           </Menu.Root>
         </div>
         <div className={styles.tiles}>
           {tiles.map(([kind, label, Icon]) => (
-            <button
+            <Button
+              variant="secondary"
               key={kind}
               type="button"
               disabled={blocked}
@@ -344,7 +339,7 @@ function Launcher({
             >
               <Icon aria-hidden />
               {label}
-            </button>
+            </Button>
           ))}
         </div>
         {project && !draft.trim() && (

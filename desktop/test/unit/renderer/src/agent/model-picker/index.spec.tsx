@@ -6,7 +6,7 @@ import {
   type ModelChoice,
 } from "../../../../../../src/renderer/src/agent/model-picker";
 import { effortSliderLevels } from "../../../../../../src/renderer/src/agent/model-picker/effort-levels";
-import { EffortSlider } from "../../../../../../src/renderer/src/agent/model-picker/effort-slider";
+import { EffortSlider } from "@best/workspace/model-picker";
 
 const kimi = {
   id: "kimi-code/k3",
