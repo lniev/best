@@ -193,6 +193,14 @@
 .chatBar .tools button {
   -webkit-app-region: no-drag;
 }
+/* Blank space in the chat caption drags the window. Keeping it on a filler
+   instead of the whole bar avoids covering the collapsed sidebar toggle. */
+.dragArea {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: var(--ev-space-4);
+  -webkit-app-region: drag;
+}
 .tools {
   margin-left: auto;
   display: flex;

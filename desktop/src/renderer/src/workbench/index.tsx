@@ -1732,6 +1732,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               </Menu.Portal>
             </Menu.Root>
           </div>
+          <div className={styles.dragArea} aria-hidden="true" />
           <div className={styles.tools} data-density="compact">
             {active && (
               <ProjectTools
