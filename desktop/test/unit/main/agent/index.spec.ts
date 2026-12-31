@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as settle } from 'node:timers/promises'
@@ -54,6 +54,7 @@ afterEach(async () => {
   for (const host of agents.splice(0)) await host.stop()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
   vi.resetAllMocks()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
 })
 
@@ -64,6 +65,9 @@ function harness(withApi = false) {
     roots.push(directory)
     return directory
   }
+  const home = temporary()
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('USERPROFILE', home)
   fake.getPath.mockReturnValue(temporary())
   fake.choose.mockResolvedValue({ canceled: false, filePaths: [temporary()] })
   fake.run.mockImplementation(async turn => {
@@ -102,7 +106,7 @@ function harness(withApi = false) {
     host.observe(async () => response)(api + '/api/auth/' + path, {
       method: 'POST', redirect: 'error', signal,
     })
-  return { open, snapshot, command, sign, call, handlers, event, owner, frame, host, api, auth }
+  return { open, snapshot, command, sign, call, handlers, event, owner, frame, host, api, auth, home }
 }
 
 it('copies exact text for guest and signed-in users only after native success', async () => {
@@ -278,3 +282,60 @@ it('expires a cloud manager without implicitly granting the local profile', asyn
   expect(await open()).toBe(true)
   expect((await snapshot()).userId).toBe(LOCAL_PROFILE_ID)
 })
+
+it('limits the Codex status lookup to an authorized conversation and the active owner frame', async () => {
+  const { open, call, command, snapshot, frame, handlers, event, owner } = harness()
+  const channel = 'workbench:codex-thread-state'
+  expect(await open()).toBe(true)
+  const projectId = (await command({ op: 'pick' })).activeProjectId!
+  await command({ op: 'start', agentId: 'codex', projectId, modelId: 'default', taskId: randomUUID(), prompt: '检查' })
+  await settle()
+  const saved = await snapshot()
+  const query = { projectId, conversationId: saved.tasks[0].conversationId }
+  owner.isFocused.mockReturnValue(false)
+  expect(await call(channel, query)).toEqual({ result: 'available' })
+  expect(await call(channel, { ...query, projectId: randomUUID() })).toEqual({ result: 'unknown' })
+  expect(await call(channel, { ...query, conversationId: randomUUID() })).toEqual({ result: 'unknown' })
+  expect(await call(channel, { ...query, nativeId: randomUUID() })).toHaveProperty('error')
+  expect(await handlers.get(channel)!({ ...event, senderFrame: { ...frame } }, query)).toHaveProperty('error')
+  expect((await snapshot()).revision).toBe(saved.revision)
+  expect(fake.run).toHaveBeenCalledOnce()
+  owner.isFocused.mockReturnValue(true)
+  await command({ op: 'revoke', projectId })
+  expect(await call(channel, query)).toEqual({ result: 'unknown' })
+})
+
+it.runIf(process.platform === 'darwin').each([false, true])(
+  'preflights a new writer before admitting the draft and never sends on unlock (side=%s)',
+  async side => {
+    const { open, call, command, snapshot, home } = harness()
+    expect(await open()).toBe(true)
+    const projectId = (await command({ op: 'pick' })).activeProjectId!
+    const first = { op: 'start', projectId, ...(side && { side: true }), agentId: 'codex', modelId: 'default', taskId: randomUUID(), prompt: '开始' }
+    await command(first)
+    await settle()
+    const query = { projectId, conversationId: (await snapshot()).tasks[0].conversationId }
+    const next = { ...first, ...query, taskId: randomUUID(), prompt: '保留草稿' }
+    const read = () => call('workbench:codex-thread-state', query)
+    expect(await read()).toEqual({ result: 'available' })
+    const dir = join(home, '.codex', 'thread-writer-locks')
+    mkdirSync(dir, { recursive: true })
+    // O_EXLOCK on the synthetic native thread assigned by the fake adapter.
+    const fd = openSync(join(dir, first.taskId + '.lock'),
+      constants.O_CREAT | constants.O_RDWR | constants.O_NONBLOCK | 0x20, 0o600)
+    try {
+      await expect(command(next)).rejects.toThrow('本轮未发送')
+      expect(await read()).toEqual({ result: 'busy' })
+      expect((await snapshot()).tasks).toHaveLength(1)
+      expect(fake.run).toHaveBeenCalledOnce()
+    } finally {
+      closeSync(fd)
+    }
+    expect(await read()).toEqual({ result: 'available' })
+    expect(fake.run).toHaveBeenCalledOnce()
+    await command(next)
+    await settle()
+    expect(fake.run).toHaveBeenCalledTimes(2)
+    expect(fake.run.mock.calls[1][0].nativeId).toBe(first.taskId)
+  },
+)

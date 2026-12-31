@@ -15,6 +15,8 @@ import {
   chatLinkRequestSchema,
   chatLinkResultSchema,
   cloudProjectRequestSchema,
+  codexThreadQuerySchema,
+  codexThreadStateSchema,
   codeGuideRequestSchema,
   codeGuideSchema,
   computerUseCommandSchema,
@@ -386,6 +388,7 @@ export function createAgents(origin: string, api?: string) {
       'workbench:execution-image',
       'workbench:generated-image-action',
       'workbench:recover-artifacts',
+      'workbench:codex-thread-state',
       'workbench:code-guide',
       'workbench:guide-learning',
       'workbench:pty',
@@ -403,6 +406,13 @@ export function createAgents(origin: string, api?: string) {
           const frame = event.senderFrame
           const attached = () => manager === current && active(login ?? local) && trusted(owner) && wc.mainFrame === frame
           ensure(current && attached() && event.sender === wc)
+          if (channel === 'workbench:codex-thread-state') {
+            const query = codexThreadQuerySchema.parse(input)
+            if (!owner.isVisible() || owner.isMinimized()) return { result: 'unknown' }
+            const state = await current.codexThreadState(query)
+            ensure(attached())
+            return { result: codexThreadStateSchema.parse(state) }
+          }
           if (channel === 'workbench:project-files') {
             ensure(login, '请先登录 Best')
             const request = cloudProjectRequestSchema.parse(input)

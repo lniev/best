@@ -11,6 +11,19 @@ import { pluginHostActionSchema } from './plugin-host.js';
 import { workbenchLayoutSchema } from './workbench.js';
 
 const id = z.uuidv4().lowercase();
+// The host resolves the native thread from its own journal. The renderer
+// cannot provide a Codex home, native thread ID or lock path.
+export const codexThreadQuerySchema = z.strictObject({ projectId: id, conversationId: id });
+export type CodexThreadQuery = z.infer<typeof codexThreadQuerySchema>;
+export const codexThreadStateSchema = z.enum(['available', 'busy', 'closing', 'unknown']);
+export type CodexThreadState = z.infer<typeof codexThreadStateSchema>;
+// These two refusals happen before a task is recorded. Errors from an
+// already-started task must still be shown in its own transcript.
+export const codexThreadBlockedMessages = {
+  busy: '会话正在其他客户端使用，本轮未发送。',
+  closing: '会话正在关闭，本轮未发送。',
+} as const;
+
 const relative = z.string().min(1).max(1024);
 const agentId = z.enum([
   'codex',

@@ -11,6 +11,7 @@ import {
 import { useDraftSkills } from "../agent/chat-skills";
 import { ChatModelPicker } from "../agent/chat-model-picker";
 import { contextControls } from "../agent/context-usage";
+import { CodexThreadNotice, useCodexThread } from "../agent/codex-thread";
 import { manualGuideCommand, useAutoGuide } from "../agent/auto-guide";
 import { chatTurns, QueuedMessages } from "../agent/queued-messages";
 import { effectiveOptions, type ModelOptions } from "../agent/model-options";
@@ -34,7 +35,7 @@ import {
   attachmentIssue,
 } from "@best/workspace/context";
 import type { LocalContext } from "@best/contracts";
-import type { Action } from "../agent/client";
+import type { Action, OnThreadBlocked } from "../agent/client";
 import type { Open, ReviewTarget } from "../review/review";
 import { AgentIcon } from "../agent/management/agent-icon";
 import {
@@ -70,7 +71,7 @@ type Props = {
   snapshot: LocalSnapshot;
   active: boolean;
   disabled: boolean;
-  send(action: Action): Promise<LocalSnapshot | undefined>;
+  send(action: Action, onThreadBlocked?: OnThreadBlocked): Promise<LocalSnapshot | undefined>;
   defaultAgentId?: LocalTask["agentId"];
   initialConversationId?: string;
   onTitle(title: string, conversationId: string): void;
@@ -180,6 +181,9 @@ function Chat({
     project.authorized &&
     snapshot.projects.some((p) => p.id === project.id && p.authorized);
   const blocked = disabled || !active || !authorized || historyOnly;
+  const codexThread = useCodexThread(
+    getLocalAgent(), snapshot.userId, resolved, active && authorized && !cloud, field, send,
+  );
   useArtifactRecovery(turns, active && authorized);
   if (selection.projectId !== project.id)
     select((prev) => ({ ...prev, projectId: project.id }));
@@ -297,10 +301,11 @@ function Chat({
   const contextUsage = contextControls(resolved, {
     permission: mode,
     disabled: blocked || reading,
+    threadReason: codexThread.reason,
     authorized,
     side: true,
     show: showUsage,
-    send,
+    send: codexThread.sendTurn,
   });
   const picker = usePicker(
     {
@@ -332,7 +337,7 @@ function Chat({
     task: turns.at(-1),
     reader: getLocalAgent()?.promptSuggestion,
     agentId: agent?.id,
-    active: active && authorized && !historyOnly && !unavailable,
+    active: active && authorized && !historyOnly && !unavailable && !codexThread.occupied,
     draft,
     edit,
     blocked: !!(
@@ -437,7 +442,7 @@ function Chat({
   }
 
   async function submit() {
-    if (posting.current || blocked || reading) return;
+    if (posting.current || blocked || reading || codexThread.occupied) return;
     if (autoGuide.submit(draft, edit) || contextUsage.submit(draft, edit) || !canSend || !agent || !model) return;
     posting.current = true;
     warn("");
@@ -461,7 +466,8 @@ function Chat({
         edit((text) => (text === draft ? "" : text));
         return;
       }
-      const result = await send({
+      let refused = false;
+      const result = await codexThread.sendTurn({
         op: "start",
         ...(prediction.requestNative && { promptSuggestion: true as const }),
         side: true,
@@ -480,7 +486,8 @@ function Chat({
             : "请分析本次附加的上下文。"),
         ...(sent.length && { context: sent }),
         ...(first && { conversationId: first.conversationId }),
-      });
+      }, () => { refused = true; });
+      if (refused) return;
       // A side request never updates the primary activeConversationId.
       const started =
         result?.userId === snapshot.userId &&
@@ -705,7 +712,8 @@ function Chat({
           />
         )}
         {autoGuide.notice && <p role="status">{autoGuide.notice}</p>}
-        {(reason || error) && <p role="status">{reason || error}</p>}
+        {(reason || error) && !codexThread.occupied && <p role="status">{reason || error}</p>}
+        {codexThread.occupied && <CodexThreadNotice state={codexThread.occupied} />}
         {picker.menu}
         {skills.bar}
         {beforeInput}
@@ -720,7 +728,7 @@ function Chat({
         )}
         <ChatInput
           sending={false}
-          canSend={contextAction || canSend}
+          canSend={!codexThread.occupied && (contextAction || canSend)}
           canStop={!!current && !prompt && !att.length && !skills.manual && !reading && !contextAction}
           disabled={blocked}
           onStop={() =>

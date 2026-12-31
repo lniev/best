@@ -52,6 +52,10 @@ Best Cloud → Codex App Server → ACP → Claude Agent SDK → 多 Agent 交�
 
 [Codex 适配器](../../desktop/src/main/agent/adapters/codex/index.ts)按请求将文本和图片传入 `turn/start`。主聊和侧聊复用发送入口，当前配置下的纯文字补充只对运行中的同一线程、同一回合调用 `turn/steer`。只读配置需要核对程序应答，拒绝提升权限。[通知处理](../../desktop/src/main/agent/adapters/codex/events.ts)只使用公开摘要，区分累计用量和最近一次上下文占用。压缩调用 `thread/compact/start`，以匹配的实际完成通知为准。排队消息在上一轮成功后直接派发，失败、取消、中断时不重放。Claude SDK 支持图文，其他文本引擎拒绝不支持的图片输入。
 
+[会话占用提示](../../desktop/src/renderer/src/agent/codex-thread.tsx)只检测可见且已授权的本机 Codex 会话。打开或聚焦时立即查询，空闲时每 5 秒、已占用时每 2 秒检查。输入框继续接收草稿。主进程从本机历史解析线程，渲染端仅传项目和会话 ID。发送前再次检查，明确被占用时不创建任务。探测和发送之间仍可能发生竞争，最终由 Codex 决定能否续接，不替换线程或自动重发。
+
+[写锁检测](../../desktop/src/main/tasks/codex-thread-state.ts)在 macOS 上只读、非阻塞地检查原生写锁，在 Linux 上比对设备和 inode。没有可靠探测结果时（包括 Windows 上已有锁文件的情况）保留 Codex 的实际拒绝反馈。不会创建或删除锁文件。[进程协调](../../desktop/src/main/agent/adapters/codex/writer-lifecycle.ts)按 Codex 主目录与原生线程隔离，续聊时取消上一轮的输入预测并等待旧进程退出。其它会话不互相等待。
+
 [Kimi Code 的 ACP 上下文处理](../../desktop/src/main/agent/adapters/kimi-context.ts)沿用 Orca 的会话命令识别和压缩回合处理。普通回答结束后仍短暂接收同会话的 `usage_update`。Kimi 已明确声明内置 `/usage` 时，在本轮结束后读取当前窗口和会话累计量。此过程不再接受工具权限请求，命令原文不进入消息，采集失败不影响已完成的回答。
 
 [Kimi 计量](../../desktop/src/main/agent/adapters/kimi-meter.ts)仅由主进程按项目工作目录和原生会话 ID 定位 Kimi Code 2.11 的主 Agent 记录。按字节跳过正文和工具内容，仅解析 `usage.record`、`step.end` 与 `turn.ended` 的计量信息。普通轮次核对累计输入和输出后才补充缓存，缓存写入不算命中。打开旧记录时仅按需核对当前会话最后一条已完成的用量。数据缺失、总量不一致、文件不安全或采集超出预算时保留原读数。

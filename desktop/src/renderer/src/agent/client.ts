@@ -7,12 +7,14 @@ import type {
   LocalStreamUpdate,
   LocalStreamBatch,
 } from "@best/desktop-sdk";
+import { codexThreadBlockedMessages } from "@best/contracts";
 import type { useSession } from "@best/workspace/session";
 import { LOCAL_PROFILE_ID } from "../../../shared/local-profile";
 import { createSidebarSource } from "./sidebar-source";
 import { applyStreamBatch } from "./stream-updates";
 
 export type Action = Exclude<LocalCommand, { op: "snapshot" }> | BranchCommand;
+export type OnThreadBlocked = (state: keyof typeof codexThreadBlockedMessages) => void;
 type Session = ReturnType<typeof useSession>["session"];
 
 // The device profile belongs only to the signed-out local panel. An auth
@@ -166,6 +168,7 @@ export function createAgentClient(
     op: NonNullable<State["pending"]>,
     invoke: () => Promise<T>,
     propagate: boolean,
+    onThreadBlocked?: OnThreadBlocked,
   ) {
     if (!live(generation) || state.pending || !state.snapshot) return;
     // Invalidate an older read before issuing an action. A late rejection
@@ -182,10 +185,12 @@ export function createAgentClient(
           dirty = true;
           throw error;
         }
-        publish({
-          ...state,
-          error: message(error, "操作未完成，请核对任务状态。"),
-        });
+        const reason = message(error, "操作未完成，请核对任务状态。");
+        // Only exact preflight refusals are safe to replace with a live
+        // per-conversation status. Other failures may have reached the agent.
+        if (onThreadBlocked && reason === codexThreadBlockedMessages.busy) onThreadBlocked("busy");
+        else if (onThreadBlocked && reason === codexThreadBlockedMessages.closing) onThreadBlocked("closing");
+        else publish({ ...state, error: reason });
         dirty = true;
       }
     } finally {
@@ -247,7 +252,7 @@ export function createAgentClient(
     return request.result;
   }
 
-  async function send(command: Action) {
+  async function send(command: Action, onThreadBlocked?: OnThreadBlocked) {
     if (command.op === "refreshKimiUsage") {
       // An optional meter read must not block the composer or dismiss the popup.
       const epoch = generation;
@@ -277,6 +282,8 @@ export function createAgentClient(
           : bridge.request(command)),
       }),
       "branch" in command,
+      command.op === "start" && command.agentId === "codex" && command.conversationId && !command.queue
+        ? onThreadBlocked : undefined,
     );
     return result?.snapshot;
   }

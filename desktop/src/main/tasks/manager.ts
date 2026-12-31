@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
 import {
   backendPluginRequestSchema,
+  codexThreadBlockedMessages,
   devServiceResultSchema,
   devServiceToolInputSchema,
   executionImageIdsSchema,
@@ -17,6 +18,8 @@ import {
   type BranchCommand,
   type ChatLinkRequest,
   type CloudProjectRequest,
+  type CodexThreadQuery,
+  type CodexThreadState,
   type CodeGuide,
   type CodeGuideRequest,
   type ComputerUseCommand,
@@ -55,6 +58,8 @@ import {
 import { visualizationPaths } from '../../shared/visualizations'
 import { projectTaskMessages, taskMessages } from '../../shared/task-parts'
 import { codexArtifacts, codexHome } from './codex-artifacts'
+import { probeCodexWriter } from './codex-thread-state'
+import { codexWriterState, isCodexWriterOwned } from '../agent/adapters/codex/writer-lifecycle'
 import { restoreArtifacts } from './restore-artifacts'
 import { BackendRegistry, type InstalledBackend } from '../backend-plugins/registry'
 import { DesktopAutomations } from '../automation/host'
@@ -774,6 +779,32 @@ export class AgentManager {
     } catch {
       throw new AgentError('图像已缺失或无法读取')
     }
+  }
+
+  // A read-only lookup for a visible conversation. Do not use project()
+  // here: checking the composer must never revoke grants or mutate history.
+  codexThreadState({ projectId, conversationId }: CodexThreadQuery): CodexThreadState {
+    this.check()
+    if (!this.projects.authorized(projectId) || this.archivedIds().has(conversationId)) return 'unknown'
+    const adapter = this.agents.available('codex')
+    if (!adapter) return 'unknown'
+    const turn = [...this.journal.tasks.values()].findLast(task =>
+      task.conversationId === conversationId && task.projectId === projectId &&
+      task.agentId === 'codex')
+    if (!turn) return 'unknown'
+    const id = this.journal.handle(conversationId, 'codex')
+    if (!id) return 'available'
+    if (this.journal.resumeIssue(turn, adapter)) return 'unknown'
+    return this.codexWriterStatus(adapter.codexHome ?? codexHome(), id)
+  }
+
+  private codexWriterStatus(home: string, id: string): CodexThreadState {
+    // Our adapter coordinates both prediction cancellation and process exit.
+    // Do not make the user wait for the next refresh while we finish closing.
+    if (isCodexWriterOwned(home, id)) return 'available'
+    const refusal = codexWriterState(home, id)
+    if (refusal === 'busy' || refusal === 'closing') return refusal
+    return probeCodexWriter(home, id)
   }
 
   async recoverArtifacts(taskId: string) {
@@ -2403,6 +2434,16 @@ export class AgentManager {
           continuingModel ||= latest?.modelId === modelId && info.modelsLoaded === undefined
           const issue = this.journal.resumeIssue(own[0], adapter)
           ensure(!issue, issue)
+          // Recheck before admitting the draft. An external writer can have
+          // appeared since the last poll. Our own closing process is awaited
+          // by the adapter and must not reject a legitimate follow-up.
+          if (agentId === 'codex' && !queue && !compactAfter) {
+            const id = this.journal.handle(conversationId, agentId)
+            if (id) {
+              const state = this.codexWriterStatus(adapter.codexHome ?? codexHome(), id)
+              if (state === 'busy' || state === 'closing') throw new AgentError(codexThreadBlockedMessages[state])
+            }
+          }
         }
       }
       if (queue)

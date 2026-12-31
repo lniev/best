@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { AgentTurn } from '@best/agent-core'
 import { localTaskSchema } from '@best/contracts'
 import { JSONRPCClient, JSONRPCErrorException, type JSONRPCResponse } from 'json-rpc-2.0'
@@ -9,6 +11,7 @@ import { probeEnvironment } from '../../inventory/probe'
 import { launch, type Program } from '../process'
 import { computerUseServer, isComputerTool, isComputerUseServer } from '../computer-use'
 import { sampleCodexPrompt } from './composer-predictions'
+import { CodexWriter } from './writer-lifecycle'
 import { codexInput } from '../input'
 import { codexEvents, compactionEvent } from './events'
 import { codexCollab } from './collab'
@@ -90,12 +93,11 @@ async function connect<T>(
     client: JSONRPCClient,
     handle: (listener: (message: Frame) => void) => void,
     write: (data: object) => void,
-    retain: (lifetime: Promise<void>) => void,
   ) => Promise<T>,
   extra: string[] = [],
   experimentalApi = false,
+  writer?: CodexWriter,
 ) {
-  let lifetime: Promise<void> | undefined
   signal.throwIfAborted()
   const proc = launch(program, cwd, ['app-server', ...extra])
   const { stdin, stdout } = proc.child
@@ -107,6 +109,14 @@ async function connect<T>(
   }
   // Codex uses the JSON-RPC envelope without the jsonrpc version field.
   const rpc = new JSONRPCClient(({ id, method, params }) => write({ id, method, params }))
+  const close = async () => {
+    try {
+      rpc.rejectAllPendingRequests('Codex disconnected')
+    } finally {
+      await proc.close()
+    }
+  }
+  writer?.attach(proc.closed, close)
   const stop = Promise.withResolvers<never>()
   const fail = () => stop.reject(failure)
   void proc.closed.then(fail)
@@ -145,29 +155,15 @@ async function connect<T>(
       })
     signal.throwIfAborted()
     write({ method: 'initialized', params: {} })
-    return interact(
-      rpc,
-      (fn) => {
-        listener = fn
-      },
-      write,
-      (pending) => {
-        lifetime = pending
-      },
-    )
+    return interact(rpc, (fn) => { listener = fn }, write)
   }
   try {
     return await Promise.race([stop.promise, handshake()])
   } finally {
     listener = undefined
     signal.removeEventListener('abort', cancel)
-    const close = async () => {
-      rpc.rejectAllPendingRequests('Codex disconnected')
-      await proc.close()
-    }
     // No server-initiated tool/approval calls are handled after the turn.
-    if (lifetime) void lifetime.then(close, close).catch(() => {})
-    else await close()
+    if (!writer) await close()
   }
 }
 
@@ -201,14 +197,20 @@ function requiresLogin(error: unknown) {
 
 // Adapted from Orca 1.4.214 codex-structured-thread-open.ts (MIT, desktop/third-party/orca-LICENSE.txt).
 // A refusal must refer to this exact thread. Never unarchive, replace or re-send on the user's behalf.
-function resumeFailure(error: unknown, threadId: string): AgentError {
+function resumeFailure(error: unknown, threadId: string, writer: CodexWriter): AgentError {
   if (error instanceof JSONRPCErrorException) {
     const { code, message } = error
     if (code === -32600) {
       if (message.endsWith(`no rollout found for thread id ${threadId}`))
         return new AgentError('找不到原 Codex 会话，请检查原账户和本机历史，或新建会话')
-      if (/\bthread\s+(\S+)\s+(?:already has an active writer|is closing)\b/i.exec(message)?.[1] === threadId)
-        return new AgentError('原 Codex 会话正在使用或关闭中，请在原窗口结束操作后再继续')
+      if (/\bthread\s+(\S+)\s+already has an active writer\b/i.exec(message)?.[1] === threadId) {
+        writer.refused('busy')
+        return new AgentError('原 Codex 会话正在使用，请在原窗口结束操作后再继续')
+      }
+      if (/\bthread\s+(\S+)\s+is closing\b/i.exec(message)?.[1] === threadId) {
+        writer.refused('closing')
+        return new AgentError('原 Codex 会话正在关闭，请稍后再试')
+      }
       if (/\b(?:session|thread)\s+(\S+)\s+is archived\b/i.exec(message)?.[1] === threadId)
         return new AgentError('原 Codex 会话已归档，请在 Codex 中取消归档后再继续')
     }
@@ -255,6 +257,7 @@ async function openThread(
   rpc: JSONRPCClient,
   turn: AgentTurn,
   policy: ReturnType<typeof codexPermissions>,
+  writer: CodexWriter,
   model?: string,
 ): Promise<unknown> {
   // Adapted from Orca 1.4.214 bot-tools-codex.ts codexBotToolsThreadConfig
@@ -302,7 +305,7 @@ async function openThread(
       .request('thread/resume', { ...config, threadId: nativeId, excludeTurns: true })
   } catch (error) {
     turn.signal.throwIfAborted()
-    throw resumeFailure(error, nativeId)
+    throw resumeFailure(error, nativeId, writer)
   }
 }
 
@@ -362,7 +365,12 @@ export async function runCodex(program: Program, turn: AgentTurn) {
   let stopImages: (() => void) | undefined
   const deadline = turn.task.compact ? AbortSignal.timeout(120000) : undefined
   const signal = deadline ? AbortSignal.any([turn.signal, deadline]) : turn.signal
+  const writer = new CodexWriter(program.env?.CODEX_HOME ?? join(program.env?.HOME ?? homedir(), '.codex'))
   try {
+    if (turn.nativeId !== undefined) {
+      await writer.reserve(turn.nativeId, signal)
+      turn.active()
+    }
     return await connect(
       turn.browser?.mcp || turn.terminalServicesMcp || turn.pluginToolsMcp ||
         computerUseServer(turn)
@@ -377,13 +385,14 @@ export async function runCodex(program: Program, turn: AgentTurn) {
         : program,
       turn.root,
       signal,
-      async (rpc, handle, write, retain) => {
+      async (rpc, handle, write) => {
         const model = await turnModel(rpc, turn)
         turn.active()
-        const start = await openThread(rpc, turn, policy, model)
+        const start = await openThread(rpc, turn, policy, writer, model)
         turn.active()
         const threadId = readCodexThreadId(start)
         ensure(threadId && (!turn.nativeId || threadId === turn.nativeId), 'Codex 会话不可恢复，请新建会话')
+        if (turn.nativeId === undefined) writer.bind(threadId)
         policy.verify(start)
         if (model) ensure(readRecord(start).model === model, 'Codex 未确认所选模型，请重新选择。本轮未发送')
         await turn.filesReady
@@ -604,9 +613,9 @@ export async function runCodex(program: Program, turn: AgentTurn) {
           const expectedTurnId = turnId
           if (expectedTurnId) await images.finish(rpc, expectedTurnId)
           if (expectedTurnId && turn.prediction && !signal.aborted) {
-            retain(
+            writer.retain(
               turn.prediction.offer((sampleSignal) =>
-                sampleCodexPrompt(rpc, threadId, expectedTurnId, sampleSignal),
+                sampleCodexPrompt(rpc, threadId, expectedTurnId, AbortSignal.any([sampleSignal, writer.predictionSignal])),
               ),
             )
           }
@@ -620,14 +629,19 @@ export async function runCodex(program: Program, turn: AgentTurn) {
       },
       policy.args,
       !!turn.prediction || !!turn.recordImages || !!turn.instructions || !!turn.nativeId,
+      writer,
     )
   } catch (error) {
     if (deadline?.aborted && !turn.signal.aborted)
       throw new AgentError('Codex 压缩未在限定时间内完成，请检查会话状态')
     throw error
   } finally {
-    finished = true
-    stopImages?.()
-    turn.onSteer?.(undefined)
+    try {
+      await writer.finish()
+    } finally {
+      finished = true
+      stopImages?.()
+      turn.onSteer?.(undefined)
+    }
   }
 }

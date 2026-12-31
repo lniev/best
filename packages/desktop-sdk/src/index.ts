@@ -14,6 +14,8 @@ import type {
   EditorRead,
   EditorSave,
   NativeSuggestion,
+  CodexThreadQuery,
+  CodexThreadState,
   LocalCommand,
   LocalSnapshot,
   LocalStreamCursor,
@@ -104,6 +106,7 @@ export interface LocalAgentBridge {
   /** Open the isolated device profile when there is no Best session. */
   openLocal?(): Promise<boolean>
   promptSuggestion?(input: NativeSuggestion): Promise<string | null>
+  codexThreadState?(input: CodexThreadQuery): Promise<CodexThreadState>
   backends?: import('@best/contracts').BackendPluginBridge
   request(command: LocalCommand): Promise<LocalSnapshot>
   onChange(listener: () => void): () => void

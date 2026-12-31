@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { ContextUsagePopover, type Command } from "@best/workspace/context";
 import { contextControls } from "./context-usage";
+import { CodexThreadNotice, useCodexThread } from "./codex-thread";
 import { manualGuideCommand, useAutoGuide } from "./auto-guide";
 import { chatTurns, QueuedMessages } from "./queued-messages";
 import {
@@ -382,6 +383,7 @@ export function AgentWorkspace({
     void startChat(defaultId);
   }
   const visible = showingLocal && !managing && active;
+  const codexThread = useCodexThread(bridge, snapshot.userId, resolved, visible, field, send);
   useArtifactRecovery(turns, visible && !!project?.authorized);
   const draftKey =
     project && (first || selection.draftId)
@@ -423,6 +425,7 @@ export function AgentWorkspace({
   const contextUsage = contextControls(resolved, {
     permission: options.permission,
     disabled,
+    threadReason: codexThread.reason,
     authorized: !!project?.authorized,
     show: showUsage,
     send: submitCommand,
@@ -621,7 +624,7 @@ export function AgentWorkspace({
     task: turns.at(-1),
     reader: bridge.promptSuggestion,
     agentId: agent?.id,
-    active: visible && !!project?.authorized && !unavailable && !historyOnly,
+    active: visible && !!project?.authorized && !unavailable && !historyOnly && !codexThread.occupied,
     draft,
     edit,
     blocked: !!(
@@ -766,7 +769,7 @@ export function AgentWorkspace({
   }
 
   function submitCommand(action: Action) {
-    if (!disabled) void send(action);
+    if (!disabled) void codexThread.sendTurn(action);
   }
 
   async function pick() {
@@ -847,7 +850,7 @@ export function AgentWorkspace({
   }
 
   async function review(draft: ReviewDraft): Promise<boolean> {
-    if (!showingLocal || !agent || !model || !project?.authorized) return false;
+    if (!showingLocal || !agent || !model || !project?.authorized || codexThread.occupied) return false;
     if (busy || pending || executing.length > 0 || queued.length > 0 || delay)
       return false;
     const taskId = crypto.randomUUID();
@@ -888,7 +891,7 @@ export function AgentWorkspace({
       }
     }
     try {
-      const result = await send({
+      const result = await codexThread.sendTurn({
         op: "start",
         agentId: agent.id,
         taskId,
@@ -908,7 +911,7 @@ export function AgentWorkspace({
   }
 
   async function submit() {
-    if (posting.current || disabled || !project?.authorized) return;
+    if (posting.current || disabled || !project?.authorized || codexThread.occupied) return;
     if (autoGuide.submit(draft, edit) || contextUsage.submit(draft, edit) || !valid) return;
     posting.current = true;
     try {
@@ -935,7 +938,7 @@ export function AgentWorkspace({
   async function startTurn() {
     if (!valid || !agent || !project || !model) return;
     const taskId = crypto.randomUUID();
-    const result = await send({
+    const result = await codexThread.sendTurn({
       op: "start",
       ...(prediction.requestNative &&
         !minutes && { promptSuggestion: true as const }),
@@ -1642,6 +1645,7 @@ export function AgentWorkspace({
                     send={submitCommand}
                   />
                 )}
+                {codexThread.occupied && <CodexThreadNotice state={codexThread.occupied} />}
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -1649,7 +1653,7 @@ export function AgentWorkspace({
                   }}
                 >
                   <ChatInput
-                    canSend={contextAction || !!valid}
+                    canSend={!codexThread.occupied && (contextAction || !!valid)}
                     sending={false}
                     canStop={!!selectedTask && !hasDraft && !picker.pending && !contextAction}
                     submitLabel={queueable && !steerId && !contextAction ? "加入队列" : undefined}

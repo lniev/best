@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   agentUsageSchema,
+  codexThreadQuerySchema,
+  codexThreadStateSchema,
   generatedImageActionSchema,
   localAgentUsageSchema,
   localCommandSchema,
@@ -9,6 +11,18 @@ import {
   localStreamChangeSchema,
   localTaskSchema,
 } from '@best/contracts';
+
+test('Codex writer checks accept only local IDs and expose no native identifiers', () => {
+  const query = { projectId: crypto.randomUUID(), conversationId: crypto.randomUUID() };
+  assert.deepEqual(codexThreadQuerySchema.parse(query), query);
+  for (const extra of [{ threadId: crypto.randomUUID() }, { home: '/tmp' }, { conversationId: 'other' },
+    { projectId: undefined }, { path: './lock' }]) {
+    assert.equal(codexThreadQuerySchema.safeParse({ ...query, ...extra }).success, false);
+  }
+  for (const state of ['available', 'busy', 'closing', 'unknown'])
+    assert.equal(codexThreadStateSchema.parse(state), state);
+  assert.equal(codexThreadStateSchema.safeParse({ state: 'busy', pid: 123 }).success, false);
+});
 
 test('file and search groups carry only short turn-local identifiers', () => {
   const check = (action, groupKey) => localStreamChangeSchema.safeParse({

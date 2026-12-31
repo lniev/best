@@ -46,7 +46,7 @@ async function setup() {
   const click = (event: object = {}) => {
     for (const fn of listeners.get('click')!) fn({ isTrusted: true, target: new Control(true), ...event })
   }
-  return { copy: bridge.copyText!, click, Control, focus, userActivation }
+  return { bridge, copy: bridge.copyText!, click, Control, focus, userActivation }
 }
 
 it('allows one synchronous text copy per visible trusted action, propagating native failure', async () => {
@@ -78,4 +78,14 @@ it('denies unrelated clicks, scripts, stale gestures and writes without focus or
   userActivation.isActive = false
   await expect(copy('inactive')).rejects.toThrow()
   expect(ipc.invoke).not.toHaveBeenCalled()
+})
+
+it('checks writer status without submitting a task or exposing the host error', async () => {
+  const { bridge, userActivation } = await setup()
+  userActivation.isActive = false
+  const query = { projectId: crypto.randomUUID(), conversationId: crypto.randomUUID() }
+  ipc.invoke.mockResolvedValueOnce({ result: 'busy' }).mockResolvedValueOnce({ error: 'invalid' })
+  expect(await bridge.codexThreadState!(query)).toBe('busy')
+  expect(ipc.invoke).toHaveBeenCalledExactlyOnceWith('workbench:codex-thread-state', query)
+  expect(await bridge.codexThreadState!(query)).toBe('unknown')
 })

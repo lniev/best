@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { LocalAgentBridge, LocalSnapshot } from "@best/desktop-sdk";
+import { codexThreadBlockedMessages } from "@best/contracts";
 import { LOCAL_PROFILE_ID } from "../../../../../src/shared/local-profile";
 import {
   createAgentClient,
@@ -8,6 +9,77 @@ import {
 
 const member = { status: "authenticated", user: { id: 7, username: "test" } } as const;
 const loading = { status: "loading", user: null } as const;
+
+const followUp = {
+  op: "start", projectId: "project", conversationId: "existing", taskId: "new",
+  agentId: "codex", modelId: "default", prompt: "继续",
+} as const;
+
+async function refusalFixture() {
+  const snapshot: LocalSnapshot = {
+    userId: 7, revision: 3, agents: [], projects: [],
+    tasks: [{
+      id: "old", projectId: "project", conversationId: "existing", agentId: "codex",
+      modelId: "default", prompt: "历史", createdAt: 1, status: "completed", events: [], changes: [],
+    }],
+  };
+  const request = vi.fn().mockResolvedValue(snapshot);
+  const client = createAgentClient({
+    request, onChange: () => () => {},
+  } as unknown as LocalAgentBridge, 7, () => true);
+  const dispose = client.subscribe(() => {});
+  await Promise.resolve();
+  const blocked = vi.fn();
+  return { client, request, blocked, dispose, snapshot };
+}
+
+it.each(["busy", "closing"] as const)("routes a confirmed %s refusal to the sending composer only", async (state) => {
+  const { client, request, blocked, dispose, snapshot } = await refusalFixture();
+  const prefix = state === "busy" ? "Error: " : "";
+  request.mockRejectedValueOnce(new Error(prefix + codexThreadBlockedMessages[state]));
+  const command = state === "closing" ? { ...followUp, side: true as const } : followUp;
+  expect(await client.send(command, blocked)).toBeUndefined();
+  expect(blocked).toHaveBeenCalledExactlyOnceWith(state);
+  expect(client.snapshot().error).toBeUndefined();
+  expect(client.snapshot().pending).toBeUndefined();
+  expect(client.snapshot().snapshot).toBe(snapshot);
+  expect(request.mock.calls.map(([command]) => command.op)).toEqual(["snapshot", "start", "snapshot"]);
+  dispose();
+});
+
+it("keeps ambiguous errors, different operations and unhandled refusals in the normal error path", async () => {
+  const { client, request, blocked, dispose } = await refusalFixture();
+  const busy = codexThreadBlockedMessages.busy;
+  for (const [command, reason] of [
+    [followUp, busy + "请核对记录"],
+    [followUp, "传输失败"],
+    [{ ...followUp, agentId: "kimi" }, busy],
+    [{ ...followUp, conversationId: undefined }, busy],
+    [{ ...followUp, queue: true }, busy],
+    [{ op: "pick" }, busy],
+  ] as const) {
+    request.mockRejectedValueOnce(new Error(reason));
+    await client.send(command, blocked);
+    expect(client.snapshot().error).toBe(reason);
+  }
+  request.mockRejectedValueOnce(new Error(busy));
+  await client.send(followUp);
+  expect(client.snapshot().error).toBe(busy);
+  expect(blocked).not.toHaveBeenCalled();
+  dispose();
+});
+
+it("does not pass a late preflight refusal to a disposed session", async () => {
+  const { client, request, blocked, dispose } = await refusalFixture();
+  const pending = Promise.withResolvers<LocalSnapshot>();
+  request.mockReturnValueOnce(pending.promise);
+  const result = client.send(followUp, blocked);
+  dispose();
+  pending.reject(new Error(codexThreadBlockedMessages.closing));
+  await result;
+  expect(blocked).not.toHaveBeenCalled();
+  expect(client.snapshot()).toEqual({});
+});
 
 it.each(["anonymous", "error"] as const)(
   "only accepts a current %s snapshot for the dedicated local profile",

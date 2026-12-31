@@ -73,6 +73,7 @@ export function contextControls(
   {
     permission,
     disabled,
+    threadReason,
     authorized,
     side,
     show,
@@ -80,6 +81,7 @@ export function contextControls(
   }: {
     permission: Permission;
     disabled: boolean;
+    threadReason?: string;
     authorized: boolean;
     side?: boolean;
     show(): void;
@@ -127,6 +129,7 @@ export function contextControls(
     const resumeIssue = own.find((task) => task.resumeIssue)?.resumeIssue;
     popover.compacting = running?.agentId === agent.id && compacting(running);
     if (!authorized) popover.compactDisabledReason = "请先授权项目目录。";
+    else if (threadReason) popover.compactDisabledReason = threadReason;
     else if (unavailable) popover.compactDisabledReason = unavailable;
     else if (
       !agent.available ||
@@ -159,7 +162,7 @@ export function contextControls(
         });
     // The picker matches substrings. /compact must never toggle /auto-compact,
     // even while compression is unavailable.
-    commands.push({
+    if (!threadReason) commands.push({
       name: "compact",
       icon: CircleFadingArrowUp,
       label: "立即压缩上下文",
@@ -173,6 +176,7 @@ export function contextControls(
     popover.autoCompact = autoCompact;
     if (
       !disabled &&
+      !threadReason &&
       authorized &&
       agent.available &&
       agent.resume &&
@@ -199,6 +203,7 @@ export function contextControls(
     submit(draft: string, edit: (next: string) => void) {
       const match = contextCommand.exec(draft.trim());
       if (!match) return false;
+      if (threadReason && match[1].toLowerCase() !== "usage") return true;
       edit("");
       const command = commands.find(
         (item) => item.name === match[1].toLowerCase(),

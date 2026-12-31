@@ -101,6 +101,10 @@ if (
     startup: () => ipcRenderer.invoke('agent:startup'),
     openLocal: async () => (await ipcRenderer.invoke('agent:open-local')) === true,
     promptSuggestion: input => ipcRenderer.invoke('agent:prompt-suggestion', input),
+    async codexThreadState(input) {
+      const reply = await ipcRenderer.invoke('workbench:codex-thread-state', input)
+      return reply.result ?? 'unknown'
+    },
     async request(command) {
       if (command.op !== 'snapshot') userAction()
       if (command.op === 'decide') {
