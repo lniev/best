@@ -42,7 +42,7 @@ ul {
 }
 .local h3 {
   font: var(--ev-type-body);
-  font-weight: 600;
+  font-weight: 500;
 }
 .local small,
 .local p {

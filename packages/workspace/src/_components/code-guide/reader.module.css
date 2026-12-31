@@ -64,8 +64,8 @@
 .steps .step[aria-current="step"], .files .file[aria-pressed="true"] {
   background: var(--ev-surface-selected);
   color: var(--ev-text-primary);
-  font-weight: 600;
 }
+.files .file { font-weight: 400; }
 .seq { min-width: var(--ev-icon-size); font-variant-numeric: tabular-nums; }
 .stepText, .fileName, .fileDir, .badge, .codeFile bdi {
   min-width: 0;
@@ -116,7 +116,7 @@
 }
 .headNav .nav { padding-inline: var(--ev-space-2); }
 .codeHead { padding-block: var(--ev-space-1); }
-.codeFile { flex: 1; min-width: 0; font-weight: 600; }
+.codeFile { flex: 1; min-width: 0; font-weight: 500; }
 .codeFile > svg { width: var(--ev-icon-size); height: var(--ev-icon-size); flex: none; }
 .codeFile bdi span { color: var(--ev-text-secondary); font-weight: 400; }
 .codeTop .modes { gap: 0; }

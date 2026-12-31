@@ -232,7 +232,7 @@
 }
 .chat[data-welcome="true"][data-compact="true"] .header .heading {
   font-size: 19px;
-  font-weight: 660;
+  font-weight: 600;
   letter-spacing: -0.8px;
 }
 .heading + .icon {
@@ -299,7 +299,6 @@
 }
 .desktopHeading .heading {
   font-size: 13px;
-  font-weight: 600;
 }
 .desktopHeading .icon,
 .captionSide .icon {
@@ -670,7 +669,7 @@
   min-width: 0;
   max-width: 100%;
   gap: var(--ev-space-2);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ev-text-secondary);
 }
 .replyAgent > :is(svg, img) {
@@ -742,7 +741,7 @@
   margin-top: var(--ev-space-3);
 }
 .reply :is(strong, b, h1, h2, h3, h4, h5, h6) {
-  font-weight: 650;
+  font-weight: 600;
 }
 .reply :is(h1, h2, h3, h4, h5, h6) {
   font-size: 16px;
@@ -772,7 +771,7 @@
   padding: 0 0 0 4px;
 }
 .reply li::marker {
-  font-weight: 520;
+  font-weight: 500;
 }
 .reply li > p {
   display: block;
@@ -865,7 +864,7 @@
   line-height: 1.55;
 }
 .reply th {
-  font-weight: 620;
+  font-weight: 500;
   text-align: inherit;
 }
 .reply :is(td, th) {

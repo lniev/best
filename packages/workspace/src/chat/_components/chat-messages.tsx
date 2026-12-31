@@ -22,6 +22,8 @@ import { answerBlocks } from "../_lib/activity-groups";
 import type { ChatViewProps } from "../_lib/chat-view";
 import { cloudRailTurns } from "../_lib/rail-turns";
 import { useChatPluginTasks } from "../../_components/plugin-workspace/task-context";
+import { TurnChangeSummary } from "../../_components/tools/turn-change-summary";
+import { escapeSummaryControls } from "../_lib/summary-text";
 import { ScrollerTurnRail } from "./scroller-turn-rail";
 import { MessageTasks } from "./message-tasks";
 import { CodeAttachmentContext } from "./markdown-code";
@@ -170,6 +172,14 @@ function Answer({
               <GeneratedFiles files={files} attachments={attachments} onAttachmentsChange={onAttachmentsChange} />
             ) : null;
           },
+          // Cloud records contain file names only. A changeSetId cannot grant
+          // local file access or authorize an undo.
+          file_changes: part => status !== "generating" && !message.redacted && part.files.length > 0 ? (
+            <TurnChangeSummary
+              id={part.changeSetId}
+              files={Array.from(new Set(part.files), path => ({ id: path, path: escapeSummaryControls(path) }))}
+            />
+          ) : null,
           notice: (part) => <MessageNotice level={part.level}>{part.text}</MessageNotice>,
           approval: (part) => <MessageNotice>{part.title}</MessageNotice>,
         }}

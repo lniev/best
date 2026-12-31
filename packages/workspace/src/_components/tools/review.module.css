@@ -64,7 +64,6 @@
 .tree button.node[aria-selected="true"] {
   color: var(--ev-text-primary);
   background: var(--ev-surface-selected);
-  font-weight: 550;
 }
 .tree .node svg {
   width: var(--ev-icon-size);

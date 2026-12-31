@@ -28,7 +28,7 @@
   overflow: hidden;
 }
 .header strong {
-  font-weight: 550;
+  font-weight: 500;
 }
 .header bdi {
   color: var(--ev-text-secondary);

@@ -61,7 +61,6 @@ button.option {
 }
 .option[aria-selected="true"] {
   background: var(--ev-surface-selected);
-  font-weight: 600;
 }
 button.option:focus-visible { outline-offset: -2px; }
 .more { width: 100%; }

@@ -7,6 +7,14 @@
 :root {
   color-scheme: light dark;
 }
+
+/* Set explicit weights after preflight so semantic emphasis never escalates
+   to a browser-dependent bolder weight inside a heading. */
+@layer base {
+  body { font-weight: 400; }
+  b, strong { font-weight: 600; }
+  th, optgroup { font-weight: 500; }
+}
 :root:has([data-ev-workspace][data-light="true"]),
 [data-light="true"] {
   color-scheme: light;

@@ -239,7 +239,6 @@
   display: block;
   color: var(--ev-text-primary);
   font: var(--ev-type-control);
-  font-weight: 600;
 }
 .card .star {
   position: absolute;
@@ -600,7 +599,7 @@
   white-space: nowrap;
 }
 .table th {
-  font-weight: 600;
+  font-weight: 500;
   background: var(--ev-surface-subtle);
 }
 .table tr:last-child td {

@@ -137,7 +137,7 @@
 
 .level {
   text-transform: uppercase;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -210,14 +210,14 @@
 
 /* 网络请求行 */
 .row .method {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ev-text-secondary);
   white-space: nowrap;
 }
 
 .status {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -304,7 +304,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ev-text-secondary);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .serviceList {

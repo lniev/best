@@ -17,7 +17,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--ev-text-primary);
-  font-weight: 550;
+  font-weight: 500;
 }
 .file {
   flex: none;

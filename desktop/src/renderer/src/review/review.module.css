@@ -166,7 +166,7 @@
   padding: var(--ev-space-1) var(--ev-space-3) var(--ev-space-2);
 }
 .branch bdi:first-child {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ev-text-primary);
 }
 .section {

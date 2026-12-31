@@ -14,7 +14,7 @@
 .heading h2 {
   margin-inline-end: auto;
   font: var(--ev-type-caption);
-  font-weight: 550;
+  font-weight: 500;
 }
 .row {
   container: sidebar-row / inline-size;
@@ -46,9 +46,8 @@
 }
 .row[data-sidebar-row="project"] .entry {
   color: var(--ev-text-primary);
-  font-weight: 600;
+  font-weight: 500;
 }
-.row[data-selected] .entry { font-weight: 550; }
 .content {
   min-width: 0;
 }

@@ -51,7 +51,7 @@
   padding: var(--ev-space-2);
   color: var(--ev-text-secondary);
   font: var(--ev-type-caption);
-  font-weight: 600;
+  font-weight: 500;
 }
 .row {
   min-width: 0;
@@ -70,7 +70,6 @@
   align-items: center;
   gap: var(--ev-space-1);
 }
-.rowName { font-weight: 600; }
 .sub,
 .perms,
 .err,

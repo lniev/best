@@ -45,7 +45,6 @@
 }
 .tabs .tab[aria-selected="true"] {
   color: var(--ev-text-primary);
-  font-weight: 600;
   background: var(--ev-surface-selected);
 }
 .body {

@@ -207,7 +207,7 @@
   margin: 0 0 7px;
   color: var(--muted-agent);
   font: var(--ev-type-caption);
-  font-weight: 550;
+  font-weight: 500;
 }
 .content p {
   margin: 0;

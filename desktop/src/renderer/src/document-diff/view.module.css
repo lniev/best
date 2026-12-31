@@ -37,11 +37,11 @@ nav.bar {
 .bar h2,
 .summary h3,
 .change h4 {
-  font-weight: 600;
   color: var(--ev-text-primary);
 }
 .bar h2,
 .summary h3 {
+  font-weight: 600;
   font-size: 15px;
 }
 .bar h2:focus {
@@ -89,7 +89,7 @@ nav.bar {
   padding: 9px var(--ev-space-3);
 }
 .change h4 {
-  font-size: 13px;
+  font: var(--ev-type-control);
 }
 .row {
   --diff-side: var(--ev-diff-remove);
@@ -106,7 +106,6 @@ nav.bar {
 }
 .number {
   color: color-mix(in srgb, var(--diff-side) 45%, var(--ev-text-primary));
-  font-weight: 600;
 }
 .row code {
   font: var(--ev-type-code);

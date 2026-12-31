@@ -36,7 +36,6 @@
 .rail nav [aria-current="page"] {
   background: var(--ev-surface-selected);
   color: var(--ev-text-primary);
-  font-weight: 600;
 }
 .rail button:focus-visible {
   outline-offset: calc(-1 * var(--ev-focus-width));
@@ -152,7 +151,7 @@
   border-color: var(--ev-text-muted);
 }
 .themes label:has(:checked) {
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ev-action-primary);
 }
 .themes input:checked + .sample {

@@ -42,7 +42,7 @@
   align-items: baseline;
 }
 .menu button span > bdi {
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ev-text-primary);
   max-width: 68%;
   flex-shrink: 0;

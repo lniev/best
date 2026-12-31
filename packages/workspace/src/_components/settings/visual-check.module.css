@@ -44,6 +44,23 @@
   margin-block: var(--ev-space-3) var(--ev-space-2);
 }
 .controls input { flex: 1 1 220px; min-width: 0; }
+.weights {
+  margin-block-start: var(--ev-space-3);
+}
+.weights > div {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--ev-space-2);
+  padding-block: var(--ev-space-2);
+  border-top: 1px solid var(--ev-border-default);
+}
+.weights span {
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
+  font-variant-numeric: tabular-nums;
+}
 @container sample (max-width: 480px) {
   .check { padding: var(--ev-space-3); }
+  .weights > div { grid-template-columns: minmax(0, 1fr); gap: var(--ev-space-1); }
 }

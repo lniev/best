@@ -70,9 +70,19 @@ test("navigation preview uses scoped sidebar controls and one selected tool with
   assert.match(html, /aria-label="搜索项目和会话"/);
   assert.match(html, /data-sidebar-row="project"/);
   assert.equal(html.match(/data-sidebar-row="conversation"/g)?.length, 3);
+  assert.match(html, /2 个文件已修改/);
+  assert.match(html, /新增 15 行，删除 14 行/);
+  assert.match(html, /预览文件变更 src\/pages\/SelfServiceBI\/components\/charts\/BiPlot.tsx/);
   assert.equal(html.match(/aria-selected="true"/g)?.length, 1);
   assert.match(html, /role="tabpanel"/);
   assert.doesNotMatch(html, /登录|退出登录|当前账号|aria-keyshortcuts="(?:Meta|Control)\+K"/);
+});
+
+test("the visual audit compares the three interface weights using the same label", async () => {
+  const { VisualCheck } = await import("../../../../src/_components/settings/visual-check.tsx");
+  const html = renderToStaticMarkup(createElement(VisualCheck, { light: false }));
+  assert.deepEqual([...html.matchAll(/data-weight="(\d+)"/g)].map(m => m[1]), ["400", "500", "600"]);
+  assert.equal(html.match(/<bdi[^>]+>查看当前分支 · Everon<\/bdi>/g)?.length, 3);
 });
 
 test("management preview starts with isolated examples, a shared directory and accessible control names", async (t) => {

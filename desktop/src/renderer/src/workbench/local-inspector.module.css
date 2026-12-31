@@ -24,7 +24,6 @@
   gap: 7px;
   margin-bottom: 12px;
   font: var(--ev-type-control);
-  font-weight: 600;
 }
 .status {
   display: inline-flex;
@@ -69,7 +68,7 @@
   background: var(--ev-surface-hover);
 }
 .round strong {
-  font-weight: 550;
+  font-weight: inherit;
   margin-right: auto;
 }
 .meta {

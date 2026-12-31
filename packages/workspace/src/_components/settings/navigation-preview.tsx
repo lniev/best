@@ -8,15 +8,16 @@ import { ChatQuestion, ChatReplyMeta } from "../../chat/_components/message-view
 import { WorkspaceRail, type RailView } from "../workspace-rail";
 import { SidebarHeading, SidebarRow } from "../sidebar-list";
 import { ToolPanel, PanelFacts, PanelSteps } from "../tool-panel";
+import { TurnChangePreview } from "./turn-change-preview";
 import styles from "./navigation-preview.module.css";
 
 const samples = [
-  { id: 1, title: "优化会话列表", question: "窄窗口下怎么找到最近的会话？",
-    answer: "展开左侧项目，最近使用的会话排在前面。也可以直接搜索项目或会话名称。", time: "刚刚" },
-  { id: 2, title: "检查右侧工具栏在不同窗口宽度下的布局", question: "切换标签会丢失进度吗？",
-    answer: "进度保留在当前会话里，切换标签后仍然可以查看。", time: "昨天" },
-  { id: 3, title: "梳理项目结构", question: "项目和会话是什么关系？",
-    answer: "一个项目可以有多个会话，各自保存消息和草稿。", time: "周一" },
+  { id: 1, title: "优化图表筛选", question: "修复空分类的图表颜色。",
+    answer: "空分类现在使用默认颜色，已补上回归测试。", time: "刚刚" },
+  { id: 2, title: "检查右侧工具栏在不同窗口宽度下的布局", question: "窄屏时把工具栏间距缩小。",
+    answer: "已将窄屏工具栏的按钮间距减半。", time: "昨天" },
+  { id: 3, title: "梳理项目结构", question: "更新组件迁移后的引用。",
+    answer: "已更新五个文件的组件路径。", time: "周一" },
 ];
 const sections = {
   today: ["今日工作台", "今天有 1 项检查等待处理。"],
@@ -31,6 +32,7 @@ export function NavigationPreview() {
   const [rows, setRows] = useState(samples);
   const [current, select] = useState(samples[0].id);
   const [pinned, setPinned] = useState<number[]>([]);
+  const [undone, setUndone] = useState<number[]>([]);
   const [expanded, expand] = useState(true);
   const [query, search] = useState("");
   const [collapsed, collapse] = useState(false);
@@ -171,6 +173,8 @@ export function NavigationPreview() {
                   <ChatQuestion content={selected.question} />
                   <ChatReplyMeta agent="Everon Cloud" icon={<EveronMark />} />
                   <p>{selected.answer}</p>
+                  <TurnChangePreview key={current} conversation={current} undone={undone.includes(current)}
+                    onUndo={() => setUndone(ids => [...ids, current])} />
                 </div>
               ) : (
                 <div className={styles.destination}>

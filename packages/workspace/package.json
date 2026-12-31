@@ -22,6 +22,7 @@
     "./sidebar-list": "./src/_components/sidebar-list.tsx",
     "./tool-panel": "./src/_components/tool-panel.tsx",
     "./tools/review": "./src/_components/tools/review.tsx",
+    "./tools/turn-change-summary": "./src/_components/tools/turn-change-summary.tsx",
     "./tools/browser": "./src/_components/tools/browser.tsx",
     "./tools/terminal": "./src/_components/tools/terminal.tsx",
     "./tools/editor": "./src/_components/tools/editor.tsx",

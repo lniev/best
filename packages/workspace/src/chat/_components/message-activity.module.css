@@ -63,7 +63,7 @@
   font: var(--ev-type-caption);
 }
 .todos [data-todo-status="in_progress"] {
-  font-weight: 550;
+  font-weight: 500;
 }
 .facts {
   display: flex;

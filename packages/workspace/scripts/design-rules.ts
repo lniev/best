@@ -19,6 +19,39 @@ const namedColor = /(?:^|[ (,:])(?:black|white|red|blue|green|gray|grey|orange|p
 const palette = /\b(?:bg|text|ring|outline|border|divide|stroke|fill|shadow|from|to|via|decoration|accent|caret|placeholder)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b|--color-(?:[a-z]+-\d+|black|white)\b/;
 const isPaletteToken = /^--ev-(?:gray-\d+|neutral-(?:dark|light)|white|ink|vermilion|jade)$/;
 
+const weights = new Set([400, 500, 600]);
+const fontPrefix = /^(?:normal|italic|oblique|small-caps|(?:ultra-|extra-|semi-)?(?:condensed|expanded)|[+-]?[\d.]+(?:deg|rad|grad|turn|%))$/i;
+
+// Stop at the font size. Line heights, family names and numbers inside
+// functions are not weights. PostCSS keeps quoted names and var() intact.
+function invalidWeight(prop: string, input: string): string | undefined {
+  const shorthand = prop === "font" || prop.startsWith("--ev-type-");
+  if (prop === "font-variation-settings" || prop === "fontVariationSettings") {
+    for (const axis of postcss.list.comma(input)) {
+      const weight = /^["']wght["']\s+(.+)$/.exec(axis)?.[1];
+      if (weight) return invalidWeight("font-weight", weight);
+    }
+  }
+  if (!shorthand && !/^(?:fontWeight(?:Bold)?|font-weight|--(?:ev-)?(?:font-)?weight-.+|--text-.+--font-weight)$/.test(prop)) return;
+  const value = input.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s*!important\s*$/i, "");
+  for (const part of postcss.list.space(value)) {
+    if (shorthand && fontPrefix.test(part)) continue;
+    if (/^var\(/i.test(part)) {
+      const [name, fallback] = postcss.list.comma(part.slice(4, -1));
+      if (/^--font-weight-(?:thin|extralight|light|bold|extrabold|black)$/.test(name)) return name;
+      if (fallback) return invalidWeight(prop, fallback);
+    }
+    if (/^(?:bold|bolder|lighter)$/i.test(part)) return part;
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(part) &&
+      !(shorthand && Number(part) === 0) && !weights.has(Number(part))) return part;
+    if (shorthand) break;
+  }
+}
+
+// Match complete utility names, including variants, !important and arbitrary
+// weights. In particular, font-[family-name:...] is a font family.
+const weightClass = /(?<![\w-])(?:font-(thin|extralight|light|bold|extrabold|black|\d+)|font-\[(?!family-name:)(?:number:)?([^\]]+)\]|\[(font(?:-weight|-variation-settings)?):([^\]]+)\])(?![\w-])/g;
+
 // These are assets, not interface surfaces. A different literal in the same file still fails.
 function isArtwork(file: string, value: string) {
   if (file === workspace + "brand.tsx") return value === "#C93D32";
@@ -68,6 +101,28 @@ export function inspect(file: string, source: string, tokens: ReadonlySet<string
   const report = (line: number, rule: string, message: string) => issues.push({ file, line, rule, message });
   const tokenFile = file.startsWith(ui + "tokens/") && file.endsWith(".css");
 
+  function checkWeight(prop: string, value: string, line: number) {
+    const bad = invalidWeight(prop, value);
+    if (bad) report(line, "weight", `字重 ${bad} 不在规范内，请使用 400、500 或 600`);
+  }
+
+  function utilities(text: string, line: number) {
+    for (const match of text.matchAll(weightClass)) {
+      const [, named, arbitrary, prop, value] = match;
+      if (named && !/^\d+$/.test(named)) {
+        report(line, "weight", `字重 ${match[0]} 不在规范内，请使用 font-normal、font-medium 或 font-semibold`);
+      } else {
+        checkWeight(prop ?? "font-weight", (named ?? arbitrary ?? value).replaceAll("_", " "), line);
+      }
+    }
+  }
+
+  function inlineStyles(text: string, line: number) {
+    for (const match of text.matchAll(/(?:^|[;{])\s*(font(?:-weight|-variation-settings)?)\s*:\s*([^;}]+)/gi)) {
+      checkWeight(match[1].toLowerCase(), match[2], line);
+    }
+  }
+
   function variable(name: string, line: number) {
     if (retired.has(name)) report(line, "legacy", `旧别名 ${name}，请改用 --ev-* 语义令牌`);
     if (!tokenFile && isPaletteToken.test(name)) report(line, "primitive", `不要直接使用基础色 ${name}`);
@@ -95,12 +150,16 @@ export function inspect(file: string, source: string, tokens: ReadonlySet<string
     }
     root.walkDecls(decl => {
       const line = (decl.source?.start?.line ?? 1) + offset;
+      checkWeight(decl.prop.toLowerCase(), decl.value, line);
       if (retired.has(decl.prop) || decl.prop.startsWith("--ev-")) variable(decl.prop, line);
       if (!tokenFile && decl.prop.startsWith("--ev-") && tokens.has(decl.prop) &&
         !/^--ev-(?:icon-button-size|button-height|icon-size|button-icon|dialog-width|dialog-padding)$/.test(decl.prop)) {
         report(line, "override", `请勿在令牌层外重定义 ${decl.prop}`);
       }
       value(decl.value, line, true);
+    });
+    root.walkAtRules("apply", rule => {
+      utilities(rule.params, (rule.source?.start?.line ?? 1) + offset);
     });
     root.walkRules(rule => {
       const seen = new Set<string>();
@@ -115,13 +174,45 @@ export function inspect(file: string, source: string, tokens: ReadonlySet<string
 
   if (file.endsWith(".css")) stylesheet(source);
   else if (file.endsWith(".html")) {
-    for (const style of source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-      stylesheet(style[1], source.slice(0, style.index).split("\n").length - 1);
+    const html = source.replace(/<!--[\s\S]*?-->/g, comment => comment.replace(/[^\n]/g, " "));
+    for (const style of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      stylesheet(style[1], html.slice(0, style.index).split("\n").length - 1);
+    }
+    for (const attr of html.matchAll(/(?<=\s)(class|style|font-weight)\s*=\s*(["'])(.*?)\2/gis)) {
+      const line = html.slice(0, attr.index).split("\n").length;
+      const name = attr[1].toLowerCase();
+      if (name === "class") utilities(attr[3], line);
+      else if (name === "style") inlineStyles(attr[3], line);
+      else checkWeight("font-weight", attr[3], line);
     }
   } else {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     const line = (node: ts.Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+    function styleValue(prop: string, expr: ts.Node) {
+      if (ts.isStringLiteralLike(expr) || ts.isNumericLiteral(expr)) checkWeight(prop, expr.text, line(expr));
+      else if (ts.isTemplateExpression(expr)) {
+        // Only a complete prefix can be checked, e.g. `650 13px ${family}`.
+        const prefix = expr.head.text.replace(/\S+$/, "");
+        if (prefix) checkWeight(prop, prefix, line(expr));
+      }
+      else if (ts.isJsxExpression(expr) && expr.expression) styleValue(prop, expr.expression);
+      else if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr)) styleValue(prop, expr.expression);
+      else if (ts.isConditionalExpression(expr)) {
+        styleValue(prop, expr.whenTrue);
+        styleValue(prop, expr.whenFalse);
+      }
+    }
     function visit(node: ts.Node) {
+      if ((ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) && node.initializer) {
+        const name = ts.isStringLiteral(node.name) ? node.name.text : node.name.getText();
+        if (name.startsWith("font")) styleValue(name, node.initializer);
+      } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isPropertyAccessExpression(node.left) && node.left.name.text.startsWith("font")) {
+        styleValue(node.left.name.text, node.right);
+      } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "setProperty" && node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0])) {
+        styleValue(node.arguments[0].text, node.arguments[1]);
+      }
       if (!file.startsWith(ui) && ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) &&
         /^@base-ui\/react\/(?:button|input|dialog|menu|popover|tooltip)\b/.test(node.moduleSpecifier.text)) {
         report(line(node), "control", "请从 @best/ui 引入共享控件");
@@ -138,6 +229,10 @@ export function inspect(file: string, source: string, tokens: ReadonlySet<string
         const text = node.text;
         const parent = node.parent;
         if (isArtwork(file, text)) return;
+        if (text.includes("font")) {
+          utilities(text, line(node));
+          inlineStyles(text, line(node));
+        }
         if (/^--[\w-]+$/.test(text)) variable(text, line(node));
         const prop = ts.isJsxAttribute(parent) || ts.isPropertyAssignment(parent) ? parent.name.getText() : "";
         const isStyle = /^(?:color|background(?:Color)?|borderColor|fill|stroke|outlineColor|boxShadow)$/.test(prop);
@@ -152,14 +247,15 @@ export function inspect(file: string, source: string, tokens: ReadonlySet<string
 
 export function checkDesign(root: string) {
   const files: string[] = [];
-  function collect(dir: string) {
+  function collect(dir: string, extensions = /\.(?:css|tsx?|jsx?|html)$/) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = posix.join(dir, entry.name);
-      if (entry.isDirectory()) collect(file);
-      else if (entry.isFile() && /\.(?:css|tsx?|jsx?|html)$/.test(file)) files.push(file);
+      if (entry.isDirectory()) collect(file, extensions);
+      else if (entry.isFile() && extensions.test(file)) files.push(file);
     }
   }
   for (const dir of [ui, workspace, "web/src", renderer]) collect(dir);
+  collect("desktop/src/preload", /\.(?:css|html)$/);
   files.sort();
   const read = (file: string) => readFileSync(join(root, file), "utf8");
   const tokens = new Set<string>();

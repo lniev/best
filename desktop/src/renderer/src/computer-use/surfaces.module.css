@@ -49,7 +49,7 @@
 .statusDot[data-tone="error"] { background: var(--ev-danger); }
 .phase {
   color: var(--ev-text-primary);
-  font-weight: 600;
+  font-weight: 500;
 }
 .body {
   min-height: 0;
@@ -63,7 +63,6 @@
 }
 .body > * { flex: none; min-width: 0; margin: 0; }
 .activity { flex-wrap: wrap; }
-.activity > bdi:first-child { font-weight: 600; }
 .caption,
 .hint,
 .note {
@@ -113,7 +112,7 @@
   border-radius: var(--ev-radius-row);
 }
 .group { padding-top: var(--ev-space-2); border-top: 1px solid var(--ev-border-default); }
-.group h3 { margin: 0; font: var(--ev-type-control); font-weight: 600; }
+.group h3 { margin: 0; font: var(--ev-type-control); }
 .groupHead { justify-content: space-between; flex-wrap: wrap; }
 .apps, .history { list-style: none; margin: 0; padding: 0; }
 .apps li, .history li {
@@ -137,5 +136,5 @@
 }
 @container computer-pane (width < 205px) {
   .statusDot { display: none; }
-  .phase { font: var(--ev-type-caption); font-weight: 600; }
+  .phase { font: var(--ev-type-caption); font-weight: 500; }
 }

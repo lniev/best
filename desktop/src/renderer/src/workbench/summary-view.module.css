@@ -220,7 +220,7 @@ button.row:hover {
 }
 .block h4 {
   font: var(--ev-type-caption);
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ev-text-secondary);
 }
 .block pre {

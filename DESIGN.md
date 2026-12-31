@@ -1,4 +1,4 @@
-# Everon 设计规范 1.11
+# Everon 设计规范 1.12
 
 适用于 Web 和桌面端共用的 AI 工作台。设计时先回答三个问题。用户现在关注什么？下一步能做什么？哪些信息可以等到用户展开时再看？
 
@@ -18,6 +18,8 @@
 切换到[「聊天」](packages/workspace/src/_components/settings/chat-preview.tsx)，用自适应和 360 px 两种宽度对比同一条消息。展开执行过程，检查成功项与失败项。添加示例附件，用 Shift + Enter 换行，按 Enter 发送。执行中再次发送会排队，能移除单条消息。「完成示例」推进到下一条，停止会清空示例队列。切换执行状态可单独检查等待审批、已停止和失败。
 
 在[「导航与面板」](packages/workspace/src/_components/settings/navigation-preview.tsx)中试用工作台。搜索「工具栏」、清空搜索、折叠项目、置顶会话或新建对话。进入「执行进度」后按 Esc，焦点应回到打开面板的按钮。切换到 520 px 检查双栏，360 px 下依次打开列表、会话和右栏。示例中的项目仅用于演示布局。
+
+依次选择「优化图表筛选」、工具栏会话和「梳理项目结构」，分别检查双文件、单文件和多文件的[变更摘要](packages/workspace/src/_components/settings/turn-change-preview.tsx)。第一条应显示新增 15 行、删除 14 行。点击文件查看示例差异，按 Esc 返回原文件行。第三条有五个同名文件，展开后可按目录区分。试用撤销只改变当前示例，点击「重置预览」可复原。
 
 在[「管理页面」](packages/workspace/src/_components/settings/management-preview.tsx)中，停用「文档助手」，切到「应用」检查同一条记录的状态。点击名称打开抽屉，清空名称检查错误提示，再改名保存。通过「浏览目录」搜索「资料搜索」，检查是否切到 MCP。切换到「通用设置」和「Agent 管理」检查外观选项、模型展开和按钮反馈。重置预览可恢复所有示例。
 
@@ -89,6 +91,18 @@ Web 的 [globals.css](web/src/app/globals.css) 与桌面 [styles.css](desktop/sr
 主要按钮的底色和文字必须成对使用 `--ev-action-primary`、`--ev-action-on-primary`。分隔线可以弱，辨认输入控件所需的轮廓要更清楚。普通字号文字与实际背景的对比度目标至少 4.5∶1，必要的控件边界及焦点提示至少 3∶1。半透明色按叠加后的结果验证。文字、图标和形状共同表达状态。
 
 ### 字体与尺寸
+
+Web 和桌面端的界面只使用 **400、500、600**。先选文字角色，搭配留白、颜色与底色区分层级。同级项目切换选中状态时保持原字重，避免标题宽度跳动。
+
+| 字重 | 适用场景 | Tailwind |
+| --- | --- | --- |
+| 400 常规 | 正文、会话名称、文件名与目录、变更摘要、执行提示、时间和行数 | `font-normal` |
+| 500 中等 | 项目名、按钮、菜单、标签、表头及辅助分组标题 | `font-medium` |
+| 600 半粗 | 页面与区块标题、明确强调的文字、Markdown 粗体 | `font-semibold` |
+
+不同平台的系统字体可能把多个 CSS 字重映射到同一字形。共享排版样式设置 `font-synthesis-weight: none`，避免浏览器额外加粗。使用 `strong` 和 `b` 时默认采用 600，避免在已有强调上叠加相对字重。内置终端的普通字与 ANSI 粗体分别为 400 和 600。网页内容、用户文件和独立的第三方文档保留自身排版。
+
+「设计规范 → 视觉检查」中输入中英文或长文件名，可用同一字号对比三档字重。各预览下方的「文字层级」读取字号、行高和 CSS 计算字重。判断实际字体仍需查看宿主使用的字体及屏幕渲染效果。
 
 | 角色 | 令牌后缀（前缀为 `--ev-type-`） | 字号 / 行高 / 字重 |
 | --- | --- | --- |
@@ -169,6 +183,14 @@ Web 的 [globals.css](web/src/app/globals.css) 与桌面 [styles.css](desktop/sr
 
 验收时至少检查一次主侧并排、一次窄栏和一次临时聊天。使用部分失败、空内容、长中文、长代码、带附件及执行中继续输入的例子。确认只有失败的计数与明细标红，审批、停止、移出队列均不会意外提交表单。
 
+### 本轮文件变更
+
+聊天中的[变更摘要](packages/workspace/src/_components/tools/turn-change-summary.tsx)由共享工作台展示。[桌面适配层](desktop/src/renderer/src/agent/turn-change-card.tsx)在任务结束后提供文件、可查看的差异和撤销权限。主聊天与侧边聊天使用同一组件。云端消息带有 `file_changes` 时按契约只读展示文件列表，不通过消息中的标识访问本机文件。预览页用内存中的样例，不接入本机操作。
+
+- 单个文件只显示一行。多文件标题展示去重后的文件数、总增删行数和比例条，最初列出前三个文件，其余可展开。每行优先展示文件名，目录用次要文字，行数靠右对齐。空间不足时收起比例条和普通目录，同名文件保留目录，悬停可看完整路径。
+- 按完整路径分组，合计包含折叠文件。只有每个文件都具备可解析的单文件净差异且记录完整时才显示总数。旧记录的多次写入保留编辑次数。缺少差异、部分撤销和已撤销的记录保留相应状态，不能当作零行变更。
+- 有差异时可点标题或文件行打开审阅。允许撤销时，鼠标悬停或键盘聚焦显示撤销按钮，触屏始终可见。只读或不可撤销时不提供该操作。撤销沿用本机确认、项目权限和文件版本核对。
+
 ### 聊天选择器与消息定位
 
 模型、技能、权限、用量和定位组件位于 [工作区聊天组件](packages/workspace/src/chat/_components)。主聊天和侧边聊天共用控件。列表由宿主提供，隐藏不支持的能力，刷新时保留可用选项。弹层遵循当前主题和密度，限制在可用窗口内。窄栏优先收纳装饰和次要文字，保留入口及可访问名称。
@@ -190,7 +212,7 @@ Web 的 [globals.css](web/src/app/globals.css) 与桌面 [styles.css](desktop/sr
 | --- | --- | --- |
 | 左侧导航 | [WorkspaceRail](packages/workspace/src/_components/workspace-rail.tsx) | 从上到下依次为会话、今日工作台、资料空间、插件，账号入口在底部。上下方向键和 Home、End 移动焦点，Enter 或空格进入。未登录时由宿主处理登录提示。 |
 | 对话侧栏 | [ConversationSidebar、SidebarSearch、ConversationHeading](packages/workspace/src/chat/_components/conversation-sidebar.tsx) | 新对话、临时聊天、搜索和列表按相同顺序组织。搜索框支持输入法，Esc 优先清空搜索。桌面项目查询保留在本机，主动选择「搜索云端消息正文」才将该查询发给云端。 |
-| 项目与会话 | [SidebarHeading、SidebarRow](packages/workspace/src/_components/sidebar-list.tsx) | 普通行高 28px，触控抽屉使用宽松密度。项目下普通会话缩进 16px，折叠箭头使用这段留白。一级分支再缩进 16px，窄栏分支可缩至 8px。当前会话高亮，折叠项目可以标出包含当前会话。长标题截断，全文保留在标题提示中。行选择与更多按钮并列，悬停或键盘聚焦时显示操作。保留右键、Shift+F10、Esc 还焦和虚拟列表定位。 |
+| 项目与会话 | [SidebarHeading、SidebarRow](packages/workspace/src/_components/sidebar-list.tsx) | 紧凑行高 28px，触控抽屉使用宽松密度。项目下普通会话缩进 16px，折叠箭头使用这段留白。一级分支再缩进 16px，窄栏分支可缩至 8px。项目名 500，会话名始终 400。通过底色、文字颜色和当前页语义标出选中项，折叠项目可标出包含当前会话。长标题截断，全文保留在标题提示中。行选择与更多按钮并列，悬停或键盘聚焦时显示操作。保留右键、Shift+F10、Esc 还焦和虚拟列表定位。 |
 | 左侧分隔条 | [SidebarDivider](packages/workspace/src/chat/_components/sidebar-divider.tsx) | 常驻栏默认 252px，范围 188–400px，按实际右栏宽度给主区预留空间。支持拖动、左右键微调、Home 和 End 到两端、双击复位。抽屉模式不显示分隔条。 |
 | 右侧工具栏 | [ToolToolbar、ToolTabs、ToolTabButton](packages/workspace/src/_components/tool-panel.tsx) | 标签区可以横滚，收起、关闭等必要操作保留。方向键和 Home、End 切换标签。窗口缩放后当前项保持可见，普通滚动不抢回位置。桌面工具区不足 520px 时，无痕页、分屏、最大化等入口收进「更多工具操作」。 |
 | 右侧面板 | [InspectorHeader](packages/workspace/src/chat/_components/inspector-header.tsx)、[ToolPanel、PanelFacts、PanelSteps](packages/workspace/src/_components/tool-panel.tsx) | 摘要、执行进度共用布局。Web 工作区内部宽度小于 980px 时以抽屉显示，收起再打开保留标签选择。桌面按项目能力提供文件、变更、浏览器等工具，各自负责实际内容和授权。 |
@@ -300,7 +322,8 @@ Web 和桌面端通过同一组控件呈现从「添加附件」到「打开产�
 
 在仓库根目录运行 `pnpm run design:check`。工作台的 `lint` 也执行同一检查。发现问题时输出文件、行号、规则和建议，并以非零状态退出。检查只读，不自动改写文件。[规则](packages/workspace/scripts/design-rules.ts)与[回归用例](packages/workspace/test/unit/scripts/design-rules.spec.ts)一起维护。
 
-- 范围包括 `packages/ui/src`、`packages/workspace/src`、`web/src` 和 `desktop/src/renderer`。两个主窗口都先引入 Tailwind，再引入共享工作台样式。独立工具窗口只载入所需主题。
+- 范围包括 `packages/ui/src`、`packages/workspace/src`、`web/src`、`desktop/src/renderer` 以及 `desktop/src/preload` 的 CSS 与 HTML。两个主窗口都先引入 Tailwind，再引入共享工作台样式。独立工具窗口只载入所需主题。
+- `weight` 规则检查静态的 CSS 字重、字体简写、文字令牌、可变字体的 `wght`、内联样式、Tailwind 字重类及终端字重配置。数值只允许 400、500、600。避免 `bold`、`bolder`、`lighter` 和其他字重值。运行时生成的样式还要通过实际界面核对。
 - PostCSS 检查样式表及 HTML 内的 style 块。TypeScript 解析 JSX、静态字符串和模板片段。查找旧变量、未定义令牌、越层使用基础色、常见硬编码颜色、同一规则内重复声明及绕开共享控件的写法。图标按钮显式标注可访问名称。
 - 文件、单选、多选等保留原生语义。日期选择、只写凭据、消息刻度、搜索候选、抽屉及需要宿主交接的弹窗按用途保留。品牌矢量图按指定素材识别。特殊情况在规则中限定文件和具体写法，写明原因并补测试，禁止整目录忽略或用存量总数抵消新增问题。
 - 运行时拼接、第三方渲染、半透明叠层及原生窗口仍需实际检查。预览测量只针对可解析的不透明 sRGB 样本，无法判定的组合显示「需复核」。检查遮挡、滚动、点击区域和文字截断时使用真实窗口。

@@ -248,7 +248,6 @@
   color: var(--ev-text-secondary);
   overflow-wrap: anywhere;
 }
-.suggestion[aria-selected="true"] bdi:first-child { font-weight: 600; }
 .popover {
   position: absolute;
   z-index: 30;
@@ -301,7 +300,7 @@
   padding-inline: var(--ev-space-1);
   gap: var(--ev-space-1);
 }
-.menuSubHead strong { flex: 1; font-weight: 600; }
+.menuSubHead strong { flex: 1; font-weight: 500; }
 .menuList {
   width: 100%;
   margin: 0;

@@ -107,7 +107,6 @@
 .filters button[aria-pressed="true"] {
   color: var(--ev-text-primary);
   background: var(--ev-surface-selected);
-  font-weight: 600;
 }
 .badge,
 .notice { --tone: var(--ev-text-secondary); }

@@ -21,7 +21,7 @@
   min-height: var(--ev-icon-button-size);
   padding: 0;
   font: inherit;
-  font-weight: 550;
+  font-weight: 500;
 }
 .datePicker {
   gap: var(--ev-space-1);

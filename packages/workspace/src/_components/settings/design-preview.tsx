@@ -171,6 +171,15 @@ function PreviewSize() {
 }
 
 function Reference() {
+  const types = useRef<HTMLDivElement>(null);
+  const [metrics, setMetrics] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (!types.current) return;
+    setMetrics(Array.from(types.current.querySelectorAll("[data-font-role]"), node => {
+      const { fontSize, lineHeight, fontWeight } = getComputedStyle(node);
+      return `${fontSize} / ${lineHeight} · ${fontWeight}`;
+    }));
+  }, []);
   return (
     <div className={styles.reference}>
       <h2>语义色彩</h2>
@@ -192,12 +201,16 @@ function Reference() {
         <code>--ev-avatar-1 … 8</code>
       </div>
       <h2>文字层级</h2>
-      {typography.map(([label, token]) => (
-        <div key={token} className={styles.type}>
-          <span style={{ font: `var(--ev-type-${token})` }}>{label}</span>
-          <code>--ev-type-{token}</code>
-        </div>
-      ))}
+      <p className={styles.quiet}>字号 / 行高 · CSS 字重。正文 400，控件 500，标题 600。</p>
+      <div ref={types}>
+        {typography.map(([label, token], index) => (
+          <div key={token} className={styles.type}>
+            <span data-font-role={token} style={{ font: `var(--ev-type-${token})` }}>{label}</span>
+            <span className={styles.metrics}>{metrics[index]}</span>
+            <code>--ev-type-{token}</code>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

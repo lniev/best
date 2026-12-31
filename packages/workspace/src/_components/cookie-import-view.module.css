@@ -31,7 +31,6 @@
   flex-wrap: wrap;
 }
 .scope button { padding-inline: var(--ev-space-2); }
-.scope [aria-pressed="true"] { font-weight: 600; }
 .field .search { width: 100%; }
 .sites {
   overflow: auto;

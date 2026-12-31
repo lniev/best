@@ -35,7 +35,12 @@ function contrast(element: HTMLElement) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-const example = "审核工作区中的长文件名与键盘操作";
+const example = "查看当前分支 · Everon";
+const weights = [
+  ["400", "正文、会话和文件名", "body"],
+  ["500", "项目名、按钮和标签", "control"],
+  ["600", "标题和重点文字", "section"],
+] as const;
 export function VisualCheck({ light }: { light: boolean }) {
   const list = useRef<HTMLDListElement>(null);
   const [ratios, setRatios] = useState<(number | null)[]>([]);
@@ -72,8 +77,8 @@ export function VisualCheck({ light }: { light: boolean }) {
           );
         })}
       </dl>
-      <h2>键盘与窄屏</h2>
-      <p>按 Tab 检查焦点顺序。清空标题试试禁用状态，缩窄预览检查长文本换行。</p>
+      <h2>字重与窄屏</h2>
+      <p>同一段文字以 13px 展示三档字重。可输入中英文或长文件名，按 Tab 检查焦点顺序。</p>
       <div className={styles.controls}>
         <Input aria-label="检查标题" value={text} onChange={event => {
           setText(event.target.value);
@@ -85,6 +90,17 @@ export function VisualCheck({ light }: { light: boolean }) {
         </IconButton>
       </div>
       <p role="status">{saved ? "已应用 · " : ""}{text.trim() || "请输入标题"}</p>
+      <div className={styles.weights} aria-label="字重对比" role="group">
+        {weights.map(([weight, usage, token]) => (
+          <div key={weight}>
+            <span>{weight} · {usage}</span>
+            <bdi data-weight={weight}
+              style={{ font: `var(--ev-type-${token})`, fontSize: "13px", lineHeight: "20px" }}>
+              {text.trim() || example}
+            </bdi>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

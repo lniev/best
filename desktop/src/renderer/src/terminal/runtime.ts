@@ -214,6 +214,8 @@ export function mountTerminal(
         scrollback: 3000,
         fontFamily: type.fontFamily,
         fontSize: Number.parseFloat(type.fontSize),
+        fontWeight: 400,
+        fontWeightBold: 600,
         // xterm applies this ratio to measured cell height, not font size.
         lineHeight: 1.35,
         cursorBlink: true,

@@ -126,7 +126,7 @@
   color: var(--ev-avatar-ink);
   background: var(--ev-avatar-surface);
   font: var(--ev-type-caption);
-  font-weight: 550;
+  font-weight: 500;
 }
 .placeholder {
   background: var(--ev-surface-selected);
@@ -144,7 +144,7 @@
   display: block;
   padding: 8px 10px;
   overflow-wrap: anywhere;
-  font-weight: 550;
+  font-weight: 500;
   border-bottom: 1px solid var(--ev-border-default);
 }
 .account p {
@@ -236,7 +236,6 @@
   align-items: center;
   gap: 7px;
   font-size: 15px;
-  font-weight: 650;
   color: var(--ev-text-primary);
   user-select: none;
 }
