@@ -154,7 +154,9 @@ export function catalogInputStamp(id: Agent, env: NodeJS.ProcessEnv = {}, home?:
       ...(id === 'kimi' ? kimiCredentials(root) : []),
     ] : directory ? identity(directory) : 'missing'
     const variables = keys.map(key => env[key] === undefined ? null : digest(env[key]!))
-    return digest(JSON.stringify([id, root, variables, files]))
+    // Re-probe Claude catalogs saved before [1m] routes and picker labels were retained.
+    const source = id === 'claude' ? 'claude:v2' : id
+    return digest(JSON.stringify([source, root, variables, files]))
   } catch {
     return digest(id + ':unavailable')
   }

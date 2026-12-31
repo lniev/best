@@ -40,7 +40,8 @@ const modelId = z
   .string()
   .min(1)
   .max(160)
-  .regex(/^[a-zA-Z0-9_./:@+-]+$/);
+  // Claude Code includes the context suffix in the selectable model ID.
+  .regex(/^[a-zA-Z0-9_./:@+-]+(?:\[1[mM]\])?$/);
 export const localAgentChoiceSchema = z.strictObject({
   conversationId: id,
   agentId: agentId.exclude(['best-local']),

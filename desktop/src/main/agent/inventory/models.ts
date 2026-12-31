@@ -87,6 +87,7 @@ export async function listCodexModelPages(
 // Orca claude-model-list-probe.ts keeps both aliases and their resolved ids.
 export function listedClaudeModels(values: unknown[]): Models {
   const models = new Map<string, Row>()
+  const explicit = new Set<string>()
   for (const value of values) {
     const row = readRecord(value)
     if (row.disabled === true) continue
@@ -95,9 +96,16 @@ export function listedClaudeModels(values: unknown[]): Models {
     const name = readString(row, 'displayName')
     // Orca claude-structured-model-catalog.ts. The CLI's "default" alias
     // describes its resolved model, including supported effort levels.
-    for (const candidate of [listed(resolved, resolved), listed(id, name)]) {
+    for (const candidate of [resolved !== id && listed(resolved, resolved), listed(id, name)]) {
       if (!candidate) continue
       const model = models.get(candidate.id) ?? candidate
+      // A default/alias may have prefilled this ID. Keep its capabilities,
+      // but take the first explicit picker's label and position.
+      if (candidate.id === id && !explicit.has(id)) {
+        explicit.add(id)
+        model.name = candidate.name
+        models.delete(id)
+      }
       if (id === 'default' || row.isDefault === true) model.isDefault = true
       if (row.supportsEffort === false) model.efforts = []
       if (row.supportsEffort === true && Array.isArray(row.supportedEffortLevels))

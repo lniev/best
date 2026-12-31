@@ -10,7 +10,10 @@ afterEach(() => {
   for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-function fixture() {
+function fixture(claudeModels: unknown[] = [
+  { value: 'sonnet', displayName: 'Sonnet' },
+  { value: 'blocked', disabled: true },
+]) {
   const root = mkdtempSync(join(tmpdir(), 'best-inventory-'))
   temporary.push(root)
   const paths = {
@@ -42,9 +45,7 @@ function fixture() {
           || !JSON.parse(args[args.indexOf('--settings')+1]).disableAllHooks
           || request.request.subtype !== 'list_models') process.exit(1)
         console.log(JSON.stringify({type:'control_response',response:{
-          subtype:'success',request_id:request.request_id,response:{models:[
-            {value:'sonnet',displayName:'Sonnet'}, {value:'blocked',disabled:true}
-          ]}
+          subtype:'success',request_id:request.request_id,response:{models:${JSON.stringify(claudeModels)}}
         }}))
       } else if (name === 'codex' && args.join(' ') === 'app-server') {
         require('node:readline').createInterface({input:process.stdin}).on('line', line=>{
@@ -66,6 +67,27 @@ function fixture() {
   const get = (id: string) => engines.find((engine) => engine.info.id === id)!
   return { root, paths, engines, get }
 }
+
+posix('keeps Claude Code picker order, provider labels and exact CC Switch routes including the native default', async () => {
+  const routes = [
+    { id: 'ccs-claude-moda--kimi-k3.1-pro[1m]', name: 'kimi-k3.1-pro（moda）' },
+    { id: 'ccs-claude-moda--kimi-k2.6', name: 'kimi-k2.6（moda）' },
+    { id: 'ccs-claude-moda--glm-5.3-flash[1m]', name: 'glm-5.3-flash（moda）' },
+    { id: 'ccs-claude-moda--deepseek-v4-flash[1m]', name: 'deepseek-v4-flash（moda）' },
+    { id: 'ccs-claude-ds--deepseek-flash[1m]', name: 'deepseek-flash（ds）' },
+  ]
+  const last = routes.at(-1)!
+  const { root, get } = fixture([
+    { value: 'default', resolvedModel: last.id, displayName: 'Default', supportsEffort: true, supportedEffortLevels: ['high'] },
+    ...routes.map(({ id, name }) => ({ value: id, resolvedModel: id, displayName: name })),
+    { value: last.id, displayName: 'duplicate' },
+    { value: 'bad[1m]extra' },
+  ])
+  expect(await get('claude').models!(root, AbortSignal.timeout(4000))).toEqual([
+    ...routes.slice(0, -1),
+    { ...last, isDefault: true, efforts: ['high'] },
+  ])
+})
 
 posix(
   'lists missing presets without execution and probes only fixed CLI arguments without exposing identity',

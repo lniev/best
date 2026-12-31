@@ -309,7 +309,7 @@ it.each(['wrong-model', 'reset-unknown'])(
   },
 )
 
-it.each(['default', 'sonnet'])(
+it.each(['default', 'sonnet', 'ccs-claude-ds--deepseek-flash[1m]'])(
   'waits for Claude to accept the model on the resumed session (%s)',
   async (modelId) => {
     const { program, turn } = fixture('claude', true)

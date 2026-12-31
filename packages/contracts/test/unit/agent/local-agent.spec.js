@@ -24,6 +24,22 @@ test('Codex writer checks accept only local IDs and expose no native identifiers
   assert.equal(codexThreadStateSchema.safeParse({ state: 'busy', pid: 123 }).success, false);
 });
 
+test('local Claude routes retain the context suffix in selections, turns and snapshots', () => {
+  const agentId = 'claude';
+  const modelId = 'ccs-claude-moda--kimi-k3.1-pro[1m]';
+  const model = { id: modelId, name: 'kimi-k3.1-pro（moda）' };
+  const agent = { id: agentId, name: 'Claude Code', available: true, resume: true, defaultModelId: modelId, models: [model] };
+  const snapshot = { userId: 1, revision: 1, agents: [agent], projects: [], tasks: [] };
+  assert.deepEqual(localSnapshotSchema.parse(snapshot), snapshot);
+  const start = { op: 'start', projectId: crypto.randomUUID(), taskId: crypto.randomUUID(), agentId, modelId, prompt: 'hi' };
+  for (const command of [start, { ...start, side: true }, { op: 'defaultModel', agentId, modelId }])
+    assert.deepEqual(localCommandSchema.parse(command), command);
+  const id = localTaskSchema.shape.modelId;
+  assert.equal(id.parse('sonnet[1M]'), 'sonnet[1M]');
+  for (const invalid of ['[1m]', 'm[1m]x', 'm[1m][1m]', 'm[other]', 'm[1m', 'm[]', 'm [1m]', 'm[1m]\n', 'm'.repeat(157) + '[1m]'])
+    assert.equal(id.safeParse(invalid).success, false);
+});
+
 test('file and search groups carry only short turn-local identifiers', () => {
   const check = (action, groupKey) => localStreamChangeSchema.safeParse({
     taskId: crypto.randomUUID(), from: 0,
