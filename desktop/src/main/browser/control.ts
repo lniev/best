@@ -25,6 +25,7 @@ type Grant = {
   popup?: string
   cleanups: (() => void)[]
   clearTicket?: () => void
+  importAbort?: AbortController
 }
 
 const DOWNLOAD_TICKET_MS = 1200
@@ -109,6 +110,7 @@ const labels: Record<BrowserAction['op'], string> = {
   help: '浏览器用法',
   batch: '批量操作',
   form: '填写并核对表单',
+  import: '请求导入 Cookie',
 }
 
 export function createControl(
@@ -119,6 +121,7 @@ export function createControl(
   sendNotice: (pageId: string, message: string) => void,
   acceptUrl: (url: string) => string | undefined,
   tabs: BrowserTabs,
+  importCookies?: (turn: BrowserTurn, pageId: string, source: string | undefined, signal: AbortSignal) => Promise<string>,
 ): BrowserBackend & {
   takeover(id: string): void
   dispatching(id?: string): boolean
@@ -167,6 +170,7 @@ export function createControl(
 
   function release(grant: Grant | undefined) {
     if (!grant) return
+    grant.importAbort?.abort()
     if (grants.get(grant.turn) === grant) grants.delete(grant.turn)
     if (byPage.get(grant.pageId) === grant) byPage.delete(grant.pageId)
     grant.restoreScheduling?.()
@@ -227,6 +231,7 @@ export function createControl(
     grant.cleanups.push(() => turn.signal.removeEventListener('abort', onAbort))
 
     const reset = () => {
+      grant.importAbort?.abort()
       if (!wc.isDestroyed()) grant.harness.reset()
       else release(grant)
     }
@@ -312,6 +317,9 @@ export function createControl(
     const created = new Set<string>()
     const life = new AbortController()
     const signal = AbortSignal.any([turn.signal, life.signal])
+    // The per-turn queue runs one action at a time. Never apply a request
+    // cancellation to the next action or the whole conversation.
+    let importRequest: AbortSignal | undefined
     let tail = Promise.resolve()
     const list = () => tabs.list(projectId)
     const dispose = () => {
@@ -334,7 +342,7 @@ export function createControl(
     function valid(raw?: string, base?: string) {
       const url = raw && URL.parse(raw.trim(), base)
       const accepted = url && acceptUrl(url.href)
-      if (!accepted) throw new BrowserError('请使用有效的 HTTP(S) 网址，不能访问 Best 内部页面。')
+      if (!accepted) throw new BrowserError('请使用有效的 HTTP(S) 网址，不能访问 Everon 内部页面。')
       return accepted
     }
     async function ready(id: string) {
@@ -434,6 +442,24 @@ export function createControl(
       const grant = await acquire(selected)
       const { wc } = grant
       if (options?.compact || op === 'wait') interactiveScheduling(grant)
+      if (op === 'import') {
+        writable()
+        if (!importCookies) throw new BrowserError('当前环境不支持由 Agent 请求导入 Cookie。')
+        if (turn.remote) throw new BrowserError('远程任务不能请求读取本机浏览器 Cookie。')
+        if (grants.get(turn) !== grant || wc.isDestroyed() || lookup(grant.pageId) !== wc)
+          throw new BrowserError('网页控制已失效。')
+        const page = new AbortController()
+        grant.importAbort = page
+        const live = AbortSignal.any([signal, page.signal, ...(importRequest ? [importRequest] : [])])
+        try {
+          if (live.aborted) throw new BrowserError('网页导入请求已失效。')
+          const result = await importCookies(turn, grant.pageId, action.text, live)
+          if (live.aborted) throw new BrowserError('网页导入请求已失效。')
+          return result
+        } finally {
+          grant.importAbort = undefined
+        }
+      }
       if (op === 'diagnostics') return diagnosticText(grant)
       if (op === 'network') {
         const active = (await grant.harness.connect()).network()
@@ -498,12 +524,13 @@ export function createControl(
     )
     return {
       dispose,
-      execute(raw) {
+      execute(raw, requestSignal) {
         const action = browserActionSchema.parse(raw)
         const known = grants.get(turn)
         const seen = known?.harness.version
         const run = async () => {
           current()
+          if (action.op === 'import' && requestSignal?.aborted) throw new BrowserError('网页导入请求已失效。')
           // Do not carry a queued write across a page switch or a new document.
           if (
             known &&
@@ -516,6 +543,7 @@ export function createControl(
             turn.emit('progress', '浏览器 · ' + labels[action.op], { id, action: 'tool', state })
           progress('running')
           try {
+            if (action.op === 'import') importRequest = requestSignal
             const result = await automation.execute(action)
             current()
             progress('completed')
@@ -526,6 +554,7 @@ export function createControl(
             if (error instanceof AutomationError) throw new BrowserError(error.message)
             throw new BrowserError('操作未完成，请先重新读取页面，勿重复提交。')
           } finally {
+            importRequest = undefined
             grants.get(turn)?.restoreScheduling?.()
           }
         }

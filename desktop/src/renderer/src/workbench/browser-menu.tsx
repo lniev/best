@@ -6,7 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Cloud,
+  CloudOff,
   Copy,
+  Cookie,
   Download,
   ExternalLink,
   MessageSquarePlus,
@@ -14,6 +17,7 @@ import {
   MousePointerSquareDashed,
   Plus,
   Puzzle,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Search,
@@ -32,7 +36,10 @@ export type Library = NonNullable<import("@best/desktop-sdk").SidebarBrowserStat
 export type Entry = Library["history"][number];
 export type Download = Library["downloads"][number];
 export type Proxy = Library["proxy"];
-export type MenuPanel = "main" | "history" | "bookmarks" | "downloads";
+export type MenuPanel = "main" | "history" | "bookmarks" | "downloads" | "browsers";
+export type CookieImportStatus = NonNullable<
+  import("@best/desktop-sdk").SidebarBrowserState["cookieImport"]
+>;
 
 function hostOf(url: string) {
   try {
@@ -97,6 +104,7 @@ type Props = {
   picking?: boolean;
   onPick?(): void;
   onReview?(): void;
+  returnToChat?: boolean;
   reviewActive?: boolean;
   reviewDisabled?: boolean;
   onNewPrivate?(): void;
@@ -105,12 +113,21 @@ type Props = {
   onHardReload(): void;
   onDevTools(): void;
   onOpenExternal(): void;
+  browserPicker?: ReactNode;
   onCopyUrl?(clipboard?: Clipboard): void;
+  onShare?(): void;
+  sharing?: boolean;
   onDebug?(): void;
   debugging?: boolean;
+  onClosePage?(): void;
+  canClosePage?: boolean;
   onExtensions?(): void;
   onSettings?(): void;
   onCommand(op: "library" | "clearHistory"): void;
+  cookieImport?: CookieImportStatus | null;
+  cookieBusy?: boolean;
+  onImportCookies?(): void;
+  onRefreshCookies?(): void;
   onDownload(d: Download, action: "cancel" | "show" | "remove"): void;
   onOpen(url: string): void;
   onRemoveBookmark(url: string): void;
@@ -125,10 +142,12 @@ export function BrowserMenu(props: Props) {
     canDevTools, committedUrl, showPick, canPick, picking, onPick, onReview, reviewActive,
     reviewDisabled, onNewPrivate, onFind, onZoom, onHardReload, onDevTools, onOpenExternal,
     onExtensions, onSettings, onCommand, onDownload, onOpen, onRemoveBookmark, onClose,
-    onRetry, error, onCopyUrl, onDebug, debugging,
+    onRetry, error, browserPicker, onCopyUrl, onShare, sharing, onDebug, debugging,
+    onClosePage, canClosePage, cookieImport, cookieBusy, onImportCookies, onRefreshCookies, returnToChat,
   } = props;
   const [selected, setPanel] = useState<MenuPanel>(initialPanel);
-  const panel = privateMode ? "main" : selected;
+  const canChooseBrowser = !privateMode && !!committedUrl && !!browserPicker;
+  const panel = privateMode || (selected === "browsers" && !canChooseBrowser) ? "main" : selected;
   const ref = useRef<HTMLDivElement>(null);
   const previous = useRef<MenuPanel>("main");
   const polling = library?.downloads.some((d) => d.status === "progress") ?? false;
@@ -214,8 +233,9 @@ export function BrowserMenu(props: Props) {
   const zoomPct = zoomText(zoom);
   const canZoomIn = canZoom && zoom < 5 - 0.001;
   const canZoomOut = canZoom && zoom > 0.25 + 0.001;
-  const hasPageTools = (!privateMode && (onNewPrivate || onReview)) || (showPick && onPick);
-  const title = panel === "history" ? "历史记录" : panel === "bookmarks" ? "收藏夹" : "下载";
+  const hasPageTools = (!privateMode && (onNewPrivate || onReview || onShare)) || (showPick && onPick);
+  const title = panel === "browsers" ? "选择浏览器打开"
+    : panel === "history" ? "历史记录" : panel === "bookmarks" ? "收藏夹" : "下载";
 
   return (
     <div
@@ -230,6 +250,25 @@ export function BrowserMenu(props: Props) {
     >
       {panel === "main" ? (
         <>
+          {!privateMode && onImportCookies && (
+            <>
+              <MenuItem
+                icon={Cookie}
+                label="导入浏览器 Cookie…"
+                disabled={!!cookieBusy}
+                onClick={run(onImportCookies)}
+              />
+              {cookieImport && onRefreshCookies && (
+                <MenuItem
+                  icon={RefreshCw}
+                  label={`从 ${cookieImport.source.label}（${cookieImport.source.profileName}）刷新`}
+                  disabled={!!cookieBusy}
+                  onClick={run(onRefreshCookies)}
+                />
+              )}
+              <div className={styles.menuSep} role="separator" />
+            </>
+          )}
           {onCopyUrl && (
             <MenuItem
               icon={Copy}
@@ -243,22 +282,39 @@ export function BrowserMenu(props: Props) {
               }}
             />
           )}
-          <MenuItem
-            icon={ExternalLink}
-            label="在默认浏览器中打开"
-            disabled={!committedUrl}
-            onClick={run(onOpenExternal)}
-          />
+          {canChooseBrowser ? (
+            <MenuItem
+              icon={ExternalLink}
+              label="选择浏览器打开"
+              submenu="browsers"
+              onClick={() => setPanel("browsers")}
+            />
+          ) : (
+            <MenuItem
+              icon={ExternalLink}
+              label="在默认浏览器中打开"
+              disabled={!committedUrl}
+              onClick={run(onOpenExternal)}
+            />
+          )}
           <div className={styles.menuSep} role="separator" />
           {hasPageTools && (
             <>
               {!privateMode && onNewPrivate && (
                 <MenuItem icon={Shield} label="新建无痕页" onClick={run(onNewPrivate)} />
               )}
+              {!privateMode && onShare && (
+                <MenuItem
+                  icon={sharing ? CloudOff : Cloud}
+                  label={returnToChat ? "移回主窗口后设置共享" : sharing ? "停止共享内置浏览器" : "向 Everon Cloud 共享工作区网页"}
+                  disabled={!sharing && !committedUrl}
+                  onClick={run(onShare)}
+                />
+              )}
               {showPick && onPick && (
                 <MenuItem
                   icon={MousePointerSquareDashed}
-                  label={picking ? "取消选取网页元素" : "选择网页元素"}
+                  label={returnToChat ? "移回主窗口后选择网页元素" : picking ? "取消选取网页元素" : "选择网页元素"}
                   disabled={!canPick && !picking}
                   onClick={run(onPick)}
                 />
@@ -266,7 +322,7 @@ export function BrowserMenu(props: Props) {
               {!privateMode && onReview && (
                 <MenuItem
                   icon={MessageSquarePlus}
-                  label={reviewActive ? "取消选取修改元素" : "提出修改要求"}
+                  label={returnToChat ? "移回主窗口后提出修改要求" : reviewActive ? "取消选取修改元素" : "提出修改要求"}
                   disabled={reviewDisabled && !reviewActive}
                   onClick={run(onReview)}
                 />
@@ -395,6 +451,14 @@ export function BrowserMenu(props: Props) {
               />
             </>
           )}
+          {onClosePage && (
+            <MenuItem
+              icon={X}
+              label="关闭当前页"
+              disabled={!canClosePage}
+              onClick={run(onClosePage)}
+            />
+          )}
         </>
       ) : (
         <>
@@ -421,7 +485,7 @@ export function BrowserMenu(props: Props) {
             )}
           </div>
           <div className={styles.menuSep} role="separator" />
-          {error ? (
+          {panel === "browsers" ? browserPicker : error ? (
             <p role="alert" className={styles.menuError}>
               无法读取浏览器数据。
               <Button variant="ghost" type="button" onClick={onRetry}>重试</Button>

@@ -58,7 +58,7 @@ export class AgentSettings {
   }
 
   installed(id: Id) {
-    ensure(id !== 'best-local', 'Best Local 已下线，仅可查看历史会话')
+    ensure(id !== 'best-local', 'Everon Local 已下线，仅可查看历史会话')
     const engine = this.find(id)
     ensure(engine, '未知的 Agent')
     return engine
@@ -70,7 +70,7 @@ export class AgentSettings {
   }
 
   require(id: Id) {
-    ensure(id !== 'best-local', 'Best Local 已下线，仅可查看历史会话')
+    ensure(id !== 'best-local', 'Everon Local 已下线，仅可查看历史会话')
     const engine = this.available(id)
     ensure(engine, this.enabled(id) ? '该 Agent 不可用，请检查安装和配置' : '该 Agent 已停用，请先启用')
     return engine
@@ -105,6 +105,7 @@ export class AgentSettings {
       ...catalog,
       autoCompact: this.autoCompact(info.id),
       ...(retired && { modelsLoaded: false }),
+      ...(enabled && info.available && this.catalogs.rechecking(engine) && { modelsRefreshing: true as const }),
       enabled,
       available: enabled && info.available,
       reason: enabled ? info.reason : '已停用，可在 Agent 管理中重新启用',
@@ -131,7 +132,7 @@ export class AgentSettings {
       next.defaultAgentId = id
     } else if (command.op === 'setAutoCompact') {
       this.installed(command.agentId)
-      ensure(this.autoCompact(command.agentId) !== undefined, '该 Agent 不支持由 Best 发起压缩')
+      ensure(this.autoCompact(command.agentId) !== undefined, '该 Agent 不支持由 Everon 发起压缩')
       next.autoCompact = { ...next.autoCompact, [command.agentId]: command.enabled }
     } else if (command.op === 'agentEnabled') {
       this.installed(command.agentId)

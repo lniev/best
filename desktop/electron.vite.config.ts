@@ -13,6 +13,7 @@ export default defineConfig({
           'mcp-token-worker': resolve(__dirname, '../packages/mcp-client/dist/token-worker.js'),
           'history-worker': resolve(__dirname, 'src/main/storage/history-worker.ts'),
           'embedding-worker': resolve(__dirname, 'src/main/plugins/code-guide/embedding-worker.ts'),
+          'cookie-import-worker': resolve(__dirname, 'src/main/browser/cookie-import/worker.ts'),
         },
         external: ["node:original-fs", "node-pty", "sharp", "onnxruntime-node"],
         experimental: { attachDebugInfo: "none" },
@@ -59,6 +60,7 @@ export default defineConfig({
           caption: resolve(__dirname, "src/preload/caption.ts"),
           plugins: resolve(__dirname, "src/preload/plugins.ts"),
           agent: resolve(__dirname, "src/preload/agent.ts"),
+          "tab-window": resolve(__dirname, "src/preload/tab-window.ts"),
           "plugin-sdk": resolve(__dirname, "src/preload/plugin-sdk.ts"),
         },
       },
@@ -87,6 +89,14 @@ export default defineConfig({
         config: () => ({ base: "/" }),
       },
     ],
-    build: { minify: true },
+    build: {
+      minify: true,
+      rolldownOptions: {
+        input: {
+          index: resolve(__dirname, "src/renderer/index.html"),
+          "tab-window": resolve(__dirname, "src/renderer/tab-window.html"),
+        },
+      },
+    },
   },
 });

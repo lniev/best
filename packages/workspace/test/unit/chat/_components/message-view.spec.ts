@@ -43,6 +43,11 @@ test("a cloud or temporary reply keeps its progress after the last part until ge
 });
 
 test("an announced activity or delegated task does not get a second generic spinner", () => {
+  const streaming = render({
+    generating: true, status: "generating", streamingText: "正在输出", children: "正在输出",
+  });
+  assert.match(streaming, /正在输出/);
+  assert.doesNotMatch(streaming, /data-reply-progress|data-everon-spinner/);
   const activity = render({
     generating: true, status: "generating", activity: "等待确认", children: null,
   });

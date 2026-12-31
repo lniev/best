@@ -26,6 +26,31 @@ const initial: LocalSnapshot = {
   agents: [],
   tasks: [task],
 };
+
+it("refreshes on every project metadata change and a conversation moving without its text changing", () => {
+  const source = createSidebarSource();
+  const project = {
+    id: "p", name: "Folder", authorized: true, favorite: false, lastOpenedAt: 1, kind: "folder" as const,
+  };
+  source.update({ ...initial, projects: [project] });
+  const reader = source.select("check");
+  reader.get();
+  const notify = vi.fn();
+  reader.subscribe(notify);
+  let row: LocalSnapshot["projects"][number] = project;
+  for (const change of [
+    { workspaceId: "group" }, { workspaceName: "Atlas" }, { position: 1 }, { folderPosition: 2 },
+    { projectless: true as const },
+  ]) {
+    row = { ...row, ...change };
+    source.update({ ...initial, projects: [row] });
+    expect(reader.get()?.snapshot.projects[0]).toEqual(row);
+  }
+  source.update({ ...initial, projects: [row], tasks: [{ ...task, projectId: "other" }] });
+  expect(notify).toHaveBeenCalledTimes(6);
+  expect(reader.get()?.snapshot.tasks[0].projectId).toBe("other");
+  expect(reader.get()?.hits).toEqual(new Set(["c"]));
+});
 function answer(snapshot: LocalSnapshot, from: number, text: string) {
   const batch: LocalStreamBatch = {
     userId: 1,

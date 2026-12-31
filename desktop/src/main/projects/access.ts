@@ -1,5 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, type BigIntStats } from 'node:fs'
-import { homedir, release } from 'node:os'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, type BigIntStats } from 'node:fs'
+import { homedir, release, tmpdir } from 'node:os'
 import { basename, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import type { LocalTask } from '@best/contracts'
 import { AgentError } from '../agent/errors'
@@ -112,6 +112,23 @@ export function createProjectGrant(absolute: string): Project {
       parts.every(part => !part.startsWith('.') && !/\.asar$/i.test(part) && !/[\p{Cc}\p{Cf}:]/u.test(part)),
     '请选择具体的项目文件夹，避开系统目录、隐藏目录及链接',
   )
+  return bindDirectory(root, name)
+}
+
+// Native CLIs require a cwd even for plain conversation. Never use the last
+// project, the user's home, or a path supplied by the renderer as that cwd.
+export function createProjectlessGrant(id: string): Project {
+  requireTool(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+  const root = join(realpathSync.native(tmpdir()), 'everon-chat-' + id)
+  if (!lstatSync(root, { throwIfNoEntry: false })) mkdirSync(root, { mode: 0o700 })
+  const stat = lstatSync(root)
+  requireTool(stat.isDirectory() && realpathSync.native(root) === root &&
+    (!process.getuid || (stat.uid === process.getuid() && (stat.mode & 0o777) === 0o700)),
+    '无项目会话的临时目录不可用')
+  return bindDirectory(root, '无项目')
+}
+
+function bindDirectory(root: string, name: string) {
   const base = directory(root)
   const project = Object.freeze({ root, name })
   grants.set(project, {

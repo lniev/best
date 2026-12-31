@@ -12,7 +12,7 @@ const MIN_RENDERED = 140
 export const documentUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Best · 本机安全确认</title></head><body></body></html>`)
+<title>Everon · 本机安全确认</title></head><body></body></html>`)
 
 export function prompts(owner: BrowserWindow, preload: string, background: () => void) {
   let child: BrowserWindow | undefined
@@ -44,7 +44,7 @@ export function prompts(owner: BrowserWindow, preload: string, background: () =>
       useContentSize: true, width, height: initialHeight,
       backgroundColor: light ? '#ffffff' : '#242528',
       fullscreenable: false, minimizable: false, autoHideMenuBar: true,
-      title: service ? 'Best · 服务授权' : 'Best · 本机安全确认',
+      title: service ? 'Everon · 服务授权' : 'Everon · 本机安全确认',
       webPreferences: {
         preload, session: isolatedSession(), contextIsolation: true, sandbox: true, nodeIntegration: false,
         webSecurity: true, devTools: false, webviewTag: false, spellcheck: false,

@@ -29,11 +29,11 @@ function compacted(task: LocalTask) {
 }
 
 export function needsCompaction(task: LocalTask, history: Iterable<LocalTask>) {
-  if (task.status !== 'completed' || !atLimit(task.usage) || compacted(task)) return false
+  if (task.relocated || task.status !== 'completed' || !atLimit(task.usage) || compacted(task)) return false
   // A successful, failed or cancelled attempt disarms this thread until a
   // fresh reading falls below the threshold. History also covers restarts.
   for (const prior of Array.from(history).reverse()) {
-    if (prior === task || prior.projectId !== task.projectId ||
+    if (prior === task || prior.relocated || prior.projectId !== task.projectId ||
       prior.conversationId !== task.conversationId || prior.agentId !== task.agentId)
       continue
     if (prior.status === 'completed' && atLimit(prior.usage) === false) return true

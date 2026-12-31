@@ -138,13 +138,11 @@
 }
 .running {
   display: inline-block;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--ev-progress);
-  border-right-color: transparent;
+  width: 7px;
+  height: 7px;
+  background: var(--ev-progress);
   border-radius: 50%;
-  margin-inline: 1.5px;
-  animation: spin 950ms linear infinite;
+  margin-inline: 3px;
 }
 
 .dialog {
@@ -255,10 +253,4 @@
   .time { display: none; }
   .list { margin-left: 9px; padding-left: 6px; }
   .group .row { gap: 5px; padding-inline: 4px; }
-}
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .running { animation: none; }
 }

@@ -190,6 +190,41 @@ it('delivers a plain Kimi message directly, with no pending card or native launc
   expect(confirm).not.toHaveBeenCalled()
 })
 
+it('keeps a Claude question live until answered and never uses an answer to grant the next operation', async () => {
+  const questions = [{
+    header: '范围', question: '保留所有功能吗？', multiSelect: false,
+    options: [{ label: '保留', description: '' }, { label: '精简', description: '' }],
+  }]
+  const received = vi.fn()
+  const { request, start, snapshot, confirm } = await setup(async turn => {
+    received(await turn.askUser!(questions, turn.signal))
+    received(await turn.approve('执行命令', 'git status'))
+    turn.emit('answer', 'done')
+  })
+  await request({ ...start, agentId: 'claude' })
+  const waiting = await snapshot()
+  expect(waiting.tasks[0].status).toBe('waiting')
+  expect(waiting.approval).toMatchObject({ taskId: start.taskId, questions, detail: '' })
+  const approvalId = waiting.approval!.id
+  const answer = { op: 'answerQuestions', approvalId, answers: [{ selected: [], text: '自填答案' }] } as const
+  await expect(request({ op: 'decide', approvalId, choice: 'once' })).rejects.toThrow()
+  expect(received).not.toHaveBeenCalled()
+  await request(localCommandSchema.parse(answer))
+  const permission = (await snapshot()).approval!
+  expect(received).toHaveBeenCalledExactlyOnceWith(answer.answers)
+  expect(permission.questions).toBeUndefined()
+  expect(permission.id).not.toBe(approvalId)
+  await expect(request(localCommandSchema.parse(answer))).rejects.toThrow()
+  await expect(request({ op: 'answerQuestions', approvalId: permission.id, answers: null })).rejects.toThrow()
+  await request({ op: 'decide', approvalId: permission.id, choice: 'deny' })
+  const done = await snapshot()
+  expect(received).toHaveBeenLastCalledWith(false)
+  expect(done.tasks[0].status).toBe('completed')
+  expect(done.approval).toBeUndefined()
+  expect(JSON.stringify(done)).not.toContain('自填答案')
+  expect(confirm).not.toHaveBeenCalled()
+})
+
 it('shows the Kimi command inline and rejects unsupported, denied and revoked decisions without a dialog', async () => {
   const execute = vi.fn()
   const run = vi.fn(async (turn: HostTurn) => {
@@ -634,7 +669,7 @@ it('does not stop the active task when a request to remove a queue item arrives 
   expect((await request({ op: 'cancel', taskId })).tasks[1].status).toBe('cancelled')
 })
 
-it.each(['codex', 'kimi'] as const)('steers the live %s turn without a dialog and never repeats or redirects an attempted delivery', async (agentId) => {
+it.each(['codex', 'kimi', 'claude'] as const)('steers the live %s turn without a dialog and never repeats or redirects an attempted delivery', async (agentId) => {
   const steer = vi.fn(async (_prompt: string) => {})
   const { request, start, snapshot, confirm } = await setup(async (turn) => {
     turn.bind('thread')
@@ -953,6 +988,49 @@ it.runIf(localToolsAvailable)(
     await request({ op: 'revoke', projectId })
     await saving
     expect(readFileSync(join(root, path), 'utf8')).toBe('before')
+  },
+)
+
+it.runIf(localToolsAvailable)(
+  'keeps main and side command changes on their own turns and never claims an overlapping target',
+  async () => {
+    const main = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const { request, choose, start, snapshot } = await setup(async turn => {
+      const side = turn.task.prompt === 'side'
+      const file = side ? 'side.txt' : 'main.txt'
+      const command = (command: string, id: string) => turn.command!({ command, id, phase: 'start' })
+      command('printf data > ' + file, 'write')
+      command('printf data > shared.txt', 'both')
+      if (!side) {
+        main.resolve()
+        await Promise.race([finish.promise, untilStopped(turn)])
+      }
+      writeFileSync(join(turn.root, file), 'existing\n' + file + '\n')
+      writeFileSync(join(turn.root, 'shared.txt'), file)
+      turn.command!({ id: 'write', phase: 'done' })
+      turn.command!({ id: 'both', phase: 'done' })
+      turn.emit('answer', 'done')
+    })
+    const root = await choose.mock.results[0].value
+    for (const file of ['main.txt', 'side.txt', 'unrelated.txt']) writeFileSync(join(root, file), 'existing\n')
+    await request({ ...start, agentId: 'claude' })
+    await main.promise
+    await request({ ...start, agentId: 'kimi', taskId: randomUUID(), side: true, prompt: 'side' })
+    await snapshot()
+    finish.resolve()
+    const { tasks } = await snapshot()
+    expect(tasks.map(t => t.changes.map(c => c.path))).toEqual([['main.txt'], ['side.txt']])
+    for (const task of tasks) {
+      const [row] = task.changes
+      expect(row.diff).toContain('+' + row.path)
+      expect(row.diff).not.toContain('+existing')
+      expect(row.canUndo).toBe(false)
+      expect(task.changeNotice).toContain('并行')
+      expect(task.partMessages?.flatMap(message => message.parts).filter(p => p.type === 'file_changes'))
+        .toMatchObject([{ files: [row.path] }])
+      await expect(request({ op: 'undo', taskId: task.id, changeId: row.id })).rejects.toThrow()
+    }
   },
 )
 
@@ -1412,7 +1490,7 @@ it('keeps automatic guides off by default and honors the saved project setting',
   expect(manager.guideLearning({ op: 'overview', projectId }).settings.auto).toBe('off')
   await request({ ...start, prompt: '修改项目的登录页面' })
   await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
-  expect(run.mock.calls[0][0].instructions ?? '').not.toContain('Best 开发后导读')
+  expect(run.mock.calls[0][0].instructions ?? '').not.toContain('Everon 开发后导读')
   const settings = { depth: 'deep', auto: 'all' } as const
   manager.guideLearning({ op: 'settings', projectId, settings })
   expect((await snapshot()).projects.find(p => p.id === projectId)?.guideSettings).toEqual(settings)
@@ -1432,14 +1510,14 @@ it('keeps image input and an automatic code guide in separate provider channels'
   await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
   const [turn] = run.mock.calls[0]
   expect(turn.input).toEqual({ text: prompt, images: [data] })
-  expect(turn.instructions).toContain('Best 开发后导读')
+  expect(turn.instructions).toContain('Everon 开发后导读')
   expect(turn.instructions).toContain('mcp__' + turn.pluginToolsMcp?.name + '__code_guide')
   expect(turn.instructions).not.toContain(prompt)
   expect(turn.instructions).not.toContain('image.png')
   const stored = (await snapshot()).tasks[0]
   expect(stored.prompt).toBe(prompt)
   expect(stored.context).toEqual([{ kind: 'image', label: 'image.png' }])
-  expect(JSON.stringify(stored)).not.toContain('Best 开发后导读')
+  expect(JSON.stringify(stored)).not.toContain('Everon 开发后导读')
 })
 
 it('sends form instructions only with the bound browser, never as user text', async () => {
@@ -1452,7 +1530,7 @@ it('sends form instructions only with the bound browser, never as user text', as
   await snapshot()
   const [turn] = run.mock.calls[0]
   expect(turn.input?.text).toBe(prompt)
-  expect(turn.instructions).toContain('Best 网页工具')
+  expect(turn.instructions).toContain('Everon 网页工具')
   expect(turn.instructions).not.toContain(prompt)
 })
 
@@ -1480,4 +1558,37 @@ it('注入视觉验收技能但不把技能指令写入任务历史，并保留�
   expect(text(2)).not.toContain(visual)
   expect(text(2)).not.toContain(browserTool)
   expect(history?.tasks.map((task) => task.prompt)).toEqual([prompt, prompt, prompt])
+})
+
+it('keeps Kimi notifications separate from a completed answer and waits for their own approval', async () => {
+  let wake: HostTurn['wakeAcp']
+  const run = vi.fn(async (turn: HostTurn) => {
+    turn.bind('kimi-session')
+    wake = turn.wakeAcp
+    turn.emit('answer', '原回答')
+  })
+  const { request, start, snapshot } = await setup(run)
+  await request({ ...start, agentId: 'kimi' })
+  await vi.waitFor(async () => expect((await snapshot()).tasks[0].status).toBe('completed'))
+  expect(wake!(async turn => {
+    turn.emit('progress', '等待后台回复', { action: 'background', state: 'pending', id: 'w1' })
+    expect(await turn.approve('Bash', 'pwd', { kind: 'command', tool: 'Bash' })).toBe(true)
+    turn.emit('answer', '通知结果')
+    turn.emit('progress', '已接收后台回复', { action: 'background', state: 'completed', id: 'w1' })
+  })).toBe(true)
+  const pending = await snapshot()
+  expect(pending.tasks.map(t => t.status)).toEqual(['completed', 'waiting'])
+  expect(pending.approval?.taskId).toBe(pending.tasks[1].id)
+  await request({ op: 'decide', approvalId: pending.approval!.id, choice: 'once' })
+  const [original, follow] = (await snapshot()).tasks
+  expect(follow).toMatchObject({ status: 'completed', backgroundOf: original.id, conversationId: original.conversationId })
+  expect(follow.partMessages?.map(m => m.role)).toEqual(['assistant'])
+  expect(follow.partMessages?.[0].parts).toMatchObject([
+    { type: 'tool', action: 'background', status: 'completed', title: '已接收后台回复' },
+    { type: 'markdown', text: '通知结果' },
+  ])
+  expect(original.events.at(-1)?.text).toBe('原回答')
+  expect(run).toHaveBeenCalledOnce()
+  await request({ op: 'revoke', projectId: start.projectId })
+  expect(wake!(async () => {})).toBe(false)
 })

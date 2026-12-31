@@ -1,11 +1,12 @@
 import { Children, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@best/ui/button";
 import { Cookie, RefreshCw } from "lucide-react";
+import type { SidebarBrowserCommand } from "@best/contracts";
 import { FeedbackState } from "./feedback";
 import { ManagementSearch, ManagementSelect } from "./management";
 import css from "./cookie-import-view.module.css";
 
-type Scope = "page" | "chosen" | "all";
+type Scope = Extract<SidebarBrowserCommand, { op: "cookieImport" }>["scope"]["kind"];
 type SourceOption = { key: string; label: string; disabled?: boolean };
 
 export function CookieSourceField({

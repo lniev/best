@@ -79,6 +79,14 @@ export class ModelCatalogs {
     return this.retired.has(id)
   }
 
+  // Include the interval between invalidation and the background queue
+  // starting the read. A failed check stays visible during retry backoff.
+  rechecking(engine: HostAdapter) {
+    const id = engine.info.id
+    return !this.stopped && this.retired.has(id) && !!engine.models &&
+      automaticModels(engine) && !this.failures.has(id)
+  }
+
   private deadline(id: AgentId) {
     const failure = this.failures.get(id)
     if (failure) return failure.retryAt
@@ -194,8 +202,10 @@ export class ModelCatalogs {
       if (unavailable) {
         this.entries.delete(id)
         this.retired.add(id)
-        changed()
       }
+      // Even a transient failure ends the checking state. A usable, unchanged
+      // catalog still survives ordinary refresh failures as before.
+      if (this.retired.has(id)) changed()
       throw error
     }).finally(() => {
       if (this.pending.get(id)?.controller === controller) this.pending.delete(id)

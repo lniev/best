@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { LocalBranch, LocalTask } from '@best/contracts'
 import { conversationText, exchange, TurnMemories, visibleContext } from './turn-memory'
 import { hasTaskAnswer } from '../../shared/task-parts'
+import { outputImages } from '../../shared/image-outputs'
 
 export const parentQuerySchema = z.strictObject({
   op: z.enum(['summary', 'read', 'search', 'status', 'artifacts']),
@@ -172,7 +173,7 @@ export function parentQuery(
       const seen = new Set<string>()
       const items: string[] = []
       for (const task of history) {
-        const outs = task.imageOutputs ?? []
+        const outs = outputImages(task)
         for (const p of outs) {
           if (typeof p === 'string' && safeRelative(p) && !seen.has(p)) {
             seen.add(p)

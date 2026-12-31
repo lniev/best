@@ -469,7 +469,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     assert.equal(params.value, behavior === 'reset-acp' ? 'kimi-code/k2' : 'kimi-code/k3')
     return ok(catalog(behavior === 'model-reject' ? 'kimi-code/k2' : params.value))
   }
-  if (method === 'session/prompt' && ['kimi-bash', 'project-read-only', 'persistent-only'].includes(behavior)) {
+  if (method === 'session/prompt' && ['kimi-bash', 'kimi-bash-result', 'project-read-only', 'persistent-only'].includes(behavior)) {
     request = id
     if (behavior === 'project-read-only') {
       assert.throws(() => writeFileSync('must-not-exist', 'denied'), { code: 'EPERM' })
@@ -507,10 +507,26 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     })
     return ok({ stopReason: 'end_turn' })
   }
-  if (method === 'session/prompt' && ['tools', 'edits', 'file-activity'].includes(behavior)) {
+  if (method === 'session/prompt' && ['tools', 'edits', 'file-activity', 'commands'].includes(behavior)) {
     const notify = (toolCallId, fields, sessionUpdate = 'tool_call_update') => {
       const update = { sessionUpdate, toolCallId, ...fields }
       send({ method: 'session/update', params: { sessionId, update } })
+    }
+    if (behavior === 'commands') {
+      notify('first', { kind: 'execute', title: 'Shell', status: 'pending' }, 'tool_call')
+      notify('second', { name: 'run_shell_command', title: 'Run', kind: 'other',
+        rawInput: { command: 'bash', args: ['-lc', 'echo ok > a.ts'], cwd: '/project' } }, 'tool_call')
+      notify('first', { rawInput: { arguments: { cmd: 'tool --write', workdir: 'src' } },
+        locations: [{ path: 'b.ts' }], status: 'in_progress' })
+      notify('second', { status: 'failed' })
+      notify('first', { status: 'completed', rawOutput: { command: 'touch ignored-output' } })
+      notify('first', { status: 'completed', locations: [{ path: 'ignored-repeat' }] })
+      notify('third', { kind: 'execute', title: 'Shell', status: 'completed',
+        rawInput: { args: ['node', '-e', "fs.writeFileSync('c.ts', 'ok')"] } }, 'tool_call')
+      for (const kind of ['think', 'read', 'other'])
+        notify(kind, { title: 'touch ignored-title', kind, status: 'completed',
+          rawInput: { command: 'touch ignored-input' } }, 'tool_call')
+      return ok({ stopReason: 'end_turn' })
     }
     if (behavior === 'file-activity') {
       const tool = (id, title, fields, kind = 'read') => {
@@ -907,8 +923,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     assert.deepEqual(result, { outcome: { outcome: 'cancelled' } })
     return send({ id: request, result: { stopReason: 'end_turn' } })
   }
-  if (behavior === 'kimi-bash') {
+  if (behavior === 'kimi-bash' || behavior === 'kimi-bash-result') {
     assert.deepEqual(result, { outcome: { outcome: 'selected', optionId: 'once' } })
+    if (behavior === 'kimi-bash-result') {
+      const update = { sessionUpdate: 'tool_call_update', toolCallId: '3:tool_123', status: 'completed' }
+      send({ method: 'session/update', params: { sessionId, update } })
+    }
     return send({ id: request, result: { stopReason: 'end_turn' } })
   }
   if (!codex && behavior === 'deny') {

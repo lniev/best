@@ -266,7 +266,7 @@ function Chat({
     project?.id,
     authorized && agentAvailable ? snapshot.projectFullAccess : undefined,
   );
-  const mode = effectivePermission(permission, override);
+  const mode = project.projectless ? "read-only" : effectivePermission(permission, override);
   function selectPermission(next: Permission) {
     if (blocked || !agent || agent.id === "best-local" || !agentAvailable) return;
     setPermission(next === "full-access" ? undefined : next);
@@ -302,7 +302,7 @@ function Chat({
     images,
     !draft && !att.length && !skills.manual,
   );
-  const autoGuide = useAutoGuide(getLocalAgent(), snapshot.userId, resolved.project);
+  const autoGuide = useAutoGuide(getLocalAgent(), snapshot.userId, project.projectless ? undefined : resolved.project);
   const contextUsage = contextControls(resolved, {
     permission: mode,
     disabled: blocked || reading,
@@ -321,7 +321,7 @@ function Chat({
       disabled: blocked || reading || !agentAvailable,
       commands: [
         ...contextUsage.commands,
-        ...(!unavailable ? [manualGuideCommand(edit, focusComposer)] : []),
+        ...(!unavailable && !project.projectless ? [manualGuideCommand(edit, focusComposer)] : []),
         ...autoGuide.commands,
         {
           name: "skills",
@@ -596,6 +596,7 @@ function Chat({
       <div
         ref={scroll}
         className={styles.thread}
+        data-slot="message-scroller-viewport"
         onScroll={({ currentTarget }) => {
           const distance =
             currentTarget.scrollHeight -

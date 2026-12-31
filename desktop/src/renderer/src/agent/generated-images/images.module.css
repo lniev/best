@@ -24,7 +24,7 @@
 }
 .status b { font-weight: 400; color: var(--ev-text-muted); }
 .status > .tick { color: var(--ev-success); }
-.status > .spinner { color: var(--ev-progress); }
+.status[data-busy] > svg { color: var(--ev-progress); }
 .label { color: var(--ev-text-primary); }
 .viewport {
   width: min(100%, 568px);
@@ -160,7 +160,3 @@
   .gallery { grid-template-columns: minmax(0, 1fr); }
   .gallery .tools { flex-wrap: wrap; max-width: calc(100% - 2 * var(--ev-space-2)); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .spinner { animation: spin 1s linear infinite; }
-}
-@keyframes spin { to { transform: rotate(1turn); } }

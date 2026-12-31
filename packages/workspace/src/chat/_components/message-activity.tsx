@@ -2,11 +2,24 @@ import { useLayoutEffect, useRef } from "react";
 import type { ChatActivity, ChatTodoList } from "@best/contracts";
 import {
   Ban,
+  Brain,
   Check,
   Circle,
   CircleDot,
   CircleAlert,
   CircleStop,
+  FilePlus,
+  FileText,
+  FolderOpen,
+  Globe,
+  ListChecks,
+  Monitor,
+  Plug,
+  Search,
+  Terminal,
+  Users,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import type { ActivityGroup, ActivityStep } from "../_lib/activity-groups";
 import { activityDetails } from "./activity-details";
@@ -23,6 +36,31 @@ const stepIcons = {
   denied: Ban,
   cancelled: CircleStop,
 } satisfies Record<ChatActivity["status"], typeof Circle>;
+
+// Only exact, public tool labels identify a file or browser operation.
+function activityIcon(activity: ChatActivity): LucideIcon {
+  switch (activity.kind) {
+    case "terminal": return Terminal;
+    case "reasoning-summary": return Brain;
+    case "todo-list": return ListChecks;
+    case "subagent": return Users;
+    case "mcp":
+      return (activity.service === "知识库" || activity.service === "文档库") &&
+        activity.name === "searchDocuments" ? Search : Plug;
+    case "tool":
+      switch (activity.name) {
+        case "列出会话文件": return FolderOpen;
+        case "读取会话文件":
+        case "读取技能":
+        case "读取技能参考资料": return FileText;
+        case "搜索会话文件": return Search;
+        case "生成文件": return FilePlus;
+        case "操作电脑": return Monitor;
+        case "操作网页": return Globe;
+        default: return Wrench;
+      }
+  }
+}
 
 const todoStates = {
   completed: [Check, "已完成"],
@@ -140,7 +178,7 @@ function ActivityRow({ step }: { step: ActivityStep }) {
   );
 }
 
-export function MessageActivity({ group }: { group: ActivityGroup }) {
+export function MessageActivity({ group, motion = true }: { group: ActivityGroup; motion?: boolean }) {
   const summaries = group.steps.flatMap(({ activity }) =>
     activity.kind === "reasoning-summary" ? [activity] : [],
   );
@@ -148,6 +186,7 @@ export function MessageActivity({ group }: { group: ActivityGroup }) {
     const running = group.status === "running" || group.status === "pending";
     return (
       <ReasoningSummary
+        motion={motion}
         segments={summaries.map(s => s.summary)}
         phase={running ? "running" : group.status === "completed" ? "completed" : "interrupted"}
         durationMs={summaries.length === 1 ? summaries[0].durationMs : undefined}
@@ -156,8 +195,10 @@ export function MessageActivity({ group }: { group: ActivityGroup }) {
   }
   return (
     <ChatActivityGroup
+      motion={motion}
       command={group.steps.every((step) => step.activity.kind === "terminal")}
       steps={group.steps.map((step) => ({
+        icon: activityIcon(step.activity),
         label: step.actionLabel ?? step.label,
         statusLabel: step.label,
         state: step.awaitingApproval ? "pending" : step.activity.status,

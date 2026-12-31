@@ -60,6 +60,8 @@ type Props = {
   onReopen?(): void;
   onOpenConversation?(id: string): void;
   onOpenBrowserSettings?(): void;
+  dockIntent?: ComponentProps<typeof SidebarBrowser>["dockIntent"];
+  onDockIntentHandled?(): void;
   onOpenComputerSettings?(): void;
   onComputer?(): void;
   onCloudCreated?: ComponentProps<typeof SideChat>["onCloudCreated"];
@@ -104,6 +106,8 @@ export function ToolPane({
   onUrl,
   onOpenConversation,
   onOpenBrowserSettings,
+  dockIntent,
+  onDockIntentHandled,
   onOpenComputerSettings,
   onComputer,
   onCloudCreated,
@@ -121,6 +125,8 @@ export function ToolPane({
     ? snapshot.projects.find((p) => p.id === tab.projectId)
     : undefined;
   const host = tab.projectId ?? cloudScope;
+  const chatAvailable = live && (focused?.id ?? cloudScope) === host &&
+    (current.kind === "cloud" || current.projectId === tab.projectId);
   switch (tab.kind) {
     case "browser":
       return (
@@ -144,14 +150,13 @@ export function ToolPane({
           }
           primary={primary}
           onQuote={
-            current.kind === "local" || cloud.appendQuote
+            chatAvailable && (current.kind === "local" || cloud.appendQuote)
               ? textQuote
               : undefined
           }
           onReview={
-            current.kind === "local" &&
+            chatAvailable && current.kind === "local" &&
             current.conversationId &&
-            current.projectId === tab.projectId &&
             onReview
               ? (draft) => onReview(draft)
               : undefined
@@ -163,6 +168,8 @@ export function ToolPane({
           }
           onReopen={onReopen}
           onOpenBrowserSettings={onOpenBrowserSettings}
+          dockIntent={chatAvailable && primary ? dockIntent : undefined}
+          onDockIntentHandled={onDockIntentHandled}
           onAddress={
             onUrl ? (url) => onUrl(tab.id, url, !!tab.privateMode) : undefined
           }

@@ -145,10 +145,10 @@
 .warning { color: var(--ev-danger); }
 .controlBar {
   padding: var(--ev-space-1) var(--ev-space-2);
-  justify-content: flex-end;
+  justify-content: space-between;
 }
 .controlBar button { font: var(--ev-type-caption); }
-.controlBar [data-slot="button"] svg { color: var(--ev-progress); }
+.controlBar svg { color: var(--ev-progress); }
 .controlBar strong { color: var(--ev-text-primary); font-weight: 600; }
 .debugHost {
   flex: none;
@@ -242,6 +242,7 @@
 .suggestion small,
 .menuRowText small,
 .menuKey,
+.browserSite,
 .menuEmpty,
 .menuError {
   font: var(--ev-type-caption);
@@ -319,8 +320,15 @@
   font: var(--ev-type-caption);
 }
 .menuEmpty,
-.menuError {
+.menuError,
+.browserSite {
   margin: 0;
   padding: var(--ev-space-3) var(--ev-space-2);
 }
 .menuError { color: var(--ev-danger); }
+.browserSite bdi {
+  display: block;
+  font: var(--ev-type-control);
+  margin-bottom: var(--ev-space-1);
+  color: var(--ev-text-primary);
+}

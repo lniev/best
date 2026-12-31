@@ -1,7 +1,7 @@
 import { isAbsolute, relative } from 'node:path'
 import { applyPatch, parsePatch, reversePatch } from 'diff'
+import { looksSensitive, type LocalTask } from '@best/contracts'
 import type { AgentFileEdit } from '@best/agent-core'
-import type { LocalTask } from '@best/contracts'
 import { localToolsAvailable, type Access, type Change } from '../projects/access'
 import type { TaskJournal } from '../storage/task-journal'
 import { exactUpdate } from './exact-update'
@@ -10,6 +10,7 @@ import { imageOutputPath } from './task-images'
 import { snapshot, target, textOnly, type Snapshot } from './files'
 import { unifiedPatchSections } from './orca/native-chat-unified-patch'
 import { cleanBaseline } from './turn-baseline'
+import { CommandChanges } from './command-changes'
 import { revisionPatch, type FileRevision } from './turn-restore'
 import { isVisualizationPath, visualizationPoint } from './visualization'
 
@@ -67,6 +68,8 @@ export class TurnChanges {
   private readonly files = new Map<string, FileRevision>()
   private readonly stale = new Set<string>()
   private readonly late = new Map<string, Report>()
+  private readonly commandPaths = new Set<string>()
+  readonly commands: CommandChanges
   private latest?: string
   private baseline?: Map<string, Snapshot | null>
   readonly ready?: Promise<void>
@@ -79,6 +82,9 @@ export class TurnChanges {
     private readonly signal: AbortSignal,
     seed?: Promise<Map<string, Snapshot | null>>,
   ) {
+    this.commands = new CommandChanges(project, task, journal, signal, (file, inferred) => {
+      this.commandRevision(file, inferred)
+    })
     this.ready = seed?.then((files) => {
       this.baseline = files
     })
@@ -112,12 +118,42 @@ export class TurnChanges {
     return used + patch.length <= maxPatch
   }
 
+  fromCommand(path: string) {
+    return this.commandPaths.has(path)
+  }
+
+  private commandRevision(file: FileRevision, inferred: boolean) {
+    const { path, before, after } = file
+    if (this.signal.aborted || this.pending.has(path) || this.limit(path) || same(before, after)) return
+    const last = this.files.get(path)
+    if (last && last.after?.version === after?.version) return
+    // Never bridge a gap between commands with someone else's intermediate edits.
+    if (last && (last.parent !== file.parent || last.after?.version !== before?.version)) {
+      this.task.changeNotice ??= changed
+      return
+    }
+    if (!last) {
+      const report = this.late.get(path)
+      if (report) {
+        const original = previousText(path, report, before)
+        if (report.broken || original === undefined) return
+        file = { ...file, before: original === null ? null : { text: original, mode: before?.mode ?? 0, version: 'preview' } }
+      }
+      this.retainedChars += (file.before?.text.length ?? 0) + (after?.text.length ?? 0)
+    }
+    // A command is evidence for review, never a new file-restore capability.
+    this.commandPaths.add(path)
+    this.record(file)
+    if (inferred) this.task.changeNotice ??= '命令执行期间检测到文件变化，无法确认全部来自本轮，仅供查看。'
+  }
+
   private record(file: FileRevision) {
     const { path, parent, before, after } = file
     const last = this.files.get(path)
     if (last && (last.parent !== parent || last.after?.version !== before?.version)) {
       this.stale.add(path)
       this.task.changeNotice = changed
+      if (this.commandPaths.has(path)) return
     }
     const net = last ? { ...file, before: last.before } : file
     this.files.set(path, net)
@@ -129,7 +165,9 @@ export class TurnChanges {
     try {
       const patch = revisionPatch(net)
       if (!this.available(path, patch)) throw new Error()
-      const reversible = reviewable(path) && !this.stale.has(path) && this.task.permission !== 'read-only'
+      if (this.commandPaths.has(path) && looksSensitive(patch.replace(/^[+ -]/gm, ''))) throw new Error()
+      const reversible = reviewable(path) && !this.stale.has(path) &&
+        !this.commandPaths.has(path) && this.task.permission !== 'read-only'
       this.journal.record(this.task, path, patch, reversible ? net : undefined)
     } catch {
       this.journal.record(this.task, path, '')
@@ -138,6 +176,7 @@ export class TurnChanges {
   }
 
   local(change: Change) {
+    this.commands.native(change.path, 'done')
     if (change.revision) this.record(change.revision)
     else this.journal.record(this.task, change.path, change.diff)
   }
@@ -190,6 +229,7 @@ export class TurnChanges {
       return
     }
     if (this.limit(path)) return
+    this.commands.native(path, edit.phase)
     const pending = this.pending.get(path)
     if (edit.phase === 'failed') {
       if (pending?.id === edit.id) this.pending.delete(path)
@@ -379,6 +419,10 @@ export class TurnChanges {
           this.task.changeNotice = incomplete
         }
       }
+      // Providers await filesReady before dispatch. Never block an unrelated
+      // turn on an optional background Git scan during shutdown.
+      await this.commands.finish(this.baseline, path =>
+        this.files.has(path) || this.late.has(path) || this.pending.has(path))
       this.sections()
       if (!this.late.size) return
       const budget = AbortSignal.any([this.signal, AbortSignal.timeout(1000)])

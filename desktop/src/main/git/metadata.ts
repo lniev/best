@@ -77,7 +77,7 @@ export function repositoryPaths(project: Access) {
   if (!info && !project.worktree) return
   requireTool(
     project.worktree || info?.isDirectory(),
-    '无法安全读取 Git 元数据，仅支持普通仓库或由 Best 创建的独立工作树',
+    '无法安全读取 Git 元数据，仅支持普通仓库或由 Everon 创建的独立工作树',
   )
   const git = project.worktree ? checkWorktree(project.root, project.worktree) : marker
   const original = directory(git)

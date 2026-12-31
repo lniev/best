@@ -323,9 +323,9 @@ describe('ChatService computer use', () => {
     const description = tools.find(
       (tool) => tool.name === 'browser_use',
     )!.description;
-    const header = /^\[Best 内置技能 · 视觉验收\]/;
+    const header = /^\[Everon 内置技能 · 视觉验收\]/;
     expect(description).toMatch(header);
-    expect(description.match(/\[Best 内置技能 · 视觉验收\]/g)).toHaveLength(1);
+    expect(description.match(/\[Everon 内置技能 · 视觉验收\]/g)).toHaveLength(1);
     expect(description).toContain('screenshot');
     expect(description).not.toMatch(/\bsave\s*=\s*(?:true|false)/i);
     expect(description).not.toContain('http://localhost:3100/settings');
@@ -359,8 +359,8 @@ describe('ChatService computer use', () => {
       const tools = step.tools;
       expect(tools.map((tool) => tool.name)).toEqual(['computer_use']);
       const description = tools[0]!.description;
-      expect(description).toMatch(/^\[Best 内置技能 · 视觉验收\]/);
-      expect(description.match(/\[Best 内置技能 · 视觉验收\]/g)).toHaveLength(
+      expect(description).toMatch(/^\[Everon 内置技能 · 视觉验收\]/);
+      expect(description.match(/\[Everon 内置技能 · 视觉验收\]/g)).toHaveLength(
         1,
       );
     }

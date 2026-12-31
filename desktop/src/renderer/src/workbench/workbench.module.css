@@ -40,6 +40,25 @@
 .root[data-full="true"] .side {
   border-left: none;
 }
+.dockHint {
+  position: absolute;
+  z-index: 21;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px var(--ev-space-3);
+  border: 1px solid var(--ev-progress);
+  border-radius: var(--ev-radius-control);
+  background: color-mix(in srgb, var(--ev-surface-canvas) 89%, var(--ev-progress));
+  color: var(--ev-text-primary);
+  box-shadow: var(--ev-shadow-popover);
+  white-space: nowrap;
+  font-size: 12px;
+  pointer-events: none;
+}
 .splitTarget {
   position: absolute;
   inset: 6px 6px 6px 50%;
@@ -108,7 +127,8 @@
 }
 .divider[aria-orientation="vertical"] {
   cursor: col-resize;
-  left: -3px;
+  /* The tool pane clips its children. Keep the hit area on its side. */
+  left: 0;
   inset-block: 0;
   width: 7px;
 }
@@ -118,9 +138,7 @@
   inset-inline: 0;
   height: 7px;
 }
-.divider:hover,
-.divider:focus-visible,
-.divider:active {
+.divider[aria-orientation="horizontal"]:is(:hover, :focus-visible, :active) {
   background: color-mix(in srgb, var(--ev-progress) 50%, transparent);
 }
 
@@ -133,8 +151,7 @@
   border-bottom: 1px solid var(--ev-border-default);
   background: var(--ev-surface-canvas);
   min-width: 0;
-  padding-inline: var(--ev-space-4) var(--ev-space-3);
-  -webkit-app-region: drag;
+  padding-inline: calc(var(--ev-space-4) + var(--leading-controls, 0px)) var(--ev-space-3);
   user-select: none;
 }
 .titleGroup {
@@ -143,6 +160,7 @@
   gap: 2px;
   flex: 0 1 auto;
   min-width: 0;
+  -webkit-app-region: drag;
 }
 .titleGroup > :not(button) {
   flex: 0 1 auto;
@@ -160,6 +178,7 @@
   padding-right: calc(var(--ev-space-2) + var(--caption-right, 0px));
 }
 .root .bar {
+  container: tool-caption / inline-size;
   height: var(--caption-height, 44px);
   padding-left: var(--ev-space-2);
   overflow: hidden;
@@ -245,6 +264,32 @@
   background: transparent;
   height: 100%;
   font: var(--ev-type-caption);
+}
+.tab[data-browser-tab-id] button[role="tab"] {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.tab[data-browser-tab-id] button[role="tab"]:active {
+  cursor: grabbing;
+}
+.dragGhost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1200;
+  pointer-events: none;
+  max-width: 204px;
+  padding: 7px var(--ev-space-3);
+  background: var(--ev-surface-elevated);
+  color: var(--ev-text-primary);
+  border: 1px solid var(--ev-border-strong);
+  border-radius: var(--ev-radius-control);
+  box-shadow: var(--ev-shadow-popover);
+  font: var(--ev-type-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tab:hover { background: var(--ev-surface-hover); }
 .tab[data-active="true"] { background: var(--ev-surface-selected); }
@@ -352,10 +397,9 @@
 }
 @container center (max-width:444px) {
   .chatBar {
-    padding-inline: var(--ev-space-2);
+    padding-inline: calc(var(--ev-space-2) + var(--leading-controls, 0px)) var(--ev-space-2);
     gap: 1px;
   }
-
 }
 @container tool (width < 520px) {
   .bar .wideAction { display: none; }
@@ -364,4 +408,9 @@
     max-width: 155px;
     min-width: 98px;
   }
+}
+/* Native window controls can leave less room than the panel width suggests.
+   Keep the panel buttons reachable. Tabs still scroll by wheel and keyboard. */
+@container tool-caption (width < 270px) {
+  .bar .scrollTabs { display: none; }
 }

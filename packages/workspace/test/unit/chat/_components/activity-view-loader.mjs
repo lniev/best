@@ -5,6 +5,7 @@ const root = new URL("../../../../src/chat/_components/", import.meta.url);
 const components = new Set(
   [
     "../../session",
+    "../../brand",
     "conversation-history",
     "conversation-sidebar",
     "../../_components/sidebar-list",
@@ -40,6 +41,7 @@ const components = new Set(
 );
 const styles = new Set(
   [
+    "../../brand",
     "chat",
     "../../_components/sidebar-list",
     "message-activity",

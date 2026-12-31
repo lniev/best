@@ -1,12 +1,15 @@
 import { BrowserWindow } from 'electron'
 import type { SidebarBrowserCommand } from '@best/contracts'
+import type { TabAction } from '../../shared/tab-window'
 // 参考 Orca（MIT）桌面实现，许可见 desktop/third-party/orca-LICENSE.txt。
 export type LiveMenuKind = 'more' | 'extensions' | 'suggestions'
-type Ticket = { pageId: string; kind: LiveMenuKind; time: number; once?: boolean }
+type Ticket = { pageId: string; kind: LiveMenuKind; time: number; once?: 'reload' }
 type State = { child: BrowserWindow | null; entries: { pageId: string; kind: LiveMenuKind }[]; tickets: Ticket[] }
 const pagePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const kindOps: Record<LiveMenuKind, string[]> = {
-  more: ['navigate', 'configure', 'download', 'removeBookmark', 'clearHistory', 'devTools', 'reload'],
+  more: ['navigate', 'configure', 'download', 'removeBookmark', 'clearHistory', 'devTools', 'reload',
+    'openInBrowser', 'forgetBrowser', 'hardReload', 'zoom', 'pick', 'cancelPick',
+    'shareBrowser', 'feedback', 'cancelFeedback', 'close'],
   extensions: ['installExtension', 'manageExtension', 'navigate'],
   suggestions: ['navigate'],
 }
@@ -29,7 +32,11 @@ export function dismissLiveMenu(owner: BrowserWindow): boolean {
   child.close()
   return true
 }
-export function installLiveMenus(owner: BrowserWindow, valid: (pageId: string) => boolean) {
+export function installLiveMenus(
+  owner: BrowserWindow,
+  valid: (pageId: string, kind: LiveMenuKind) => boolean,
+  registerMenu?: (child: BrowserWindow) => void,
+) {
   const s: State = { child: null, entries: [], tickets: [] }
   installed.set(owner, s)
   const parent = BrowserWindow.fromWebContents(owner.webContents) ?? owner
@@ -40,7 +47,7 @@ export function installLiveMenus(owner: BrowserWindow, valid: (pageId: string) =
   }
   owner.webContents.setWindowOpenHandler(details => {
     const parsed = parseName(details.frameName)
-    if (details.url !== 'about:blank' || !parsed || !valid(parsed.pageId) || !owner.isVisible() || owner.isMinimized()) return { action: 'deny' }
+    if (details.url !== 'about:blank' || !parsed || !valid(parsed.pageId, parsed.kind) || !owner.isVisible() || owner.isMinimized()) return { action: 'deny' }
     return { action: 'allow', overrideBrowserWindowOptions: { parent, show: false, frame: false, transparent: true, resizable: true, hasShadow: false, fullscreenable: false, skipTaskbar: true, backgroundColor: '#00000000' } }
   })
   owner.webContents.on('did-create-window', (child, details) => {
@@ -48,6 +55,7 @@ export function installLiveMenus(owner: BrowserWindow, valid: (pageId: string) =
     if (!parsed) { destroy(); return }
     destroy()
     s.child = child
+    registerMenu?.(child)
     s.entries.push(parsed)
     const wc = child.webContents
     const block = (e: Electron.Event) => e.preventDefault()
@@ -62,23 +70,38 @@ export function installLiveMenus(owner: BrowserWindow, valid: (pageId: string) =
       s.entries.length = 0
     })
     setImmediate(() => {
-      if (child.isDestroyed() || !valid(parsed.pageId)) return
+      if (child.isDestroyed() || !valid(parsed.pageId, parsed.kind)) return
       child.showInactive()
     })
   })
   owner.on('move', destroy); owner.on('resize', destroy); owner.once('closed', destroy)
   return {
+    // Only the detached toolbar consumes these actions. Use the same ticket
+    // queue so one click cannot authorize both an action and a page command.
+    consumeTabAction(op: TabAction, pageId: string) {
+      if (!['settings', 'quote', 'review', 'share', 'private', 'close'].includes(op)) return false
+      const now = Date.now()
+      const index = s.tickets.findIndex(t => !t.once && t.kind === 'more' && t.pageId === pageId &&
+        now >= t.time && now - t.time <= 1000)
+      if (index < 0) return false
+      s.tickets.splice(index, 1)
+      return true
+    },
     consume(input: SidebarBrowserCommand) {
       const c = input as { op?: string; pageId?: string }
       const now = Date.now()
       const op = c.op ?? ''
-      const ok = (t: Ticket) => now - t.time <= 1000 && (!c.pageId || t.pageId === c.pageId) && kindOps[t.kind].includes(op) && (!t.once || op === 'reload')
+      const ok = (t: Ticket) => now >= t.time && now - t.time <= 1000 && (!c.pageId || t.pageId === c.pageId) &&
+        (t.once ? t.once === op : kindOps[t.kind].includes(op) ||
+          (t.kind === 'more' && op === 'cookieSources' && c.pageId === t.pageId) ||
+          (!!registerMenu && t.kind === 'more' && op === 'cookieRefresh'))
       const i = s.tickets.findIndex(t => ok(t) && !t.once)
       const j = i >= 0 ? i : s.tickets.findIndex(ok)
       if (j < 0) return false
       const t = s.tickets[j]
       s.tickets.splice(j, 1)
-      if (c.op === 'configure') s.tickets.push({ pageId: t.pageId, kind: 'more', time: now, once: true })
+      if (op === 'configure')
+        s.tickets.push({ pageId: t.pageId, kind: 'more', time: now, once: 'reload' })
       return true
     },
     close() { destroy(); s.tickets.length = 0 },

@@ -9,7 +9,8 @@ import type {
 } from "@best/desktop-sdk";
 import { codexThreadBlockedMessages } from "@best/contracts";
 import type { useSession } from "@best/workspace/session";
-import { LOCAL_PROFILE_ID } from "../../../shared/local-profile";
+import { HISTORY_BUSY_MESSAGE, LOCAL_PROFILE_ID } from "../../../shared/local-profile";
+import { historyBusy, historyRetryDelay } from "./history-retry";
 import { createSidebarSource } from "./sidebar-source";
 import { applyStreamBatch } from "./stream-updates";
 import { refreshingLabels, type ModelLabels } from "./model-labels";
@@ -74,6 +75,8 @@ export function createAgentClient(
   let reading = false;
   let dirty = false;
   let forced = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let attempts = 0;
   const live = (epoch: number) =>
     epoch === generation && !!listener && current();
   function publish(next: State) {
@@ -98,6 +101,7 @@ export function createAgentClient(
   async function refresh(incremental = false) {
     const epoch = generation;
     if (!live(epoch)) return;
+    clearTimeout(retry);
     dirty = true;
     // A forced read (first screen, manual reload) must not be degraded to an
     // incremental batch by a notification arriving while a read is running.
@@ -119,14 +123,20 @@ export function createAgentClient(
         // command result) is kept; a batch built on a stale base is dropped
         // and the held snapshot is read again from its own base.
         if (live(epoch)) {
-          if (next) accept(next.snapshot, next.batch);
-          else if (base && state.snapshot !== base) dirty = true;
+          if (next) {
+            attempts = 0;
+            accept(next.snapshot, next.batch);
+          } else if (base && state.snapshot !== base) dirty = true;
         }
       } catch (error) {
-        if (live(epoch))
-          publish({
-            error: message(error, "暂时无法读取本机任务，请重新加载。"),
-          });
+        if (!live(epoch)) return;
+        if (!state.snapshot && historyBusy(error)) {
+          dirty = false;
+          publish({ error: HISTORY_BUSY_MESSAGE });
+          retry = setTimeout(() => {
+            if (live(epoch)) void refresh();
+          }, historyRetryDelay(attempts++));
+        } else publish({ error: message(error, "暂时无法读取本机任务，请重新加载。") });
       }
     }
     if (live(epoch)) reading = false;
@@ -262,12 +272,13 @@ export function createAgentClient(
       if (next && live(epoch)) return accept(next);
       return;
     }
-    if (
-      command.op === "decide" &&
-      (command.approvalId !== state.snapshot?.approval?.id ||
-        (command.choice === "session" && !state.snapshot.approval.remember))
-    )
-      return;
+    if (command.op === "decide" || command.op === "answerQuestions") {
+      const request = state.snapshot?.approval;
+      if (!request || command.approvalId !== request.id ||
+          (command.op === "answerQuestions") !== !!request.questions ||
+          (command.op === "decide" && command.choice === "session" && !request.remember))
+        return;
+    }
     if (command.op === "models") {
       const preset = state.snapshot?.agents.find(
         (agent) => agent.id === command.agentId,
@@ -306,6 +317,8 @@ export function createAgentClient(
       void refresh();
       return () => {
         ++generation;
+        clearTimeout(retry);
+        attempts = 0;
         listener = undefined;
         sidebar.clear();
         state = {};

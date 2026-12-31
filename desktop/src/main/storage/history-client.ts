@@ -1,12 +1,12 @@
 // Adapted from Orca primary-state-write-worker.ts and streamed-text-checkpoint-gate.ts (c) 2026 Lovecast Inc., MIT, desktop/third-party/orca-LICENSE.txt.
 import { join } from 'node:path'
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads'
-import { AgentError } from '../agent/errors'
+import { AgentError, HistoryBusyError } from '../agent/errors'
 import type { Ack, Control, Reply, Request, Row } from './history-protocol'
 import type { Persistence, StoredState } from './persistence'
 
-const FAILED = '本机历史存储已停止访问，请重新打开 Best'
-const TIMEOUT = '本机历史同步超时，已停止访问，请重新打开 Best'
+const FAILED = '本机历史存储已停止访问，请重新打开 Everon'
+const TIMEOUT = '本机历史同步超时，已停止访问，请重新打开 Everon'
 const OPEN_FAILED = '本机历史存储不可用，请检查目录权限、版本与其他运行实例'
 const IMAGE_SAVE_FAILED = '本机历史图片保存失败，请重试'
 const SYNC_TIMEOUT_MS = 10_000
@@ -16,6 +16,7 @@ export function openHistoryClient(
   api: string,
   userId: number,
   workerPath = join(__dirname, 'history-worker.js'),
+  sessionsHome?: string,
 ): Persistence {
   let worker: Worker
   try {
@@ -69,7 +70,7 @@ export function openHistoryClient(
     }
   }
 
-  function sync(command: Control): Reply {
+  function sync(command: Control): Extract<Reply, { ok: true }> {
     ensureOpen()
     clearTimeout(watchdog)
     watchdog = undefined
@@ -96,9 +97,10 @@ export function openHistoryClient(
       channel.port1.close()
       channel.port2.close()
     }
-    if (!reply?.ok) {
+    if (reply?.ok !== true) {
       fail()
       if (reply === undefined) throw new AgentError(TIMEOUT)
+      if (command.op === 'open' && reply?.ok === false && reply.openError === 'busy') throw new HistoryBusyError()
       if (command.op === 'open') throw new AgentError(OPEN_FAILED)
       throw new AgentError(FAILED)
     }
@@ -133,7 +135,7 @@ export function openHistoryClient(
     for (const task of tasks) pending.set(task.id, structuredClone(task))
   }
 
-  const opened = sync({ op: 'open', root, api, userId })
+  const opened = sync({ op: 'open', root, api, userId, sessionsHome })
   cached = opened.state
 
   return {

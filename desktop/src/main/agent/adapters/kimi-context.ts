@@ -82,6 +82,16 @@ export class KimiContext {
       : 0
   }
 
+  async finishBackground() {
+    this.stage = 'drain'
+    if (!this.session || !this.turn.usage || this.signal.aborted || !this.meter) return
+    const reading = await this.meter.background(this.turn.root, this.session, this.signal, this.turn.task.createdAt)
+    if (reading && !this.signal.aborted) {
+      this.turn.active()
+      this.turn.usage(reading)
+    }
+  }
+
   ready(sessionId: string) {
     this.session = sessionId
     if (this.commands.has(sessionId)) this.available.resolve()

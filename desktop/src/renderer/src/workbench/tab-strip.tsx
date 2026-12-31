@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ToolTabButton, ToolTabs, ToolToolbar } from "@best/workspace/tool-panel";
 import { IconButton } from "@best/ui/button";
 import { ContextMenu, Menu } from "@best/ui/menu";
+import { Tooltip } from "@best/ui/tooltip";
 import {
   ArrowLeftRight,
   BookOpenText,
@@ -15,17 +16,17 @@ import {
   Globe,
   Info,
   ListChecks,
-  Maximize2,
   MessageCirclePlus,
-  Minimize2,
   MonitorCog,
+  MoveUpRight,
   PanelRight,
   Plus,
   SquareSplitHorizontal,
   SquareTerminal,
   X,
 } from "lucide-react";
-import { toolTitle, type ToolTab } from "./tool-groups";
+import { toolTitle, type BrowserTab, type ToolTab } from "./tool-groups";
+import { tabDropAt } from "./browser-tab-drag";
 import {
   attachSidewaysWheel,
   computeTabStripOverflowState,
@@ -61,6 +62,7 @@ export function TabStrip({
   dirty,
   select,
   close,
+  detach,
   reorder,
   create,
   createPrivate,
@@ -80,6 +82,7 @@ export function TabStrip({
   dirty(tab: ToolTab): boolean;
   select(tab: ToolTab): void;
   close(tab: ToolTab): void;
+  detach(tab: BrowserTab, fromDrag?: true): void;
   reorder(from: string, to: string): void;
   create(): void;
   createPrivate(): void;
@@ -95,12 +98,46 @@ export function TabStrip({
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<string | undefined>(undefined);
+  const pointer = useRef<{ id: number; button: HTMLButtonElement; x: number; y: number; moved: boolean } | undefined>(undefined);
+  const ghost = useRef<HTMLDivElement>(null);
+  const suppressClick = useRef(false);
   const [over, mark] = useState<string>();
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const opening = useRef<"pending" | "cancelled" | undefined>(undefined);
   const [bounds, setBounds] = useState(EMPTY_TAB_STRIP_OVERFLOW_STATE);
   const [portal, host] = useState<HTMLDivElement | null>(null);
+  // Native dragend reports the same dropEffect for Escape and an outside
+  // release. Use a captured pointer for web tabs so only pointerup can detach.
+  const endPointer = useCallback(() => {
+    const current = pointer.current;
+    if (!current) return;
+    pointer.current = undefined;
+    if (current.button.hasPointerCapture(current.id))
+      current.button.releasePointerCapture(current.id);
+    if (!current.moved) return;
+    if (ghost.current) ghost.current.hidden = true;
+    dragging();
+    mark(undefined);
+  }, [dragging]);
+  useEffect(() => {
+    if (!enabled) return;
+    function cancel() { endPointer(); }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape" && pointer.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancel();
+      }
+    }
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("blur", cancel);
+      cancel();
+    };
+  }, [endPointer, enabled]);
   useLayoutEffect(() => {
     const node = strip.current;
     if (!node) return;
@@ -162,9 +199,8 @@ export function TabStrip({
     return () => window.removeEventListener("keydown", navigate);
   });
   const splitLabel = split ? "取消分屏" : "分屏";
-  const zoomLabel = maximized ? "还原工具区" : "最大化工具区";
+  const zoomLabel = maximized ? "恢复面板" : "展开面板";
   const toggleSplit = () => onSplit(split ? undefined : activeId);
-  const ZoomIcon = maximized ? Minimize2 : Maximize2;
   const actions = (
     <>
       {tabs.length > 1 && (
@@ -178,11 +214,6 @@ export function TabStrip({
           onClick={toggleSplit}
         >
           <SquareSplitHorizontal aria-hidden />
-        </IconButton>
-      )}
-      {zoom && (
-        <IconButton type="button" className={styles.wideAction} aria-label={zoomLabel} title={zoomLabel} onClick={zoom}>
-          <ZoomIcon aria-hidden />
         </IconButton>
       )}
       <Menu.Root
@@ -213,13 +244,18 @@ export function TabStrip({
               <SquareSplitHorizontal aria-hidden />{splitLabel}
             </Menu.Item>
           )}
-          {zoom && (
-            <Menu.Item onClick={zoom}>
-              <ZoomIcon aria-hidden />{zoomLabel}
-            </Menu.Item>
-          )}
         </Menu.Content>
       </Menu.Root>
+      {zoom && (
+        <Tooltip label={zoomLabel} side="bottom">
+          <IconButton type="button" aria-label={zoomLabel} aria-pressed={maximized} onClick={zoom}>
+            <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d={maximized ? "M13 3v8h8M3 13h8v8" : "M13 3h8v8M3 13v8h8"} />
+            </svg>
+          </IconButton>
+        </Tooltip>
+      )}
       <IconButton type="button" aria-label="收起工具区" title="收起工具区" onClick={hide}>
         <PanelRight aria-hidden />
       </IconButton>
@@ -246,9 +282,11 @@ export function TabStrip({
         hide();
       }}
     >
+      <div ref={ghost} className={styles.dragGhost} hidden aria-hidden />
       {bounds.hasOverflow && (
         <IconButton
           type="button"
+          className={styles.scrollTabs}
           aria-label="向左滚动标签"
           disabled={!bounds.canScrollStart}
           onClick={() => scrollTabStripByStep(strip.current!, "start")}
@@ -275,6 +313,7 @@ export function TabStrip({
                 className={styles.tab}
                 data-active={selected}
                 data-tool-tab-id={id}
+                data-browser-tab-id={tab.kind === "browser" ? id : undefined}
                 data-drop={over === id}
                 data-paired={split === id}
                 onMouseDown={preventMiddleButtonDefault}
@@ -285,7 +324,7 @@ export function TabStrip({
                     close(tab);
                   }
                 }}
-                draggable={enabled}
+                draggable={enabled && tab.kind !== "browser"}
                 onDragStart={(e) => {
                   drag.current = id;
                   dragging(id);
@@ -316,7 +355,47 @@ export function TabStrip({
                   selected={selected}
                   title={tab.kind === "preview" ? tab.target.path : label}
                   disabled={!enabled}
-                  onClick={() => select(tab)}
+                  onPointerDown={(event) => {
+                    suppressClick.current = false;
+                    if (!enabled || tab.kind !== "browser" || !event.isPrimary || event.button !== 0) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    pointer.current = {
+                      id: event.pointerId, button: event.currentTarget,
+                      x: event.clientX, y: event.clientY, moved: false,
+                    };
+                  }}
+                  onPointerMove={(event) => {
+                    const current = pointer.current;
+                    if (!current || current.id !== event.pointerId || !strip.current) return;
+                    if (!current.moved) {
+                      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
+                      current.moved = true;
+                      suppressClick.current = true;
+                      dragging(id);
+                    }
+                    const target = tabDropAt(event.nativeEvent, strip.current, id);
+                    mark(target?.kind === "tab" ? target.id : undefined);
+                    if (ghost.current) {
+                      ghost.current.textContent = target?.kind === "window" ? "松开移至新窗口" : label;
+                      ghost.current.hidden = false;
+                      ghost.current.style.transform = 'translate(' + (event.clientX + 12) + 'px,' + (event.clientY + 10) + 'px)';
+                    }
+                  }}
+                  onPointerCancel={endPointer}
+                  onLostPointerCapture={endPointer}
+                  onPointerUp={(event) => {
+                    const current = pointer.current;
+                    if (!current || current.id !== event.pointerId) return;
+                    endPointer();
+                    if (!current.moved || tab.kind !== "browser" || !enabled || !strip.current || event.button !== 0) return;
+                    const target = tabDropAt(event.nativeEvent, strip.current, id);
+                    if (target?.kind === "tab") reorder(id, target.id);
+                    if (target?.kind === "window") detach(tab, true);
+                  }}
+                  onClick={(event) => {
+                    if (event.detail && suppressClick.current) return;
+                    select(tab);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Delete") {
                       e.preventDefault();
@@ -364,6 +443,12 @@ export function TabStrip({
                       <SquareSplitHorizontal />
                       {split === id ? "取消分屏" : "与另一标签分屏"}
                     </ContextMenu.Item>
+                    {tab.kind === "browser" && (
+                      <ContextMenu.Item disabled={!enabled} onClick={() => detach(tab)}>
+                        <MoveUpRight />
+                        移至新窗口
+                      </ContextMenu.Item>
+                    )}
                     <ContextMenu.Item
                       disabled={!enabled}
                       onClick={() => close(tab)}
@@ -388,6 +473,7 @@ export function TabStrip({
       {bounds.hasOverflow && (
         <IconButton
           type="button"
+          className={styles.scrollTabs}
           aria-label="向右滚动标签"
           disabled={!bounds.canScrollEnd}
           onClick={() => scrollTabStripByStep(strip.current!, "end")}

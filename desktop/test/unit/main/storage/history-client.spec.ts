@@ -1,16 +1,20 @@
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { once } from 'node:events'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { build } from 'vite'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { HistoryBusyError } from '../../../../src/main/agent/errors'
 import { openHistoryClient } from '../../../../src/main/storage/history-client'
-import { LOCAL_PROFILE_SCOPE } from '../../../../src/main/storage/private-profile'
-import { LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
+import { LOCAL_PROFILE_SCOPE, openDeviceProfile, openSessionProfile } from '../../../../src/main/storage/private-profile'
+import { HISTORY_BUSY_MESSAGE, LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
 import { projectTaskMessages } from '../../../../src/shared/task-parts'
-import { openPersistence, type Persistence, type StoredState } from '../../../../src/main/storage/persistence'
+import { openPersistence, openProfilePersistence, type Persistence, type StoredState } from '../../../../src/main/storage/persistence'
+import { importHistory } from '../../../../src/main/storage/device-projects'
 
 const api = 'https://api.example.test'
 let tempDir = ''
@@ -94,19 +98,262 @@ function seed(store: Persistence) {
 }
 
 describe.skipIf(typeof process.getuid !== 'function')('history client worker', () => {
-  it('reopens local work in its own worker namespace beside an existing cloud profile', () => {
-    const { root, store } = profile()
+  it('classifies a real external lock, leaves an existing account and new identities untouched, and retries', async () => {
+    const { root, store, open } = profile()
+    const directory = store.directory!
+    store.close()
+    const account = openPersistence(root, api, 1)
+    stores.add(account)
+    const { first } = seed(account)
+    account.saveExecutionImage!(first.id, randomUUID(), Uint8Array.of(1), Uint8Array.of(2))
+    account.close()
+    const session = join(root, '.everon', 'history.sqlite')
+    const previous = readFileSync(session)
+    const privateDb = join(directory, 'history.sqlite')
+    const before = readFileSync(privateDb)
+    const previousFiles = readdirSync(root)
+    const owner = spawn(process.execPath, ['-e', [
+      "const db = new (require('node:sqlite').DatabaseSync)(process.argv[1])",
+      "db.exec('BEGIN EXCLUSIVE')",
+      "process.stdout.write('ready')",
+      "process.stdin.on('end', () => { db.exec('ROLLBACK'); db.close() }).resume()",
+    ].join('\n'), session], { env: {}, stdio: ['pipe', 'pipe', 'ignore'] })
+    const exited = once(owner, 'exit')
+    try {
+      const [ready] = await Promise.race([once(owner.stdout, 'data'), exited])
+      expect(String(ready)).toBe('ready')
+      expect(open).toThrow(HistoryBusyError)
+      expect(() => openHistoryClient(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID, workerPath))
+        .toThrow(HISTORY_BUSY_MESSAGE)
+      expect(readdirSync(root)).toEqual(previousFiles)
+      expect(readFileSync(session)).toEqual(previous)
+      expect(readFileSync(privateDb)).toEqual(before)
+    } finally {
+      owner.stdin.end()
+      await exited
+    }
+    expect(open().load().device).toBeDefined()
+  })
+
+  it.each(['guest', 'device'])('keeps a locked %s migration source intact and creates no account or empty session', kind => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'best-locked-upgrade-'))
+    roots.add(root)
+    const source = kind === 'guest'
+      ? openPersistence(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID)
+      : openProfilePersistence(openDeviceProfile(root))
+    stores.add(source)
+    const { state } = seed(source)
+    const db = join(source.directory!, 'history.sqlite')
+    const before = readFileSync(db)
+    const files = readdirSync(root)
+    expect(() => openHistoryClient(root, api, 2, workerPath)).toThrow(HistoryBusyError)
+    expect(() => openHistoryClient(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID, workerPath)).toThrow(HistoryBusyError)
+    expect(readFileSync(db)).toEqual(before)
+    const after = readdirSync(root)
+    expect(after.filter(name => name !== '.everon')).toEqual(files)
+    if (after.includes('.everon')) expect(readdirSync(join(root, '.everon'))).toEqual([])
+    source.close()
+    const retry = openHistoryClient(root, api, 2, workerPath)
+    stores.add(retry)
+    expect(retry.load().tasks).toEqual(state.tasks)
+  })
+
+  it('does not treat unsafe permissions as a busy writer', () => {
+    const { root, open, store } = profile()
+    store.close()
+    const key = join(root, '.everon', 'history.key')
+    chmodSync(key, 0o644)
+    expect(open).toThrow('本机历史存储不可用')
+    chmodSync(key, 0o600)
+    expect(open().load().tasks).toEqual([])
+  })
+
+  it('finishes an online copy once, importing late turns without restoring deleted ones', () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'best-live-upgrade-'))
+    roots.add(root)
+    const old = openPersistence(root, api, 1)
+    const device = openProfilePersistence(openDeviceProfile(root))
+    stores.add(old)
+    stores.add(device)
+    const { state, first, second } = seed(old)
+    const copied = importHistory(device, old, state, true)
+    device.save({ ...copied, tasks: [first] })
+    const late = { ...task(first.projectId, ['latest']), conversationId: first.conversationId }
+    old.save({ ...state, tasks: [first, second, late] })
+    old.close()
+    device.close()
+    for (const id of [1, 2, 1]) {
+      const client = openHistoryClient(root, api, id, workerPath)
+      stores.add(client)
+      expect(client.load().tasks).toEqual([first, late])
+      client.close()
+    }
+  })
+
+  it('shares native conversations and archives but not platform history, grants or cloud layout', () => {
+    const { root, store, open } = profile()
+    const { state, first, second } = seed(store)
+    first.status = 'completed'
+    second.agentId = 'best-local'
+    second.status = 'completed'
+    state.projects[0].rememberAccess = true
+    state.agentChoices = [{ conversationId: first.conversationId, agentId: 'codex' }]
+    state.archives = [first, second].map(row => ({ conversationId: row.conversationId, archivedAt: 2 }))
+    state.handles = [{
+      nativeId: randomUUID(), conversationId: first.conversationId, agentId: 'codex', program: 'c'.repeat(64),
+    }]
+    state.fullAccessPermissions = [{
+      projectId: first.projectId, agentId: 'codex', program: 'c'.repeat(64), directory: 'd'.repeat(64),
+    }]
+    state.computerUseEnabled = true
+    state.discoveredMcp = ['a'.repeat(64)]
+    const cloud = randomUUID()
+    state.layout = {
+      tabs: [{ kind: 'cloud', conversationId: cloud }], side: 'hidden', width: 300, height: 200,
+      cloudProjects: { [cloud]: first.projectId },
+    }
+    store.save(state)
+    store.close()
+    const other = openHistoryClient(root, api, 2, workerPath)
+    stores.add(other)
+    const shared = other.load()
+    expect(shared.tasks).toEqual([first])
+    expect(shared.handles).toEqual(state.handles)
+    expect(shared.archives).toEqual([state.archives[0]])
+    expect(shared.agentChoices).toEqual(state.agentChoices)
+    expect(shared.projects[0].rememberAccess).toBe(false)
+    for (const key of ['layout', 'computerUseEnabled', 'discoveredMcp', 'fullAccessPermissions'] as const)
+      expect(shared[key]).toBeUndefined()
+    other.save(shared)
+    other.close()
+    const original = open()
+    expect(original.load()).toEqual(state)
+    original.close()
+    const privateStore = openPersistence(root, api, 1)
+    stores.add(privateStore)
+    expect(privateStore.load().tasks).toEqual([second])
+  })
+
+  it('imports local conversations on direct login without sharing access or provider settings', () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'best-project-upgrade-'))
+    roots.add(root)
+    const guest = openPersistence(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID)
+    stores.add(guest)
+    const { state } = seed(guest)
+    const original = state.projects[0]
+    original.alias = 'private project alias'
+    original.rememberAccess = true
+    original.automationGrants = [{ subscriptionId: randomUUID(), digest: '1'.repeat(64) }]
+    original.pluginGrants = [{
+      installationId: randomUUID(), revisionId: randomUUID(), version: 1,
+      packageDigest: 'a'.repeat(64), name: 'private plugin', actions: ['files.write'],
+    }]
+    guest.save(state)
+    guest.close()
+
+    const first = openHistoryClient(root, api, 10, workerPath)
+    stores.add(first)
+    const signedIn = first.load()
+    expect(signedIn.tasks).toEqual(state.tasks)
+    expect(signedIn.handles).toEqual([])
+    expect(signedIn.device).not.toEqual(state.device)
+    expect(signedIn.projects).toEqual([{
+      id: original.id, name: 'work', root: original.root, identity: original.identity, kind: 'folder',
+      alias: original.alias, favorite: false, lastOpenedAt: 1, rememberAccess: false,
+    }])
+    first.save(signedIn)
+    first.close()
+    // Passively viewing the list must not duplicate entries in account history.
+    const account = openPersistence(root, api, 10)
+    stores.add(account)
+    expect(account.load()).toMatchObject({ projects: [], tasks: [], handles: [] })
+    account.close()
+    const files = openSessionProfile(join(root, '.everon'))
+    try {
+      const raw = readFileSync(files.path)
+      for (const word of [original.alias, original.root, state.device.deviceSecret, state.tasks[0].prompt])
+        expect(raw.includes(word)).toBe(false)
+    } finally {
+      files.release()
+    }
+    const restored = openPersistence(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID)
+    stores.add(restored)
+    expect(restored.load()).toEqual(state)
+  })
+
+  it('merges matching directories without duplicating history, then honors device-wide removal', () => {
+    const { root, store, open } = profile()
+    const { state } = seed(store)
+    store.close()
+    const legacy = openPersistence(root, api, 2)
+    stores.add(legacy)
+    const other = seed(legacy).state
+    legacy.close()
+    const second = openHistoryClient(root, api, 2, workerPath)
+    stores.add(second)
+    const merged = second.load()
+    expect(merged.device).toEqual(other.device)
+    expect(merged.projects).toEqual([{ ...state.projects[0], rememberAccess: false }])
+    expect(merged.tasks).toEqual([...state.tasks, ...other.tasks.map(task => ({
+      ...task, projectId: state.projects[0].id,
+    }))])
+    second.close()
+    const first = open()
+    expect(first.load()).toEqual({ ...state, tasks: merged.tasks })
+    first.save({ device: state.device, projects: [], tasks: [], handles: [] })
+    first.close()
+    const local = openHistoryClient(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID, workerPath)
+    stores.add(local)
+    expect(local.load()).toMatchObject({ projects: [], tasks: [] })
+    local.close()
+    const reopened = openHistoryClient(root, api, 2, workerPath)
+    stores.add(reopened)
+    expect(reopened.load()).toMatchObject({ device: other.device, projects: [], tasks: [] })
+  })
+
+  it('keeps both original histories intact if the device database cannot be authenticated', () => {
+    const { root, store, open } = profile()
+    const { state } = seed(store)
+    store.close()
+    const files = openSessionProfile(join(root, '.everon'))
+    try {
+      const db = new DatabaseSync(files.path)
+      try {
+        db.exec("UPDATE records SET body=zeroblob(64) WHERE id='index'")
+      } finally {
+        db.close()
+      }
+    } finally {
+      files.release()
+    }
+    const damaged = readFileSync(files.path)
+    expect(() => open()).toThrow('本机历史存储不可用')
+    expect(readFileSync(files.path)).toEqual(damaged)
+    const account = openPersistence(root, api, 1)
+    stores.add(account)
+    expect(account.load().device).toEqual(state.device)
+  })
+
+  it('serializes identities on the same device database while keeping their private directories separate', () => {
+    const { root, store, open } = profile()
     const local = () => {
       const current = openHistoryClient(root, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID, workerPath)
       stores.add(current)
       return current
     }
+    expect(local).toThrow(HistoryBusyError)
+    store.close()
     const guest = local()
     const { state } = seed(guest)
     expect(guest.directory).not.toBe(store.directory)
     guest.close()
-    expect(local().load()).toEqual(state)
-    expect(store.load().tasks).toEqual([])
+    const restored = local()
+    expect(restored.load()).toEqual(state)
+    restored.close()
+    const other = open().load()
+    expect(other.tasks).toEqual(state.tasks)
+    expect(other.device).not.toEqual(state.device)
+    expect(other.projects[0].rememberAccess).toBe(false)
   })
 
   it('commits immutable preview bytes in the worker and prunes them when their turn is removed', () => {
@@ -334,8 +581,8 @@ describe.skipIf(typeof process.getuid !== 'function')('history client worker', (
     const { root, store } = profile()
     seed(store)
     const directory = store.directory!
-    expect(() => openPersistence(root, api, 1)).toThrow()
-    expect(() => openHistoryClient(root, api, 1, workerPath)).toThrow()
+    expect(() => openPersistence(root, api, 1)).toThrow(HistoryBusyError)
+    expect(() => openHistoryClient(root, api, 1, workerPath)).toThrow(HistoryBusyError)
     const db = new DatabaseSync(join(directory, 'history.sqlite'))
     try {
       expect(() => db.exec('BEGIN IMMEDIATE')).toThrow()

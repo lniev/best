@@ -11,12 +11,12 @@ function adminHost(server: ViteDevServer | PreviewServer) {
     const authority = port === 80 ? hostname : `${hostname}:${port}`
     if (request.headers.host?.toLowerCase() === authority) return next()
     response.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8' })
-    response.end(`请通过 http://${authority}/ 访问 Best 平台管理。`)
+    response.end(`请通过 http://${authority}/ 访问 Everon 平台管理。`)
   })
   server.printUrls = () => {
     const address = server.httpServer?.address()
     if (address && typeof address !== 'string') {
-      server.config.logger.info(`  ➜  Best 平台管理  http://${hostname}:${address.port}/`)
+      server.config.logger.info(`  ➜  Everon 平台管理  http://${hostname}:${address.port}/`)
     }
   }
 }

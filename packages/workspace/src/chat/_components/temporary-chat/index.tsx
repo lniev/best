@@ -53,6 +53,7 @@ function Answer({ turn, latest }: { turn: TemporaryTurn; latest: boolean }) {
       model={turn.modelName}
       status={status}
       generating={streaming}
+      streamingText={turn.answer}
       actions={turn.answer && !streaming && <CopyReply content={turn.answer} latest={latest} />}
     >
       {turn.answer && <ReplyBody content={turn.answer} status={status} allowLinks={false} />}

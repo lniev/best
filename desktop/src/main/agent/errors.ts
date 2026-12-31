@@ -1,4 +1,12 @@
+import { HISTORY_BUSY_MESSAGE } from '../../shared/local-profile'
+
 export class AgentError extends Error {}
+
+export class HistoryBusyError extends AgentError {
+  constructor() {
+    super(HISTORY_BUSY_MESSAGE)
+  }
+}
 
 // Only adapters with a definite authentication signal should retire a previously usable list.
 export class AgentSignInRequired extends AgentError {}

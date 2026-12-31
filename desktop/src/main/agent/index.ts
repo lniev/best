@@ -1,5 +1,6 @@
-import { app, clipboard, dialog, powerMonitor, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, clipboard, dialog, powerMonitor, screen, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { resourceReplySchema, resourceRequestSchema } from '@best/contracts'
@@ -50,9 +51,10 @@ import {
   workbenchLayoutSchema,
 } from '@best/contracts'
 import { readLogin, type Login } from '../local-host/exchange'
-import { LOCAL_PROFILE_ID } from '../../shared/local-profile'
+import { HISTORY_BUSY, LOCAL_PROFILE_ID } from '../../shared/local-profile'
 import { isCopyText } from '../../shared/clipboard'
 import { LOCAL_PROFILE_SCOPE } from '../storage/private-profile'
+import { TemporaryHistory } from '../storage/temporary-history'
 import { prompts } from '../local-host/prompt'
 import type { Send } from '../local-host/messages'
 import type { AgentManager } from '../tasks/manager'
@@ -61,7 +63,7 @@ import { clearMcpAppData, mcpAppDataCount } from '../plugins/mcp-app-data'
 import { createSidebarBrowser } from '../browser'
 import { installLiveMenus } from '../browser/live-menu'
 import { createDevServices } from '../browser/services'
-import { AgentError, ensure } from './errors'
+import { AgentError, ensure, HistoryBusyError } from './errors'
 import { openAgentSession } from './session'
 import { createCloudFileSaver } from './save-cloud-file'
 import { createGeneratedImageActions } from './generated-image-actions'
@@ -75,9 +77,17 @@ const executionImageRequestSchema = z.strictObject({
 type LocalProfile = Readonly<{ userId: typeof LOCAL_PROFILE_ID }>
 type Profile = Login | LocalProfile
 
+function sessionsHome(profile: string) {
+  if (process.platform === 'win32') return
+  // Keep custom profiles and hosts without Chromium's switch API isolated.
+  const useHome = app.commandLine?.hasSwitch?.('user-data-dir') === false
+  return join(useHome ? homedir() : profile, '.everon')
+}
+
 // Only the API observer can establish a cloud login. A renderer may explicitly
 // open this device's separate profile, never supply an account or a token.
 export function createAgents(origin: string, api?: string) {
+  const temporaryHistory = process.platform === 'win32' ? new TemporaryHistory() : undefined
   let window: BrowserWindow | undefined
   let review: ReturnType<typeof prompts> | undefined
   let login: Login | undefined
@@ -187,13 +197,15 @@ export function createAgents(origin: string, api?: string) {
     return browser
   }
   function currentManager(next: Profile) {
-    ensure(active(next), '请先打开本机工作区或登录 Best')
+    ensure(active(next), '请先打开本机工作区或登录 Everon')
     if (!manager) {
       const epoch = lifetime
       const valid = () => epoch === lifetime && active(next)
       const cloud = connection(next, valid)
-      manager = openAgentSession(app.getPath('userData'), cloud, {
+      const profile = app.getPath('userData')
+      manager = openAgentSession(profile, cloud, {
         userId: next.userId,
+        temporaryHistory,
         initialRevision: ++revision,
         valid,
         publishComputerUse(state) {
@@ -227,10 +239,10 @@ export function createAgents(origin: string, api?: string) {
           const selected = await dialog.showOpenDialog(owner, {
             title: previousRoot ? '请重新选择原项目目录' : '选择允许读取的项目目录',
             message: process.platform === 'win32'
-              ? '仅在本次会话期间授权项目。'
+              ? '退出应用前，本机各工作区都能看到项目和本机 Agent 会话。目录授权仅在本次会话有效。'
               : cloud
-                ? '此电脑会为当前账号记住项目授权，可在项目设置中撤销。'
-                : '本机工作区会记住此项目授权，可在项目设置中撤销。',
+                ? '本机各工作区都能看到项目和本机 Agent 会话。仅为当前账号记住目录授权，可在项目设置中撤销。'
+                : '本机各工作区都能看到项目和本机 Agent 会话。仅为未登录工作区记住目录授权，可在项目设置中撤销。',
             buttonLabel: previousRoot ? '重新授权原项目' : '授权此项目',
             defaultPath: previousRoot,
             properties: ['openDirectory'],
@@ -281,7 +293,7 @@ export function createAgents(origin: string, api?: string) {
             : await review.ask(safe(title), safe(detail), [acceptLabel], signal)
           return decision === 0 && trusted(owner) && valid() && !signal.aborted
         },
-      })
+      }, sessionsHome(profile))
     }
     return manager
   }
@@ -340,7 +352,7 @@ export function createAgents(origin: string, api?: string) {
       const epoch = lifetime
       const trustedFrame = () => epoch === lifetime && active(identity) &&
         trusted(owner) && event.sender === wc && wc.mainFrame === frame
-      ensure(identity && trustedFrame(), '请先打开本机工作区或登录 Best')
+      ensure(identity && trustedFrame(), '请先打开本机工作区或登录 Everon')
       return { identity, trustedFrame }
     }
     wc.ipc.handle('workbench:copy-text', async (event, text: unknown, ...extra) => {
@@ -368,15 +380,21 @@ export function createAgents(origin: string, api?: string) {
         local ??= Object.freeze({ userId: LOCAL_PROFILE_ID })
         currentManager(local)
         return true
-      } catch {
-        if (epoch === lifetime && local) logout()
+      } catch (error) {
+        // Opening never established a session. A full logout here would
+        // invalidate a concurrent sign-in and notify another failing read.
+        if (epoch !== lifetime || !allowed() || login) return false
+        if (!manager) local = undefined
+        if (error instanceof HistoryBusyError) return HISTORY_BUSY
         return false
       }
     })
     const savedImages = new WeakMap<AgentManager, ReturnType<typeof createGeneratedImageActions>>()
     menus = installLiveMenus(
       owner,
-      (id) => !!browser?.getVisibleGuest(id) && trusted(owner) && active(login ?? local),
+      (id, kind) =>
+        (kind === 'more' ? !!browser?.canShowMenu(id) : !!browser?.getVisibleGuest(id)) &&
+        trusted(owner) && active(login ?? local),
     )
     // Only the dedicated, turn-scoped project channel can forward file excerpts.
     for (const channel of [
@@ -414,7 +432,7 @@ export function createAgents(origin: string, api?: string) {
             return { result: codexThreadStateSchema.parse(state) }
           }
           if (channel === 'workbench:project-files') {
-            ensure(login, '请先登录 Best')
+            ensure(login, '请先登录 Everon')
             const request = cloudProjectRequestSchema.parse(input)
             if (request.op === 'open') ensure(login?.userId === request.userId)
             await current.projectFiles(request, attached)
@@ -487,7 +505,7 @@ export function createAgents(origin: string, api?: string) {
           }
           if (channel === 'workbench:browser') {
             const command = sidebarBrowserCommandSchema.parse(input)
-            if (command.op === 'shareBrowser') ensure(login, '请先登录 Best')
+            if (command.op === 'shareBrowser') ensure(login, '请先登录 Everon')
             // Scope changes only disconnect an existing share. Opening the
             // workbench must not initialize browser storage or the keychain.
             if (command.op === 'browserScope' && !browser) {
@@ -512,9 +530,19 @@ export function createAgents(origin: string, api?: string) {
                 }),
               }
             }
-            if (!['bounds', 'state', 'hide', 'dispose', 'library', 'extensions', 'services', 'diagnostics','mountAgentTab','browserScope'].includes(command.op)) {
+            if (!['bounds', 'state', 'hide', 'dispose', 'library', 'browserChoices', 'extensions', 'services', 'diagnostics','mountAgentTab','browserScope','cookieImportCancel'].includes(command.op)) {
               const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
-              if (fromMenu === true)
+              if (command.op === 'detachTab' && command.fromDrag) {
+                // Preload already verified a release outside the tab strip.
+                // Only an out-of-window drop can finish after losing focus.
+                ensure(!fromMenu && owner.isVisible() && !owner.isMinimized())
+                if (!owner.isFocused()) {
+                  const point = screen.getCursorScreenPoint()
+                  const bounds = owner.getBounds()
+                  ensure(point.x < bounds.x || point.y < bounds.y ||
+                    point.x >= bounds.x + bounds.width || point.y >= bounds.y + bounds.height, '请在当前窗口重新拖动网页标签')
+                }
+              } else if (fromMenu === true)
                 ensure(owner.isVisible() && !owner.isMinimized() && !!menus?.consume(command))
               else ensure(foreground())
             }
@@ -536,8 +564,11 @@ export function createAgents(origin: string, api?: string) {
           )
             ensure(owner.isVisible() && owner.isFocused() && !owner.isMinimized())
           if (channel === 'workbench:git') {
-            const result = await current.git(gitCommandSchema.parse(input))
+            const command = gitCommandSchema.parse(input)
+            const result = await current.git(command)
             ensure(attached())
+            if (command.op === 'recycle' && !result.snapshot.projects.some(p => p.id === command.projectId))
+              browser?.removeProject(command.projectId)
             return { result }
           }
           if (channel === 'workbench:branches') {
@@ -609,11 +640,15 @@ export function createAgents(origin: string, api?: string) {
         ensure(trustedFrame() && (command.op === 'snapshot' || foreground()))
         const current = currentManager(identity)
         const snapshot = await current.request(command)
+        if (command.op === 'remove' && manager === current && trustedFrame() &&
+            !snapshot.projects.some(p => p.id === command.projectId))
+          browser?.removeProject(command.projectId)
         if (previewProject && !snapshot.projects.some((p) => p.id === previewProject && p.authorized))
           closePreview()
         ensure(manager === current && trustedFrame())
         return { snapshot }
       } catch (error) {
+        if (error instanceof HistoryBusyError) return { code: HISTORY_BUSY, error: error.message }
         return {
           error: error instanceof AgentError ? error.message : '本机操作未完成，请检查 Agent 与项目权限',
         }
@@ -678,7 +713,7 @@ export function createAgents(origin: string, api?: string) {
           !locked &&
           !sleeping
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
-        ensure(identity && trustedFrame() && extra.length === 0, '请先登录 Best')
+        ensure(identity && trustedFrame() && extra.length === 0, '请先登录 Everon')
         const command = computerUseCommandSchema.safeParse(input).data
         ensure(command, '无效的操作请求')
         if (command.op !== 'status' && command.op !== 'refresh')
@@ -724,8 +759,8 @@ export function createAgents(origin: string, api?: string) {
           !locked &&
           !sleeping
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
-        ensure(identity && trustedFrame() && extra.length === 0, '请先登录 Best')
-        ensure(userId === identity.userId, '请先登录 Best')
+        ensure(identity && trustedFrame() && extra.length === 0, '请先登录 Everon')
+        ensure(userId === identity.userId, '请先登录 Everon')
         const request = backendPluginRequestSchema.parse(raw)
         if (request.op !== 'list' && request.op !== 'discard') ensure(trustedFrame() && foreground())
         await closing
@@ -816,7 +851,7 @@ export function createAgents(origin: string, api?: string) {
           login?.userId === userId && identity.userId === userId &&
           login?.sessionId === identity.sessionId && login.expiresAt > Date.now() &&
           !quitting && !locked && !sleeping
-        ensure(identity && signedIn() && extra.length === 0, '请先登录 Best')
+        ensure(identity && signedIn() && extra.length === 0, '请先登录 Everon')
         const request = automationBridgeRequestSchema.parse(input)
         await closing
         ensure(signedIn(), '登录状态已变化，请重新登录')
@@ -847,7 +882,7 @@ export function createAgents(origin: string, api?: string) {
           !locked &&
           !sleeping
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
-        ensure(identity && signedIn(), '请先登录 Best')
+        ensure(identity && signedIn(), '请先登录 Everon')
         ensure(extra.length === 0 && typeof userId === 'number' && userId === identity.userId, '资源请求无效')
         const request = resourceRequestSchema.parse(input)
         const lazy = request.op === 'list' || request.op === 'location'
@@ -937,7 +972,7 @@ export function createAgents(origin: string, api?: string) {
           !sleeping
         const foreground = () => owner.isVisible() && owner.isFocused() && !owner.isMinimized()
         const guard = () => ensure(signedIn() && foreground(), '请在本机窗口重新点击')
-        ensure(api && identity && signedIn(), '请先登录 Best')
+        ensure(api && identity && signedIn(), '请先登录 Everon')
         ensure(foreground() && extra.length === 0, '请在本机窗口重新点击')
         await closing
         guard()
@@ -1006,7 +1041,7 @@ export function createAgents(origin: string, api?: string) {
       identity &&
         (request.target.userId === identity.userId && request.sessionId === identity.sessionId) &&
         valid(),
-      '请先登录 Best',
+      '请先登录 Everon',
     )
     const check = () => {
       ensure(valid(), '登录状态已变化，请重新登录')
@@ -1014,7 +1049,7 @@ export function createAgents(origin: string, api?: string) {
     }
     await closing
     check()
-    ensure(identity, '请先登录 Best')
+    ensure(identity, '请先登录 Everon')
     const current = currentManager(identity)
     const result = await current.pluginHost(request)
     check()

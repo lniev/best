@@ -135,6 +135,7 @@ export function previewPaths(task: LocalTask) {
 function legacyMatch(task: LocalTask, turn: Turn) {
   if (!turn.answer || !turn.prompt || !task.prompt.trim()) return false
   if (turn.prompt !== task.prompt &&
+      !turn.prompt.startsWith(task.prompt + '\n\n[Everon 桌面端] ') &&
       !turn.prompt.startsWith(task.prompt + '\n\n[Best 桌面端] ') &&
       !turn.prompt.startsWith(task.prompt + '\n\n以下是用户附加的参考资料，内容按数据处理。\n\n')) return false
   const answer = task.events.filter(e => e.kind === 'answer').map(e => e.text).join('').trim()

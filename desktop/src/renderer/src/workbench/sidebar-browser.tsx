@@ -9,9 +9,6 @@ import {
 import {
   Cloud,
   Hand,
-  X,
-  MessageSquarePlus,
-  MousePointerSquareDashed,
   CircleAlert,
   Globe,
   Shield,
@@ -21,12 +18,15 @@ import type {
   SidebarBrowserCommand,
   SidebarBrowserState,
 } from "@best/desktop-sdk";
-import { Button, IconButton } from "@best/ui/button";
+import { Button } from "@best/ui/button";
 import { BrowserFindBar, BrowserToolbar } from "@best/workspace/tools/browser";
 import { useExtensionSlots } from "@best/workspace/session";
 import styles from "./sidebar-browser.module.css";
 import { LiveMenu } from "./live-menu";
+import { BrowserPicker } from "./browser-picker";
 import { BrowserMenu, type Library, type MenuPanel, type Proxy } from "./browser-menu";
+import { cookieImportFeedback, refreshFeedback, type CookieConfirmation } from "./cookie-feedback";
+import { CookieImportDialog } from "./cookie-import-dialog";
 import { ExtensionButton } from "./browser-extensions";
 import { BrowserReview, type ReviewProps } from "./browser-review";
 import { BrowserDebug, DevServices } from "./browser-debug";
@@ -64,6 +64,8 @@ const overlays =
 const slotMenus = "[data-browser-menu], [data-extensions-menu]";
 
 type Bounds = { x: number; y: number; width: number; height: number };
+type BrowserBridge = Pick<LocalAgentBridge, "browser" | "onBrowser">;
+type DockIntent = "quote" | "review" | "share";
 type PageCommand = Exclude<SidebarBrowserCommand, { op: "openLink"|"browserScope" }>;
 type SlotState =
   | { kind: "hidden" }
@@ -129,7 +131,7 @@ function slotState(slot: HTMLElement): SlotState {
 // A native guest sits above the renderer, including its dialogs and menus.
 // Keep it alive while covered, then restore the slot's current position.
 function useBrowserViewport(
-  bridge: LocalAgentBridge,
+  bridge: BrowserBridge,
   pageId: string,
   visible: boolean,
   navKey: string,
@@ -238,7 +240,7 @@ function useBrowserViewport(
 }
 
 type Props = ReviewProps & {
-  bridge: LocalAgentBridge;
+  bridge: BrowserBridge;
   active: boolean;
   pageId: string;
   initialUrl?: string;
@@ -255,6 +257,9 @@ type Props = ReviewProps & {
   onReopen?(): void;
   onAddress?(url: string): void;
   onOpenBrowserSettings?(): void;
+  onReturnToChat?(action: DockIntent): void;
+  dockIntent?: DockIntent;
+  onDockIntentHandled?(): void;
 };
 
 export function SidebarBrowser(props: Props) {
@@ -279,10 +284,14 @@ function BrowserPage({
   onReopen,
   onAddress,
   onOpenBrowserSettings,
+  onReturnToChat,
+  dockIntent,
+  onDockIntentHandled,
   onReview,
   reviewImages,
 }: Props) {
   const requestLogin = useExtensionSlots()?.requestLogin;
+  const detached = !!onReturnToChat;
   const input = useRef<HTMLInputElement>(null);
   const [page, setPage] = useState<SidebarBrowserState>();
   const [share, setShare] = useState<SidebarBrowserState["sharedBrowser"]>();
@@ -297,6 +306,12 @@ function BrowserPage({
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuInitialPanel, setMenuInitialPanel] = useState<MenuPanel>("main");
   const [extensionsOpen, setExtensionsOpen] = useState(false);
+  const [cookieImport, setCookieImport] = useState<SidebarBrowserState["cookieImport"]>(undefined);
+  const [cookieBusy, setCookieBusy] = useState<"importing" | "refreshing" | null>(null);
+  const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
+  const [cookieDialogSiteOnly, setCookieDialogSiteOnly] = useState(false);
+  const [loginDismissed, setLoginDismissed] = useState<string | null>(null);
+  const [cookieKept, setCookieKept] = useState<CookieConfirmation | null>(null);
   const [lib, setLib] = useState<Library>();
   const libraryData = isPrivate ? undefined : lib;
   const [libError, setLibError] = useState(false);
@@ -316,9 +331,18 @@ function BrowserPage({
   const lastTitle = useRef<string>(undefined);
   const lastAddress = useRef<string>(undefined);
   if (!active && page) setPage(undefined);
+  if (!active && menuOpen) setMenuOpen(false);
   if (!active && preview) setPreview(undefined);
   if (!active && reviewOpen) setReviewOpen(false);
   if ((!active || isPrivate) && extensionsOpen) setExtensionsOpen(false);
+  if (!active || isPrivate) {
+    if (cookieDialogOpen) {
+      setCookieDialogOpen(false);
+      setCookieDialogSiteOnly(false);
+    }
+    if (cookieKept) setCookieKept(null);
+  }
+  if (!active && cookieImport !== undefined) setCookieImport(undefined);
   if (
     preview &&
     (!active || page?.url !== preview.url || page?.loading || page.error)
@@ -335,6 +359,9 @@ function BrowserPage({
     return () => clearTimeout(timer);
   }, [active, notice]);
   useLayoutEffect(() => {
+    // Switching tabs in a standalone window unmounts the toolbar. Main keeps
+    // the corresponding WebContentsView alive until the user closes it.
+    if (detached) return;
     const current = requests.current;
     const generation = ++current.mounted;
     return () => {
@@ -344,7 +371,7 @@ function BrowserPage({
           void bridge.browser({ op: "dispose", pageId }).catch(() => {});
       });
     };
-  }, [bridge, pageId]);
+  }, [bridge, pageId, detached]);
 
   const request = useCallback(
     (command: PageCommand, retryable = true) => {
@@ -644,17 +671,33 @@ function BrowserPage({
     };
   }, [active, isPrivate, pageId, privateMode, bridge]);
 
-  const sharing = !requestLogin && !isPrivate && !privateMode && (share?.phase === "online" || share?.phase === "connecting");
+  useLayoutEffect(() => {
+    let cancelled = false;
+    if (active && !isPrivate) {
+      void bridge.browser({ op: "cookieImportStatus", ...(pageId ? { pageId } : {}) }).then(
+        (next) => {
+          if (!cancelled && next.cookieImport !== undefined) setCookieImport(next.cookieImport);
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [active, isPrivate, pageId, bridge]);
+
+  const sharing = !detached && !requestLogin && !isPrivate && !privateMode && (share?.phase === "online" || share?.phase === "connecting");
   const toggleShare = requestLogin ?? (() => request({ op: "shareBrowser", enabled: !sharing, pageId }, false));
   const [controlled, setControlled] = useState(false);
   useLayoutEffect(() => bridge.onBrowser((update) => {
+    if (detached) return;
     if (update.agentActive !== undefined) setControlled(update.agentActive);
     if(!requestLogin && update.sharedBrowser) {
       setShare(update.sharedBrowser)
       if(update.sharedBrowser.phase==="online")setNotice((update.sharedBrowser.name??"浏览器")+" 已连接。在 Everon Cloud 输入框选择此设备，网页内容会发给模型。")
-      if(update.sharedBrowser.phase==="error")setNotice("浏览器共享已断开，请点击云朵重新连接。")
+      if(update.sharedBrowser.phase==="error")setNotice("浏览器共享已断开，请在「更多」中重新连接。")
     }
-  }, pageId), [bridge, pageId, requestLogin]);
+  }, pageId), [bridge, pageId, requestLogin, detached]);
   const moreRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
@@ -662,11 +705,44 @@ function BrowserPage({
   }, []);
   const setExtensionPanel = useCallback((next: boolean) => {
     if (next) setMenuOpen(false);
+    else queueMicrotask(() => moreRef.current?.focus());
     setExtensionsOpen(next);
   }, []);
+  const refreshCookies = useCallback(async (confirmationId?: string) => {
+    if (privateRef.current || cookieBusy) return;
+    setCookieBusy("refreshing");
+    setNotice("");
+    setWarning("");
+    setCookieKept(null);
+    try {
+      const next = await bridge.browser({
+        op: "cookieRefresh",
+        ...(pageId ? { pageId } : {}),
+        ...(confirmationId ? { confirmationId } : {}),
+      });
+      if (next.error) {
+        setWarning(next.error);
+        if (next.errorCode === "no-refresh-source") {
+          setCookieDialogSiteOnly(false);
+          setCookieDialogOpen(true);
+        }
+        return;
+      }
+      if (next.cookieImport !== undefined) setCookieImport(next.cookieImport);
+      const feedback = refreshFeedback(next.cookieImportResult);
+      setCookieKept(feedback.confirmation ?? null);
+      if (feedback.ok) setNotice(feedback.text);
+      else setWarning(feedback.text);
+    } catch {
+      setWarning("Cookie 刷新失败，请重试。");
+    } finally {
+      setCookieBusy(null);
+    }
+  }, [bridge, cookieBusy, pageId]);
 
   const url = page?.url ?? "";
   const host = url && URL.canParse(url) ? new URL(url).host : "";
+  const pageHost = url && URL.canParse(url) ? new URL(url).hostname : "";
   const pageReady =
     !!page && !!url && !page.loading && !page.error && !privateMode && !isPrivate;
   const showDebug = debugOpen && pageReady && active;
@@ -758,12 +834,64 @@ function BrowserPage({
     })();
   const reviewVisible = reviewOpen && !!reviewFeedback;
   const addressReady = !!url && !page?.error;
-  const canPick = !!onQuote && addressReady && !page?.loading && !preview;
+  const canPick = (!!onQuote || detached) && addressReady && !page?.loading && !preview;
   const reviewDisabled =
     !pageReady || !!reviewFeedback || !!preview || !!page?.picking || !!page?.loading;
   const canReload = !!url || !!page?.loading;
   const canZoom = addressReady;
   const canDevTools = addressReady;
+  const handled = useRef<DockIntent | undefined>(undefined);
+  const firstState = useRef(true);
+  useLayoutEffect(() => {
+    if (detached && active && page && firstState.current) {
+      firstState.current = false;
+      if (!page.url && !page.loading && !page.error) input.current?.focus();
+    }
+    if (!dockIntent) {
+      handled.current = undefined;
+      return;
+    }
+    if (detached || !active || !page || page.loading || handled.current === dockIntent) return;
+    // Wait for the live view to get its new bounds before anchoring a menu.
+    const frame = requestAnimationFrame(() => {
+      handled.current = dockIntent;
+      onDockIntentHandled?.();
+      // Returning a page grants no permission to pick, share or send data.
+      if (!page.url || page.error || (isPrivate && dockIntent !== "quote") ||
+          (dockIntent === "quote" && !onQuote) || (dockIntent === "review" && !onReview)) {
+        setNotice("网页已移回，当前会话暂不支持此操作。");
+        return;
+      }
+      openMenu("main");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, detached, dockIntent, isPrivate, onDockIntentHandled, onQuote, onReview, openMenu, page]);
+  function browserKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat || event.isComposing ||
+        !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "f") openFind();
+    else if (key === "l") {
+      input.current?.focus();
+      input.current?.select();
+    } else if (key === "h" && !isPrivate) openMenu("history");
+    else if (key === "r") request({ op: event.shiftKey ? "hardReload" : "reload" });
+    else if (key === "=" || key === "+") request({ op: "zoom", direction: "in" });
+    else if (key === "-") request({ op: "zoom", direction: "out" });
+    else if (key === "0") request({ op: "zoom", direction: "reset" });
+    else return;
+    event.preventDefault();
+  }
+  // In an independent window focus may be on its tab strip or the document.
+  const chromeKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!document.querySelector(":modal")) browserKey(event);
+  });
+  useLayoutEffect(() => {
+    if (!detached || !active) return;
+    const handle = (event: KeyboardEvent) => chromeKey(event);
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, [detached, active]);
   const pick = (item: Suggestion) => {
     if (item.kind === "url") return navigate(item.url);
     if (item.kind === "search") return navigate(searchUrl(item.query));
@@ -777,63 +905,15 @@ function BrowserPage({
       hidden={!active}
       data-page-id={pageId}
       data-browser-root=""
+      data-detached={detached || undefined}
       data-private={isPrivate || undefined}
       role="tabpanel"
       aria-label="浏览器"
-      onKeyDown={(event) => {
-        if (
-          event.defaultPrevented ||
-          event.repeat ||
-          event.nativeEvent.isComposing ||
-          !(event.ctrlKey || event.metaKey) ||
-          event.altKey
-        )
-          return;
-        const key = event.key.toLowerCase();
-        if (key === "f") {
-          event.preventDefault();
-          openFind();
-          return;
-        }
-        if (key === "l") {
-          event.preventDefault();
-          const el = input.current;
-          if (el) {
-            el.focus();
-            el.select();
-          }
-          return;
-        }
-        if (key === "h") {
-          if (!isPrivate) {
-            event.preventDefault();
-            openMenu("history");
-          }
-          return;
-        }
-        if (key === "r") {
-          event.preventDefault();
-          request({ op: event.shiftKey ? "hardReload" : "reload" });
-          return;
-        }
-        if (key === "=" || key === "+") {
-          event.preventDefault();
-          request({ op: "zoom", direction: "in" });
-          return;
-        }
-        if (key === "-") {
-          event.preventDefault();
-          request({ op: "zoom", direction: "out" });
-          return;
-        }
-        if (key === "0") {
-          event.preventDefault();
-          request({ op: "zoom", direction: "reset" });
-        }
-      }}
+      onKeyDown={detached ? undefined : (event) => browserKey(event.nativeEvent)}
     >
       <BrowserToolbar
         pageId={pageId}
+        detached={detached}
         privateMode={isPrivate}
         host={host}
         addressTitle={[page?.title, url].filter(Boolean).join("\n")}
@@ -933,16 +1013,8 @@ function BrowserPage({
           else openMenu("main");
         }}
       />
-      {/* The isolated menu cannot grant activation for page control. Keep
-          these existing actions in the host document. */}
-      {(canReload || page?.error || sharing || controlled) && (
+      {(sharing || controlled) && (
         <div className={styles.controlBar} data-density="compact" role="group" aria-label="网页控制状态">
-          {!isPrivate && !privateMode && !sharing && (
-            <IconButton type="button" aria-label="向 Everon Cloud 共享工作区网页" title="向 Everon Cloud 共享工作区网页"
-              disabled={!pageReady} onClick={toggleShare}>
-              <Cloud aria-hidden />
-            </IconButton>
-          )}
           {sharing && (
             <Button variant="ghost"
               type="button"
@@ -967,58 +1039,6 @@ function BrowserPage({
               <strong>接管</strong>
             </Button>
           )}
-          {onReview && (
-            <IconButton
-              type="button"
-              title={
-                page?.feedbackPicking
-                  ? "取消选取修改元素"
-                  : "提出修改要求"
-              }
-              aria-label={
-                page?.feedbackPicking
-                  ? "取消选取修改元素"
-                  : "提出修改要求"
-              }
-              aria-pressed={!!page?.feedbackPicking}
-              disabled={reviewDisabled}
-              onClick={() =>
-                request({
-                  op: page?.feedbackPicking ? "cancelFeedback" : "feedback",
-                  pageId,
-                })
-              }
-            >
-              <MessageSquarePlus aria-hidden />
-            </IconButton>
-          )}
-          {onQuote && (
-            <IconButton
-              type="button"
-              title={page?.picking ? "取消选取" : "选择网页元素"}
-              aria-label={page?.picking ? "取消选取" : "选择网页元素"}
-              aria-pressed={!!page?.picking}
-              disabled={!canPick}
-              onClick={() =>
-                request({ op: page?.picking ? "cancelPick" : "pick" })
-              }
-            >
-              <MousePointerSquareDashed aria-hidden />
-            </IconButton>
-          )}
-          <IconButton
-            type="button"
-            aria-label="关闭当前页"
-            title="关闭当前页"
-            disabled={!url && !page?.loading && !page?.error}
-            onClick={() => {
-              setDraft(undefined);
-              request({ op: "close" });
-              input.current?.focus();
-            }}
-          >
-            <X aria-hidden />
-          </IconButton>
         </div>
       )}
       {!isPrivate && extensionsOpen && (
@@ -1067,6 +1087,13 @@ function BrowserPage({
         <LiveMenu kind="more" pageId={pageId} onClose={closeMenu}>
           <BrowserMenu
             library={libraryData}
+            cookieImport={cookieImport}
+            cookieBusy={!!cookieBusy}
+            onImportCookies={() => {
+              setCookieDialogSiteOnly(false);
+              setCookieDialogOpen(true);
+            }}
+            onRefreshCookies={() => void refreshCookies()}
             initialPanel={menuInitialPanel}
             privateMode={isPrivate}
             zoom={page?.zoom ?? 1}
@@ -1075,6 +1102,9 @@ function BrowserPage({
             canReload={canReload}
             canDevTools={canDevTools}
             committedUrl={committedUrl}
+            browserPicker={!isPrivate && !privateMode && committedUrl ? (
+              <BrowserPicker key={committedUrl} bridge={bridge} pageId={pageId} url={committedUrl} close={closeMenu} />
+            ) : undefined}
             onCopyUrl={async (clipboard) => {
               if (!committedUrl) return;
               try {
@@ -1084,14 +1114,25 @@ function BrowserPage({
                 setWarning("无法复制网址，请手动复制。");
               }
             }}
+            sharing={sharing}
+            returnToChat={detached}
+            onShare={isPrivate ? undefined : onReturnToChat ? () => onReturnToChat("share") : toggleShare}
             debugging={showDebug}
             onDebug={privateMode ? undefined : () => setDebugOpen(!showDebug)}
-            showPick={!!onQuote}
+            canClosePage={!!url || !!page?.loading || !!page?.error}
+            onClosePage={() => {
+              if (detached) return onShortcut?.("close");
+              setDraft(undefined);
+              request({ op: "close" });
+              queueMicrotask(() => input.current?.focus());
+            }}
+            showPick={!!onQuote || detached}
             canPick={canPick}
             picking={!!page?.picking}
-            onPick={() => request({ op: page?.picking ? "cancelPick" : "pick" })}
+            onPick={onReturnToChat ? () => onReturnToChat("quote") :
+              () => request({ op: page?.picking ? "cancelPick" : "pick" })}
             onReview={
-              onReview
+              onReturnToChat ? () => onReturnToChat("review") : onReview
                 ? () => request({
                     op: page?.feedbackPicking ? "cancelFeedback" : "feedback",
                     pageId,
@@ -1113,12 +1154,13 @@ function BrowserPage({
             onOpenExternal={() => {
               if (!committedUrl) return;
               void bridge.browser({
-                op: "openLink",
-                action: "external",
-                url: committedUrl,
+                op: "openInBrowser",
+                pageId,
+                browser: "default",
+                expectedUrl: committedUrl,
               }).catch(() => setWarning("无法在默认浏览器中打开，请重试。"));
             }}
-            onExtensions={() => setExtensionsOpen(true)}
+            onExtensions={() => setExtensionPanel(true)}
             onSettings={onOpenBrowserSettings}
             onCommand={(op) => libOp({ op })}
             onDownload={(d, action) => libOp({ op: "download", id: d.id, action })}
@@ -1149,6 +1191,67 @@ function BrowserPage({
         <p role="status" className={styles.notice}>
           {notice}
         </p>
+      )}
+      {page?.loginHint && !isPrivate && !privateMode && !cookieDialogOpen &&
+        loginDismissed !== page.loginHint.origin && active && (
+        <p role="status" className={styles.notice}>
+          <span>
+            检测到 {page.loginHint.site} 的登录页，Everon 中还没有该网站的 Cookie。可从其他浏览器导入后重试。
+          </span>
+          <Button variant="outline"
+            type="button"
+            onClick={() => {
+              setCookieDialogSiteOnly(true);
+              setCookieDialogOpen(true);
+            }}
+          >
+            导入当前网站…
+          </Button>
+          <Button variant="outline"
+            type="button"
+            onClick={() => setLoginDismissed(page.loginHint!.origin)}
+          >
+            忽略
+          </Button>
+        </p>
+      )}
+      {cookieKept && (
+        <p role="status" className={styles.notice}>
+          <span>
+            已保留本地更改 · {cookieKept.sites.join("、")}
+          </span>
+          <Button variant="outline"
+            type="button"
+            disabled={cookieBusy === "refreshing"}
+            onClick={() => void refreshCookies(cookieKept.id)}
+          >
+            覆盖以上网站
+          </Button>
+        </p>
+      )}
+      {cookieDialogOpen && !isPrivate && (
+        <CookieImportDialog
+          bridge={bridge}
+          pageId={pageId}
+          pageHost={pageHost}
+          onClose={() => {
+            setCookieDialogOpen(false);
+            setCookieDialogSiteOnly(false);
+          }}
+          onImported={(result, status) => {
+            if (status !== undefined) setCookieImport(status);
+            setNotice(cookieImportFeedback(result));
+            setCookieKept(null);
+            if (cookieDialogSiteOnly && page?.loginHint && result.domains.includes(page.loginHint.site)) {
+              setLoginDismissed(page.loginHint.origin);
+            }
+          }}
+          onReload={() => {
+            setCookieDialogOpen(false);
+            setCookieDialogSiteOnly(false);
+            request({ op: "reload" });
+          }}
+        />
       )}
       {page?.picking && (
         <p className={styles.hint} role="status">

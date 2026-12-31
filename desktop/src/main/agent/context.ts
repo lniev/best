@@ -39,11 +39,12 @@ function checkImage(url: string) {
 
 // This snapshot is held by the task owner only. No absolute paths, raw images
 // or attached file bodies are added to the persisted question or history.
-export function prepareInput(project: Project, input: Start) {
+export function prepareInput(project: Project, input: Start, resolveFolder?: (folderId: string) => Project) {
   const items = input.context ?? []
   ensure(items.length <= 10 && !(input.compact && items.length), '请减少附加内容，压缩任务不能携带附件')
   let bytes = 0
   let characters = 0
+  let crossFolder = false
   const badges: ContextBadge[] = []
   const images: string[] = []
   const blocks: string[] = []
@@ -68,6 +69,20 @@ export function prepareInput(project: Project, input: Start) {
         label = item.name
         textOnly(item.text, 'preview')
         body = item.text
+      } else if (kind === 'file' && item.folderId) {
+        ensure(localToolsAvailable && reviewable(item.path), '只能引用已授权项目内的普通文本文件')
+        ensure(resolveFolder && item.folderId !== input.projectId, '引用文件夹无效，请重新选择')
+        const folder = resolveFolder(item.folderId)
+        ensure(folder !== project, '引用文件夹已变化，请重新选择')
+        // A path alone would be resolved against the wrong cwd. Require a
+        // full, bounded text snapshot and never expose another absolute root.
+        const file = snapshot(access(folder), item.path)
+        ensure(file, '引用文件已变化，请重新选择')
+        body = file.text
+        // A colon cannot appear in a local path, so this display label can
+        // never reopen a file of the same name in the active directory.
+        label = folder.name.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '') + ': ' + item.path
+        crossFolder = true
       } else {
         ensure(localToolsAvailable && reviewable(item.path), '只能引用已授权项目内的普通文件或目录')
         const { absolute } = target(grant, item.path)
@@ -118,6 +133,9 @@ export function prepareInput(project: Project, input: Start) {
     images,
     badges,
     signature: inputSignature(input),
-    ...(items.length && { instructions: contextInstructions }),
+    ...(items.length && {
+      instructions: contextInstructions +
+        (crossFolder ? '带有“文件夹名: ”前缀的文件只提供文本内容，不改变工作目录，也不授予该文件夹的访问权限。' : ''),
+    }),
   }
 }

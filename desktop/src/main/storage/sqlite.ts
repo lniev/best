@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { types } from 'node:util'
 import { ensure } from '../agent/errors'
 import type { openPrivateProfile } from './private-profile'
 
@@ -9,8 +10,19 @@ const schema = 'CREATE TABLE records (id TEXT PRIMARY KEY, body BLOB NOT NULL) S
 const version = 1
 const application = 0x42455354
 
-export function openSqlite(profile: ReturnType<typeof openPrivateProfile>) {
+// node:sqlite reports SQLite's result code separately from the Node error
+// code. Extended result codes retain their primary code in the low byte.
+export function sqliteBusy(error: unknown) {
+  if (!types.isNativeError(error) || !('code' in error) || error.code !== 'ERR_SQLITE_ERROR' ||
+    !('errcode' in error) || typeof error.errcode !== 'number' || !Number.isSafeInteger(error.errcode) ||
+    error.errcode < 0) return false
+  const primary = error.errcode & 0xff
+  return primary === 5 || primary === 6 // SQLITE_BUSY, SQLITE_LOCKED
+}
+
+export function openSqlite(profile: ReturnType<typeof openPrivateProfile>, readOnly = false) {
   const db = new DatabaseSync(profile.path, {
+    readOnly,
     allowExtension: false,
     enableDoubleQuotedStringLiterals: false,
     defensive: true,

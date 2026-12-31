@@ -13,7 +13,7 @@ import { computerUseServer, isComputerTool, isComputerUseServer } from '../compu
 import { sampleCodexPrompt } from './composer-predictions'
 import { CodexWriter } from './writer-lifecycle'
 import { codexInput } from '../input'
-import { codexEvents, compactionEvent } from './events'
+import { codexEvents, commandCall, compactionEvent } from './events'
 import { codexCollab } from './collab'
 import { codexImages } from './generated-images'
 import { isGeneratedImageItem } from './image-generation'
@@ -150,7 +150,7 @@ async function connect<T>(
     await rpc
       .timeout(15000)
       .request('initialize', {
-        clientInfo: { name: 'best_desktop', title: 'Best', version: '0.1.0' },
+        clientInfo: { name: 'best_desktop', title: 'Everon', version: '0.1.0' },
         ...(experimentalApi && { capabilities: { experimentalApi: true } }),
       })
     signal.throwIfAborted()
@@ -293,7 +293,7 @@ async function openThread(
   if (nativeId === undefined) {
     return rpc.timeout(30000).request('thread/start', {
       ...config,
-      ...(turn.recordImages && { experimentalRawEvents: true }),
+      ...((turn.recordImages || turn.command) && { experimentalRawEvents: true }),
     })
   }
 
@@ -466,7 +466,7 @@ export async function runCodex(program: Program, turn: AgentTurn) {
               .then((ok) => {
                 turn.active()
                 if (finished) return
-                if (ok && method === 'item/fileChange/requestApproval') events(method, params)
+                if (ok) events(method, params)
                 write({ id, result: { decision: ok ? 'accept' : 'decline' } })
               })
               .catch(end.reject)
@@ -510,11 +510,12 @@ export async function runCodex(program: Program, turn: AgentTurn) {
           }
         }
         handle((frame) => {
-          // Some app servers only expose generated images on the raw stream.
-          // Drop every other raw notification before buffering early turn events.
+          // Only bounded command inputs and generated images may pass the raw
+          // filter. Dispatch still verifies the live thread and turn.
           if (frame.id == null && frame.method.startsWith('rawResponse')) {
             if (frame.method !== 'rawResponseItem/completed' && frame.method !== 'rawResponseItem/started') return
-            if (!isGeneratedImageItem(frame.params.item)) return
+            if (!isGeneratedImageItem(frame.params.item) && !(turn.command &&
+              frame.method === 'rawResponseItem/completed' && commandCall(readRecord(frame.params.item)))) return
           }
           if (frame.id == null && readRecord(frame.params.item).type === 'userMessage') return
           // Orca codex-structured-prompt-ownership.ts: thread/compact/start only

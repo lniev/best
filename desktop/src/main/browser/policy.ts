@@ -17,11 +17,11 @@ export function browserUrl(raw: string, appOrigin: string, socket = false) {
 
 // DOM bounds are CSS pixels. Electron child views use device-independent pixels,
 // so zoom applies once and display scale is already handled by the window.
-export function browserBounds(rect: Rectangle, [width, height]: number[], zoom: number): Rectangle | undefined {
-  // A maximized or split tool may occupy the whole workspace after the app
-  // rail. Keep the permanent 44px tabs and 43px address field out of reach.
-  const left = Math.ceil(Math.max(52, rect.x) * zoom)
-  const top = Math.ceil(Math.max(87, rect.y) * zoom)
+export function browserBounds(rect: Rectangle, [width, height]: number[], zoom: number, detached = false): Rectangle | undefined {
+  // Protect the rail and toolbar. Standalone windows have only the 42px
+  // tab strip and 39px navigation row above the page.
+  const left = Math.ceil(Math.max(detached ? 0 : 52, rect.x) * zoom)
+  const top = Math.ceil(Math.max(detached ? 81 : 87, rect.y) * zoom)
   const right = Math.floor(Math.min(width, (rect.x + rect.width) * zoom))
   const bottom = Math.floor(Math.min(height, (rect.y + rect.height) * zoom))
   if (!(right > left && bottom > top)) return

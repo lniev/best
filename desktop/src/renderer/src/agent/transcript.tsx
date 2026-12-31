@@ -3,6 +3,7 @@ import {
   Fragment,
   memo,
   type ComponentProps,
+  use,
   useContext,
   useMemo,
   useRef,
@@ -17,13 +18,15 @@ import {
   BookOpenText,
   Copy,
   GitFork,
+  MessageCircleQuestion,
   Quote,
+  ShieldQuestion,
 } from "lucide-react";
 import { display as visible } from "../review/review";
 import { ActivityGroup, CompactionTurn } from "./activity";
 import { TurnChangeCard } from "./turn-change-card";
 import { SkillUses } from "./chat-skills";
-import { isCommand, transcriptBlocks } from "./activity-groups";
+import { isCommand, transcriptBlocks, type ExecutionStep } from "./activity-groups";
 import { useStreamReveal } from "./use-stream-reveal";
 import step from "./activity.module.css";
 import { localAttachmentNameSchema, type ContextBadge } from "@best/contracts";
@@ -42,13 +45,14 @@ import { effortLabel } from "./model-picker/effort-levels";
 import { TaskImages } from "../workbench/task-images";
 import { GeneratedImages } from "./generated-images";
 import { SubagentActivity } from "@best/workspace/subagents";
-import { timelineReplies } from "./subagents";
+import { timelineReplies, type TimelineReply } from "./subagents";
 import { Preview } from "./visualization";
 import { MessageNotice, MessageParts } from "@best/workspace/message-parts";
 import { hasTaskAnswer, taskMessages } from "../../../shared/task-parts";
 import { localAnswerText } from "./part-text";
 import type { ReviewTarget } from "../review";
 import { AgentIcon } from "./management/agent-icon";
+import { LiveApproval } from "./task-approval";
 import type { Action } from "./client";
 import { GuideContext } from "../workbench/guide-context";
 import styles from "./panel.module.css";
@@ -282,6 +286,41 @@ export const TaskTurn = memo(function TaskTurn(props: Parameters<typeof MessageT
   return <MessageTurn {...props} />;
 });
 
+// Tool updates stay attached to their first occurrence, even after new text
+// or a user steer. Pick one owner from visible parts across the whole turn.
+function currentStep(
+  replies: TimelineReply[],
+  steps: ReadonlyMap<number, ExecutionStep>,
+  waiting: boolean,
+  showSummary: boolean,
+  tailSeq?: number,
+) {
+  let running: ExecutionStep | undefined;
+  let pending: ExecutionStep | undefined;
+  let summary: ExecutionStep | undefined;
+  let background: ExecutionStep | undefined;
+  for (const { content, delegation } of replies) {
+    for (const part of delegation ? [...delegation.before, ...content] : content) {
+      const row = steps.get(part.sourceSeq ?? -1);
+      if (!row || row.action === "diff") continue;
+      const live = row.state === "running" || row.state === "pending";
+      if (row.action === "summary") {
+        if (showSummary && row.title.trim() && (live || (!row.state && row.seq === tailSeq)))
+          summary = row;
+      } else if (row.action === "background") {
+        if (live) background = row;
+      } else if (live) {
+        // Desktop approvals identify the task only. With parallel tools, keep
+        // the shield on the turn instead of guessing which call is blocked.
+        if (waiting && (running || pending)) return;
+        if (row.state === "running") running = row;
+        else pending = row;
+      }
+    }
+  }
+  return running ?? pending ?? (waiting ? undefined : summary ?? background);
+}
+
 // Keep frame updates inside the live Markdown block. Replaying the whole turn
 // here would also render earlier tool rows, file cards and galleries each frame.
 const LiveAnswer = memo(function LiveAnswer({
@@ -357,6 +396,30 @@ function MessageTurn({
   const fork = canFork ? () => onFork(task) : undefined;
   const latest = replies.at(-1);
   const tail = latest?.delegation ? latest.content.at(-1) : parts.at(-1);
+  const tailSeq = tail?.type === "reasoning" ? tail.sourceSeq : undefined;
+  const running = active && task.status === "running";
+  const waiting = task.status === "waiting";
+  const request = waiting ? use(LiveApproval) : undefined;
+  const asking = request?.taskId === task.id && !!request.questions;
+  const current = running || waiting
+    ? currentStep(replies, steps, waiting, authorized && !task.relocated, tailSeq)
+    : undefined;
+  const image = running && authorized && !current
+    ? replies.findLast(reply => reply.generation?.status === "running")?.generation
+    : undefined;
+  const delegationOwner = running && !current && !image
+    ? replies.findLast(reply => reply.delegation?.items.some(item =>
+      item.status === "running" || item.status === "pending"))?.delegation
+    : undefined;
+  // Running tool steps keep the turn's waiting indicator mounted so it does not
+  // blink between steps. Dedicated rows carry their own indicator instead.
+  const dedicatedProgress = !!current &&
+    (current.action === "summary" || current.action === "background" || current.action === "compact");
+  // Do not mistake an old answer for a new delta when a later, hidden
+  // lifecycle update closes a tool or a subagent.
+  const streamingText = tail?.type === "markdown" && !userParts.has(tail.id) &&
+    task.events.at(-1)?.kind === "answer" && task.liveOutputRate?.phase !== "waiting"
+    ? tail.text : undefined;
   const load: ComponentProps<typeof GeneratedImages>["load"] = async (id, variant, signal) => {
     signal.throwIfAborted();
     const agent = getLocalAgent();
@@ -402,10 +465,12 @@ function MessageTurn({
         <ActivityGroup
           steps={rows}
           status={task.status}
+          asking={asking}
           active={active}
           authorized={authorized && !task.relocated}
+          current={current}
           latestCommand={latestCommand}
-          tailSeq={tail?.type === "reasoning" ? tail.sourceSeq : undefined}
+          tailSeq={tailSeq}
           compactRows={task.agentId === "kimi" || task.agentId === "codex"}
         />
       ) : null;
@@ -455,7 +520,11 @@ function MessageTurn({
         agent={agentName}
         icon={<AgentIcon agent={task.agentId} size={16} />}
         model={modelName}
-        status={taskStatusLabel(task)}
+        status={asking
+          ? <>{!current && <MessageCircleQuestion className={step.approvalIcon} size={14} aria-hidden />}等待回答</>
+          : waiting && !current
+            ? <><ShieldQuestion className={step.approvalIcon} size={14} aria-hidden />等待确认</>
+            : taskStatusLabel(task)}
         tone={statusTones[task.status]}
       >
         {task.permission === "read-only" && <span>只读</span>}
@@ -495,12 +564,14 @@ function MessageTurn({
                   key={authorized ? "authorized" : "restricted"}
                   items={delegation.items}
                   active={active}
+                  motion={delegation === delegationOwner}
                 />
               </>
             )}
             {generation && active && authorized ? (
               <GeneratedImages
                 {...generation}
+                motion={generation.status === "running" ? generation === image : !waiting}
                 taskId={task.id}
                 load={load}
                 onAction={getLocalAgent()?.generatedImageAction ? action : undefined}
@@ -534,7 +605,9 @@ function MessageTurn({
       )}
       {task.status === "completed" && authorized && !task.relocated && replies.length === 0 &&
         <TaskImages task={task} />}
-      {task.status === "running" && <ReplyProgress />}
+      {running && !dedicatedProgress && !image && !delegationOwner && (
+        <ReplyProgress streamingText={streamingText} />
+      )}
       {hasAnswer && (
         <CopyReply
           content={answer}

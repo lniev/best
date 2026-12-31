@@ -2,6 +2,7 @@ import { basename, isAbsolute, relative } from 'node:path'
 import type { AgentActivity, AgentFileEdit, AgentTurn } from '@best/agent-core'
 import { agentUsageSchema } from '@best/contracts'
 import { activityTargets } from '../activity-targets'
+import { commandHints, maxCommandChars } from '../command-input'
 import { computerToolLabel } from '../computer-use'
 import { parseStructuredImages, recordImagePath, recordStructuredImages } from '../image-recording'
 import { codexImages, generatedImageItem } from './generated-images'
@@ -11,6 +12,12 @@ import { codexCollab } from './collab'
 import { codexSummaries } from './summaries'
 
 type Params = Record<string, unknown>
+
+export function commandCall(item: Params) {
+  return item.type === 'function_call' && (item.name === 'exec_command' || item.name === 'shell_command') &&
+    typeof item.arguments === 'string' && item.arguments.length <= maxCommandChars &&
+    typeof item.call_id === 'string' && item.call_id.length > 0 && item.call_id.length <= 512
+}
 
 // Orca 1.4.214 codex-context-usage.ts (MIT, desktop/third-party/orca-LICENSE.txt).
 // last.totalTokens is context in use. total is cumulative thread consumption.
@@ -91,7 +98,7 @@ function commandAction(item: Params): AgentActivity['action'] {
   return 'command'
 }
 
-function resultState(item: Params): AgentActivity['state'] {
+function resultState(item: Params): 'completed' | 'failed' | 'cancelled' {
   if (
     typeof item.status === 'string' &&
     ['declined', 'cancelled', 'canceled', 'interrupted'].includes(item.status)
@@ -118,6 +125,7 @@ export function codexEvents(
   const answers = new Set<string>()
   const outputs = new Set<string>()
   const commands = new Set<string>()
+  const runningCommands = new Set<string>()
   const summaries = codexSummaries(turn)
   const activities = new Map<string, AgentActivity>()
   const targets = activityTargets(turn.root)
@@ -172,6 +180,16 @@ export function codexEvents(
       return
     }
     const id = readString(params, 'itemId')
+    if (id && method === 'item/commandExecution/requestApproval') {
+      if (!turn.command || finished.has(id) || params.kind === 'writeStdin' || params.networkApprovalContext ||
+          commandAction(params) !== 'command') return
+      const activity = activityFor(id, 'command')
+      if (activity.action === 'command') {
+        runningCommands.add(id)
+        turn.command({ id, phase: 'start', ...commandHints(params) })
+      }
+      return
+    }
     if (method.startsWith('item/reasoning/')) {
       if (!id || finished.has(id)) return
       if (method === 'item/reasoning/summaryPartAdded') summaries.update(id, params.summaryIndex)
@@ -215,6 +233,19 @@ export function codexEvents(
     if (!raw && method !== 'item/started' && method !== 'item/completed') return
     const complete = method === 'item/completed' || method === 'rawResponseItem/completed'
     const item = readRecord(params.item)
+    // Unified exec can report both lifecycle events after a short process
+    // exited. Only a matching public commandExecution can use this snapshot.
+    if (raw && complete && turn.command && commandCall(item)) {
+      const id = readString(item, 'call_id')!
+      if (runningCommands.has(id) || finished.has(id)) return
+      try {
+        const hints = commandHints(JSON.parse(readString(item, 'arguments')!))
+        if (hints.command) turn.command({ id, phase: 'prepare', ...hints })
+      } catch {
+        // A malformed suggestion cannot invalidate the public command stream.
+      }
+      return
+    }
     const generation = generatedImageItem(item, complete ? 'completed' : 'started', params)
     if (generation) return images.observe(generation)
     if (raw) return
@@ -245,6 +276,22 @@ export function codexEvents(
         }
       }
       const command = readString(item, 'command')
+      const state = complete ? resultState(item) : 'running'
+      if (turn.command) {
+        if (activity.action === 'command') {
+          if (complete) runningCommands.delete(itemId)
+          else runningCommands.add(itemId)
+          turn.command({
+            id: itemId,
+            phase: state === 'running' ? 'start' : state === 'completed' ? 'done' : state,
+            ...(typeof item.startedAtMs === 'number' && { startedAtMs: item.startedAtMs }),
+            ...commandHints(item),
+          })
+        } else if (runningCommands.delete(itemId)) {
+          // Final metadata may identify a provisional command as a read/search.
+          turn.command({ id: itemId, phase: 'cancelled' })
+        }
+      }
       if (command && !commands.has(itemId)) {
         commands.add(itemId)
         turn.emit('command', command, activity)
@@ -252,7 +299,6 @@ export function codexEvents(
       if (!complete) return
       const output = readString(item, 'aggregatedOutput')
       if (output && !outputs.has(itemId)) turn.emit('output', output, activity)
-      const state = resultState(item)
       const status =
         item.status === 'declined'
           ? '命令未获授权'

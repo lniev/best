@@ -6,37 +6,49 @@ import { isConversationSearchKey } from "./conversation-search";
 import styles from "./chat.module.css";
 
 export function ConversationSidebar({
-  children, caption, collapseRef, hidden, density, newTitle, temporary,
+  children, picker, collapseRef, hidden, density, newTitle, newDisabled, temporary,
   temporaryDisabled, temporaryTitle, onCollapse, onNew, onTemporary,
 }: {
   children: ReactNode;
-  caption?: ReactNode;
+  picker?: ReactNode;
   collapseRef?: Ref<HTMLButtonElement>;
   hidden?: boolean;
   density?: "compact" | "comfortable";
   newTitle?: string;
+  newDisabled?: boolean;
   temporary?: boolean;
   temporaryDisabled?: boolean;
   temporaryTitle?: string;
-  onCollapse(): void;
+  onCollapse?(): void;
   onNew(): void;
   onTemporary(): void;
 }) {
+  const create = (
+    <Button type="button" variant={picker ? "ghost" : "outline"} className={styles.newChat}
+      onClick={onNew} aria-label="新对话" title={newTitle} disabled={newDisabled}>
+      <SquarePen aria-hidden /><span>新对话</span>
+    </Button>
+  );
   return (
     <aside className={styles.nav} data-density={density} aria-label="对话侧栏" hidden={hidden}>
-      <header className={caption ? styles.captionSide : styles.brandbar}>
-        {caption ?? <h2>会话</h2>}
-        <IconButton
-          ref={collapseRef} type="button" className={styles.icon}
-          onClick={onCollapse} aria-label="收起侧栏" title="收起侧栏" aria-expanded
-        >
-          <PanelLeft aria-hidden />
-        </IconButton>
-      </header>
+      {onCollapse && (
+        <header className={styles.brandbar}>
+          <h2>会话</h2>
+          <IconButton
+            ref={collapseRef} type="button" className={styles.icon}
+            onClick={onCollapse} aria-label="收起侧栏" title="收起侧栏" aria-expanded
+          >
+            <PanelLeft aria-hidden />
+          </IconButton>
+        </header>
+      )}
       <div className={styles.navItems}>
-        <Button type="button" variant="outline" className={styles.newChat} onClick={onNew} title={newTitle}>
-          <SquarePen aria-hidden />新对话
-        </Button>
+        {picker ? (
+          <div role="group" aria-label="新建对话" className={styles.newGroup}>
+            {create}
+            {picker}
+          </div>
+        ) : create}
         <Button
           type="button" variant="ghost" className={styles.navItem} onClick={onTemporary}
           title={temporaryTitle} disabled={temporaryDisabled} aria-current={temporary ? "page" : undefined}
@@ -50,21 +62,22 @@ export function ConversationSidebar({
 }
 
 export function ConversationHeading({
-  title, newTitle, headingRef, openRef, compact, drawer, onExpand, onNew, onExitTemporary,
+  title, newTitle, newDisabled, headingRef, openRef, compact, drawer, onExpand, onNew, onExitTemporary,
 }: {
   title: string;
   newTitle?: string;
+  newDisabled?: boolean;
   headingRef?: Ref<HTMLDivElement>;
   openRef?: Ref<HTMLButtonElement>;
   compact: boolean;
   drawer?: boolean;
-  onExpand(): void;
+  onExpand?(): void;
   onNew(): void;
   onExitTemporary?(): void;
 }) {
   return (
     <>
-      {compact && (
+      {compact && onExpand && (
         <IconButton
           type="button" ref={openRef} className={styles.icon} onClick={onExpand}
           title="打开历史对话" aria-label="打开历史对话"
@@ -81,7 +94,7 @@ export function ConversationHeading({
         </IconButton>
       ) : compact && (
         <IconButton type="button" className={styles.icon} onClick={onNew}
-          title={newTitle ?? "新对话"} aria-label="新对话">
+          title={newTitle ?? "新对话"} aria-label="新对话" disabled={newDisabled}>
           <SquarePen aria-hidden />
         </IconButton>
       )}

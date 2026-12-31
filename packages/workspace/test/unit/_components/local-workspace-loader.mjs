@@ -4,6 +4,7 @@ import ts from "typescript";
 const root = new URL("../../../src/", import.meta.url);
 const components = new Set([
   "_components/local-workspace",
+  "_components/desktop-caption",
   "_components/account-menu",
   "_components/navigation-button",
   "_components/workspace-rail",

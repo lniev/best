@@ -58,9 +58,9 @@ Best Cloud → Codex App Server → ACP → Claude Agent SDK → 多 Agent 交�
 
 [Kimi Code 的 ACP 上下文处理](../../desktop/src/main/agent/adapters/kimi-context.ts)沿用 Orca 的会话命令识别和压缩回合处理。普通回答结束后仍短暂接收同会话的 `usage_update`。Kimi 已明确声明内置 `/usage` 时，在本轮结束后读取当前窗口和会话累计量。此过程不再接受工具权限请求，命令原文不进入消息，采集失败不影响已完成的回答。
 
-[Kimi 计量](../../desktop/src/main/agent/adapters/kimi-meter.ts)仅由主进程按项目工作目录和原生会话 ID 定位 Kimi Code 2.11 的主 Agent 记录。按字节跳过正文和工具内容，仅解析 `usage.record`、`step.end` 与 `turn.ended` 的计量信息。普通轮次核对累计输入和输出后才补充缓存，缓存写入不算命中。打开旧记录时仅按需核对当前会话最后一条已完成的用量。数据缺失、总量不一致、文件不安全或采集超出预算时保留原读数。
+[Kimi 计量](../../desktop/src/main/agent/adapters/kimi-meter.ts)仅由主进程按项目工作目录和原生会话 ID 定位 Kimi Code 2.11 的主 Agent 记录。按字节跳过正文和工具内容，仅解析 `usage.record`、`step.end` 与 `turn.ended` 的计量信息。普通轮次核对累计输入和输出后才补充缓存，缓存写入不算命中。后台通知不插入额外的 `/usage`，只使用具备有效时间边界的原生计量。打开旧记录时仅按需核对当前会话最后一条已完成的用量。数据缺失、总量不一致、文件不安全或采集超出预算时保留原读数。
 
-[本机实时速度](../../desktop/src/main/tasks/output-speed.ts)按任务单独采样，主进程只保留数字和时间戳。瞬时估值和工具、审批状态通过 `liveOutputRate` 增量传递，独立于消耗计数，不随每次采样写入任务历史。工具和审批区间取并集。进入压缩或补充指令时重置采样窗口。
+[本机实时速度](../../desktop/src/main/tasks/output-speed.ts)按任务单独采样，主进程只保留数字和时间戳。瞬时估值和工具、审批状态通过 `liveOutputRate` 增量传递，独立于消耗计数，不随每次采样写入任务历史。工具和审批区间取并集。进入压缩、补充指令或后台唤醒时重置采样窗口。
 
 Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `llmStreamDurationMs`。核对原生会话和本轮累计输出后按生成时长加权，短于 50ms 或不完整的计量不用于精确速度。计量文件延迟写入时只短暂补读文件尾，不重复调用 Agent。历史中的 `speedSource` 区分模型生成、请求净时长和流式估值，旧版 Kimi 的整轮耗时不会作为新口径展示。
 
@@ -71,13 +71,13 @@ Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `ll
 ### 聊天消息和产物
 
 - **本机执行与展示**。任务继续负责执行、审批、取消及原生会话续接。[消息投影](../../desktop/src/shared/task-parts.ts)按事件序号构造用户和助手消息。用户中途补充会开启独立用户消息，后续回答保持原顺序。相同工具调用就地更新，文件变更只保留受控的变更集引用。IPC 沿用按 revision 传输的增量，普通文字只追加尾段，遇到边界重新投影，版本不连续时重新拉取快照。
-- **交互预览**。已授权项目内的有效 HTML 在任务结束时读取并随加密历史保存。新版按任务 ID 和序号查快照，旧记录才回退至路径。访问时复核账号、任务和项目授权。[预览响应](../../desktop/src/main/visualization.ts)采用独立来源和沙箱。切换账号、撤权或文件快照不可访问时，不把原始内容注入主窗口。
+- **交互预览**。已授权项目内的有效 HTML 在任务结束时读取并随加密历史保存。新版按任务 ID 和序号查快照，旧记录才回退至路径。访问时复核账号、任务和项目授权。[预览响应](../../desktop/src/main/visualization.ts)采用独立来源和沙箱。两端共用 [HTML 预览外框](../../packages/workspace/src/chat/_components/html-preview.tsx)，桌面项目通过独立 URL 载入，云端生成内容继续使用禁用脚本的嵌套文档。切换账号、撤权或文件快照不可访问时，不把原始内容注入主窗口。
 - **共用展示**。主聊、侧聊与 Web 共用[片段渲染器](../../packages/workspace/src/chat/_components/message-parts.tsx)。云端活动和本机事件分别转换到[统一契约](../../packages/contracts/src/agent/message-part.ts)，宿主独立注入文件读取、图片查看、预览和变更操作。云端 HTML 静态展示，运行脚本仅适用于受控的本机交互预览。
 - **增量交接**。[按轮记录](../../desktop/src/main/tasks/turn-memory.ts)在本机提取目标、用户要求、补充、决策、待办和结果。交接与分支按所属会话及截点合并适用记录，最近问答保留更完整的内容。工具参数、附件原文、隐藏推理与本机路径不直接进入交接摘要。第三方 Agent 的原生压缩机制保持独立。
 
 ### 选择模型与启动
 
-主聊天和侧边聊天共用[模型选择器](../../desktop/src/renderer/src/agent/model-picker/index.tsx)。弹层定位到模型按钮，以所属会话面板为边界。强度排序和滑杆交互移植自 Orca 的 `effort-level-order.ts`、`native-chat-effort-levels.ts` 和 `NativeChatEffortSlider.tsx`。模型目录保存各自的强度档位、原生默认档和 Fast 能力。Kimi 通过临时 ACP 会话按需补查具体型号。相同探测合并，过期的结果不能覆盖手动刷新后的目录。
+Web 和桌面端的主聊天、侧边聊天共用[模型选择器](../../packages/workspace/src/chat/_components/model-picker/index.tsx)。桌面[模型适配器](../../desktop/src/renderer/src/agent/chat-model-picker.tsx)提供当前 Agent 的目录、刷新和切换回调。弹层定位到模型按钮，以所属会话面板为边界。强度排序和滑杆交互移植自 Orca 的 `effort-level-order.ts`、`native-chat-effort-levels.ts` 和 `NativeChatEffortSlider.tsx`。模型目录保存各自的强度档位、原生默认档和 Fast 能力。Kimi 通过临时 ACP 会话按需补查具体型号。相同探测合并，过期的结果不能覆盖手动刷新后的目录。
 
 主进程在受理和派发时核验能力。Codex 使用 `turn/start` 的 `effort` 与实际 `serviceTier`，Claude SDK 在发送输入前设置会话选项，ACP 先确认模型再写入并核验 `thought_level` 等实际选择器。恢复默认时核对前一轮的显式设置，避免继承已关闭的 Fast 或思考强度。
 
@@ -119,7 +119,20 @@ Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `ll
 
 [新标签页](../../desktop/src/renderer/src/workbench/new-tool.tsx)使用本机授权范围内的快速文件搜索。对网址只在显式提交后导航。主聊天中的外部网页链接和可验证的文件引用可以转到独立工具，下载仍由原有路径处理。桌面 Best Cloud 打开本机工具时可以绑定工具项目，不切走当前云端聊天。
 
+### ACP 连接与后台通知
+
+1. [连接池](../../desktop/src/main/agent/adapters/acp-sessions.ts) 归属于单次登录的 AgentManager，按项目、会话和 Agent 分开。复用前检查目录、程序身份、权限模式和原生会话标识。兼容时复用传输进程，每轮按原生 ID 和新的工具授权重连会话。常规空闲连接最多缓存四个，五分钟后回收。带未结束后台任务的连接保留最长三十分钟，不挤占普通缓存。
+2. [Kimi 通知处理](../../desktop/src/main/agent/adapters/kimi-wakeup.ts) 区分原提示结束与后台回复结束。根据工具生命周期识别后台命令结束，跳过原回合的用量尾帧，等后续回复及对应的用量事件。等待人工批准时暂停空闲计时，普通静默和有工具运行的兜底时限分别为 20 秒和 120 秒。只在收到明确拒绝接收的 `turn.agent_busy` 时退避重试。
+3. 原回答已经写入历史时，后续通知用 `backgroundOf` 关联到同一项目和会话内的已完成任务，只生成助手消息。保留原有摘要和分支引用。主聊天、侧边聊天和执行进度共用 `background` 活动状态。
+4. [审批队列](../../desktop/src/main/permissions/approval.ts) 按任务暂停和恢复 30 分钟执行预算。只有队首请求开始五分钟倒计时。超时、授权未生效、终态错误和命令输出分开保留空间，避免大量工具日志吞掉最终回复。
+
 ### 侧栏浏览器
+
+[网页标签](../../desktop/src/renderer/src/workbench/tab-strip.tsx)在标签栏内拖动时排序，拖离标签栏松手后独立成窗。网页分屏使用按钮或右键菜单，其他工具仍可拖入分屏区域。预载脚本只在对应标签的可信松手事件中接受一次离开标签栏的拖出请求。主进程要求主窗口可见且未最小化，失焦时还需核对系统指针已经离开主窗口。右键移出沿用前台用户操作校验。独立窗口的标签可以拖回主窗，或通过按钮接回原项目。
+
+[独立窗口](../../desktop/src/main/browser/tab-window.ts)使用独立内存分区和受限的预载脚本加载[浏览器界面](../../desktop/src/renderer/src/tab-window.tsx)，复用工作台的地址栏和菜单。工具栏只加载本地静态资源，无法访问工作台接口。[标签管理](../../desktop/src/main/browser/detached-tabs.ts)记录本窗口的标签和来源项目，校验活动页、操作类型和无痕限制。每个窗口只在内存中保留最近关闭的 10 个普通页网址及其浏览器配置 ID。
+
+[页面管理](../../desktop/src/main/browser/index.ts)把同一 `WebContentsView` 在两个宿主之间移动，保留页面 ID、分区和导航栈。独立期间忽略原标签卸载时的隐藏和释放请求，撤销页面控制，并从工作台 Agent 的候选列表排除。新建页和从聊天链接打开的独立页也能接回来源项目。接回后等待工具组上报新位置再显示。引用、反馈和共享入口只提示用户在工作台继续操作。独立窗口加载失败时移回页面，关闭窗口、移除项目或结束当前登录时释放对应页面。
 
 [侧栏地址栏](../../desktop/src/renderer/src/workbench/sidebar-browser.tsx)负责网址输入、前进后退、刷新、停止及错误提示。[浏览器宿主](../../desktop/src/main/browser/index.ts)负责网页和导航历史。Orca 使用工作区常驻的 `<webview>` 和位置锚点保留网页。Best 沿用主窗口禁用 `webviewTag` 的配置，由主进程把独立的 `WebContentsView` 放在右侧栏预留区域。
 
@@ -142,7 +155,7 @@ Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `ll
 
 [侧边聊天](../../desktop/src/renderer/src/workbench/side-chat.tsx)复用本机 Agent 任务和审批流程。发送时使用独立的会话 ID 和 `side` 标记，任务管理器不会把它写为当前主会话。主聊与侧聊可共享项目并行执行，账号和原生会话保持隔离。只有用户明确引用回答时才追加到主对话草稿。
 
-[聊天快捷入口](../../desktop/src/renderer/src/workbench/chat-links.tsx)在各自的主聊天与侧边聊天中注入链接渲染器。共享 Markdown 组件只在回复结束后识别目标。Web 保留原链接策略，桌面网页复用侧栏浏览器。本机预览按当前项目和文件版本缓存，离开项目即失效。工具布局只记文件、目录和行列位置，缩略图、图片原文和启动权限不落入布局。
+[聊天快捷入口](../../desktop/src/renderer/src/workbench/chat-links.tsx)在各自的主聊天与侧边聊天中注入链接渲染器。共享 Markdown 组件只在回复结束后识别目标。Web 与桌面复用[网页标签](../../packages/workspace/src/chat/_components/web-link-label.ts)。Web 只打开没有嵌入凭据的显式 HTTP(S) 链接。桌面网页复用侧栏浏览器。本机预览按当前项目和文件版本缓存，离开项目即失效。工具布局只记文件、目录和行列位置，缩略图、图片原文和启动权限不落入布局。
 
 [布局与通信契约](../../packages/contracts/src/agent/workbench.ts) 与 Agent 命令分开。受信页面通过 [preload](../../desktop/src/preload/agent.ts) 调用窄接口，[主进程](../../desktop/src/main/agent/index.ts) 校验登录、窗口、主框架和消息。项目路径只由主进程从授权中解析。
 
@@ -197,6 +210,20 @@ Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `ll
 
 ### 本机持久化和恢复
 
+[设备历史库](../../desktop/src/main/storage/device-projects.ts)默认位于 `~/.everon/history.sqlite`，同一系统用户的本机项目和 Agent 会话共用一份历史。自定义 Electron 配置使用配置目录下的 `.everon/`。本机历史包括任务、会话标识、分支、归档、上下文摘要、预览和执行图片。续聊前主进程核验当前身份的目录许可、Agent 程序和原生会话标识。
+
+[会话文件](../../desktop/src/main/storage/session-files.ts)采用按 UTC 日期划分的 `sessions/YYYY/MM/DD/rollout-<时间>-<会话ID>.jsonl`，侧边聊天及分支单独存放。归档会话及其子分支保存在 `archived_sessions/`。文件内包含一行加密元数据和按原顺序排列的加密任务记录，不写入目录授权、账号配置、设备密钥或原生句柄。索引 `session_index.jsonl` 校验记录签名。SQLite 先提交，新增轮次在原有内容不变时追加，历史发生变更时原子替换该会话文件。流式检查点合并写入，并在关闭时同步。索引或文件缺失可从数据库重建。
+
+[目录迁移](../../desktop/src/main/storage/session-database.ts)以只读方式打开原设备库，换用新的密钥和路径绑定，在同一事务中写入记录和资产。只有明确标记的在线预迁移副本在新版首次接手时才会从旧库再同步一次，完成后即使新库清空也不会再次导入旧库。
+
+[项目组织](../../desktop/src/main/projects/organization.ts)将逻辑项目与目录分别保存。设备库的 `workspaces` 数组按侧栏顺序记录项目，每个项目拥有独立 ID、可选名称和有序的 `folderIds`，首项是主目录。原 `projects` 记录继续保存已登记目录身份和 Git 工作树关系。旧版每个目录首次对应一个项目，按收藏及最近打开时间排序，迁移不修改任务、目录或原生会话 ID。渲染端收到的 `LocalProject.id` 和 `LocalTask.projectId` 仍为目录 ID，`LocalProject.workspaceId` 指向逻辑项目。会话 JSONL 的第二版元数据分别用 `projectId` 与 `folderId` 标识项目与目录，无项目时二者均为空。
+
+[存储分工](../../desktop/src/main/storage/device-history.ts)将账号凭据、目录及工具授权、云端分组、工具区布局、模型设置和已退役平台引擎的会话留在对应私有库。合并项目不授予跨目录写入能力，主聊天可以显式引用同项目其他已授权目录的短文本。排队后会复核源目录和项目成员关系。无项目聊天只使用应用生成的临时工作目录，不继承项目授权，也不作为云端、自动化或资源空间的文件来源。
+
+[移动会话](../../desktop/src/main/tasks/manager.ts)在主进程按根会话处理完整分支树。迁移同时更新分支和记忆的目录关联，保留归档标记和历史消息，清除原生句柄、旧会话许可及撤销能力。移入已授权目录后的首次发送通过受限的上下文交接启动新的原生会话。标为 `relocated` 的旧任务不再解析目标目录下的同名文件。
+
+首次打开旧资料时，存储线程将本机记录、附件和迁移标记作为一次设备库事务提交。直接恢复登录也会导入旧的未登录资料。已经导入的资料不再重复导入。在线副本迁移按原记录 ID 补入旧版退出前新增的任务。数据库不可验证或超过存储上限时中止写入，保留原记录。Windows 只在同一应用进程内保留本机项目及会话。
+
 [登录生命周期](../../desktop/src/main/agent/index.ts)在打开独立本机资料或完成登录并等待旧实例退出后按需建立[本机会话管理器](../../desktop/src/main/agent/session.ts)。[持久层](../../desktop/src/main/storage/persistence.ts)使用 Node.js 内置 SQLite，在同一 Electron 配置目录内，账号数据按 Best API 源与用户 ID 隔离。本机工作台使用独立的设备存储目录，保留的本机标识仅用于本机快照、偏好和存储，不能作为 Best 身份使用。数据库使用单写者事务，[存储线程](../../desktop/src/main/storage/history-worker.ts)独占 SQLite，在工作线程校验、序列化并只写入有变化的记录和索引。项目、任务和原生会话标识分别存储。流式文本每 200 毫秒合并活跃任务异步提交，保留一批写入中和一批待处理数据。绑定线程、授权、终态和退出时等待写入确认。异常退出可能丢失尚未刷盘的最后一段增量。
 
 [SQLite 事务](../../desktop/src/main/storage/sqlite.ts)、[私有目录检查](../../desktop/src/main/storage/private-profile.ts)和 [Codex 恢复](../../desktop/src/main/agent/adapters/codex/index.ts)按 Orca 1.4.214 的实现适配。数据库和密钥文件各自限制为系统账号可读写。密钥与数据库同处私有目录，不提供针对该系统账号下其他程序的隔离。当前 Windows 仍使用内存模式。
@@ -204,7 +231,7 @@ Kimi 优先使用有输出的步骤的 `llmServerDecodeMs`，缺失时采用 `ll
 1. 读取[项目目录](../../desktop/src/main/projects/catalog.ts)和[任务日志](../../desktop/src/main/storage/task-journal.ts)，还原显示名称、收藏、最近访问、上次所选项目和会话、消息、进度及变更预览。原生 ID、设备凭据和项目绝对路径只留在主进程。
 2. 把上次未完的运行、待审批和预约标为中断。停止时未确认的操作由用户核对，禁止自动重发。不复用旧审批、文件句柄或撤销闭包。
 3. 主进程从加密项目记录读取 `rememberAccess`。首次选中目录和创建受信工作树时记住授权。旧版未存撤权标志，缺省按首次授权处理，包含旧版曾经撤权的记录。新版撤权立即保存 `false` 后再等待任务和终端停止。锁屏、休眠及退出登录仅释放本次访问能力。
-   - 只有当前配置、服务和用户的项目记录参与恢复。[目录访问检查](../../desktop/src/main/projects/access.ts)核对规范路径、设备、inode、创建时间以及目录类型。工作树额外核验 Git 公共目录、管理目录和双向登记，核验通过后创建新的访问对象。
+   - 只有当前配置、服务和用户的私有授权记录参与授权恢复。[目录访问检查](../../desktop/src/main/projects/access.ts)核对规范路径、设备、inode、创建时间以及目录类型。工作树额外核验 Git 公共目录、管理目录和双向登记，核验通过后创建新的访问对象。
    - 单个项目不可用不影响其他项目。核验失败或已撤权时保留只读历史。渲染端仅接收本次核验结果 `authorized`，不能指定持久授权或路径。授权成功后沿用原项目 ID。
 4. 新消息使用新任务 ID。第三方适配器核对 Agent、程序路径与启动参数的指纹。Codex 用保存的原生 ID 调用 `thread/resume`，排除历史轮次，核对返回的线程后再发 `turn/start`。Claude 和 ACP 分别采用其原生恢复能力。恢复失败不降级为新会话。
 
@@ -238,6 +265,9 @@ flowchart TB
 [agent-core](../../packages/agent-core/) 提供适配器类型。[主进程](../../desktop/src/main/agent/)管理第三方程序、项目授权和原生会话，向程序提供本轮可用的 MCP 工具。程序退出时由宿主结束本轮并保留已收到的事件。
 
 ### 界面与共享包
+
+- **审批展示**。主聊天和侧边聊天从当前请求中选出唯一可见位置，复用 [ApprovalCard](../../packages/workspace/src/_components/approval-card.tsx)。本机操作的决策仍由预加载脚本核对可信点击和当前请求，主进程校验身份、焦点和有效期。Web 和桌面设计预览不生成这些本机标识。
+- **隔离窗口**。[原生确认样式](../../desktop/src/preload/review.css)在构建时组合共享令牌和控件，随独立 preload 内嵌。插件使用封闭的 Shadow DOM 注入所需控件样式。[桌面构建](../../desktop/electron.vite.config.ts)检查预加载入口的依赖，避免沙箱在启动时加载额外的 JavaScript 分片。
 
 - **工作台**沿用 `packages/workspace`。左侧组织项目和会话，主区域展示回答、执行步骤、命令输出、文件差异和审批。桌面专属控制与路由放在 `desktop/src/renderer`。
 - **桌面接口**由桌面适配器注入。[desktop-sdk](../../packages/desktop-sdk/) 面向受信工作台。Web 未注入时保留原有云端对话。插件仍使用 [plugin-sdk](../../packages/plugin-sdk/)，不能继承工作台权限。

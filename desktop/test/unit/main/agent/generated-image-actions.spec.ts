@@ -101,7 +101,7 @@ it('uses a decoded PNG for WebP clipboard data but saves the original WebP bytes
   expect(native.getPath).toHaveBeenCalledWith('downloads')
   const [parent, options] = native.showSaveDialog.mock.calls[0]
   expect(parent).toBe(owner)
-  expect(dirname(options.defaultPath)).toBe(downloads)
+  expect(options.defaultPath).toBe(join(downloads, 'Everon-' + ids.imageId.slice(0, 8) + '.webp'))
   expect(options.filters[0].extensions).toEqual(['webp'])
   expect(readFileSync(path)).toEqual(bytes)
 })

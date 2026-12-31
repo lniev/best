@@ -1,11 +1,19 @@
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { localOrigin } from '../../src/main/config'
 
 it('owns one sandboxed window and recreates it without registering a second protocol', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'everon-startup-'))
   const app = Object.assign(new EventEmitter(), {
     isPackaged: true,
-    whenReady: async () => {},
+    commandLine: { hasSwitch: () => false },
+    getPath: () => root,
+    setPath: vi.fn(),
+    setName: vi.fn(),
+    whenReady: vi.fn(async () => { app.emit('ready') }),
     quit: vi.fn(),
   })
   const renderer = Object.assign(new EventEmitter(), {
@@ -33,14 +41,29 @@ it('owns one sandboxed window and recreates it without registering a second prot
     }
   }
   const fromPartition = vi.fn().mockReturnValueOnce(renderer).mockReturnValueOnce({})
+  const Menu = {
+    getApplicationMenu: () => ({ items: [{ role: 'appmenu', label: 'Best' }, { role: 'filemenu' }] }),
+    buildFromTemplate: vi.fn((items: unknown[]) => items),
+    setApplicationMenu: vi.fn(),
+  }
   vi.doMock('electron', () => ({
-    app, BrowserWindow: TestWindow, session: { fromPartition }, nativeTheme: { shouldUseDarkColors: true },
+    app, Menu, BrowserWindow: TestWindow, session: { fromPartition }, nativeTheme: { shouldUseDarkColors: true },
     powerMonitor: new EventEmitter(),
   }))
   try {
     await import('../../src/main/index')
+    expect(app.setPath.mock.calls).toEqual([
+      ['userData', join(root, 'Best')], ['sessionData', join(root, 'Best')],
+    ])
+    expect(app.setPath.mock.invocationCallOrder[1]).toBeLessThan(app.whenReady.mock.invocationCallOrder[0])
+    expect(app.whenReady.mock.invocationCallOrder[0]).toBeLessThan(fromPartition.mock.invocationCallOrder[0])
+    if (process.platform === 'darwin') {
+      expect(app.setName.mock.calls).toEqual([['Best'], ['Everon']])
+      expect(Menu.setApplicationMenu).toHaveBeenCalledWith([{ role: 'appMenu' }, { role: 'filemenu' }])
+    }
     expect(windows).toHaveLength(1)
     const window = windows[0]
+    expect(window.options.title).toBe('Everon')
     expect(window.options.webPreferences).toMatchObject({
       contextIsolation: true, sandbox: true, nodeIntegration: false,
       webSecurity: true, webviewTag: false, devTools: false,
@@ -90,5 +113,6 @@ it('owns one sandboxed window and recreates it without registering a second prot
     expect(fromPartition.mock.calls[0][0]).not.toBe(fromPartition.mock.calls[1][0])
   } finally {
     vi.doUnmock('electron')
+    rmSync(root, { recursive: true, force: true })
   }
 })

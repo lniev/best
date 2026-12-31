@@ -141,7 +141,7 @@ function targetInstructions(target: 'browser' | 'computer', input: VisualAccepta
     );
   } else {
     lines.push(
-      `对界面任务用 Best 内置浏览器在真实页面验证。本轮浏览器工具为 \`${browser}\`，只用该完整工具名。用户限制优先，无项目编辑工具时仅报告问题。`,
+      `对界面任务用 Everon 内置浏览器在真实页面验证。本轮浏览器工具为 \`${browser}\`，只用该完整工具名。用户限制优先，无项目编辑工具时仅报告问题。`,
       svc
         ? `用户给网址时直接用指定网址。否则可先用 op=list 调用服务管理工具 \`${svc}\` 复用已有开发服务，必要时在权限内启动已有开发脚本，禁止重复启动或扫描端口。`
         : '用户给网址时直接用指定网址。否则优先查项目文档复用已有开发服务，必要时在权限内启动已有开发脚本，禁止重复启动或扫描端口。',
@@ -172,5 +172,5 @@ export function prepareVisualAcceptance(input: VisualAcceptanceInput): VisualAcc
   if (!target) return undefined;
 
   const lines = targetInstructions(target, input, browser, comp);
-  return { target, instructions: [`[Best 内置技能 · ${visualAcceptanceSkill.title}]`, ...lines].join('\n') };
+  return { target, instructions: [`[Everon 内置技能 · ${visualAcceptanceSkill.title}]`, ...lines].join('\n') };
 }

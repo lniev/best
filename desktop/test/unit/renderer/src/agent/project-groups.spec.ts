@@ -65,6 +65,51 @@ it("keeps a registered worktree under its own root during search, and visible wh
   ).toBe(linked.id);
 });
 
+it("groups folders by workspace, searches their names and keeps cloud rows on the owning directory", () => {
+  const main = { ...root, workspaceId: "studio", workspaceName: "研发中心", position: 1, folderPosition: 0 };
+  const child = {
+    ...main, id: "api", name: "Backend", folderPosition: 1, lastOpenedAt: 99, authorized: false,
+  };
+  const other = { ...root, id: "design", workspaceId: "ui", position: 0 };
+  const projects = [child, main, other];
+  const tasks = [{ ...task, projectId: child.id }];
+  const saved: Conversation = {
+    id: "cloud", modelId: "cloud-model", title: "发布记录",
+    createdAt: new Date(1).toISOString(), updatedAt: new Date(3).toISOString(), pinnedAt: null,
+  };
+  const list = createProjectListing({ projects, tasks });
+  const find = (query: string) => list(query, [], undefined, [saved], new Map([[saved.id, child.id]]));
+  expect(find("").map(({ root }) => root.id)).toEqual([other.id, main.id]);
+  const [group] = find("研发中心");
+  expect(group).toMatchObject({ root: main, nested: true });
+  expect(group.workspaces).toMatchObject([
+    { project: main, threads: [] },
+    { project: child, threads: [{ first: tasks[0] }], cloud: [saved] },
+  ]);
+  for (const query of ["backend", "发布记录", "decimal"]) {
+    expect(find(query)).toMatchObject([{ root: main, nested: true, workspaces: [{ project: child }] }]);
+  }
+});
+
+it("keeps unassigned local chats and drafts separate from projects, terminals and cloud history", () => {
+  const loose = { ...root, id: "none", name: "internal-only", projectless: true as const, favorite: true };
+  const saved: Conversation = {
+    id: "cloud", modelId: "model", title: "云端记录", pinnedAt: null,
+    createdAt: new Date(1).toISOString(), updatedAt: new Date(1).toISOString(),
+  };
+  const list = createProjectListing({ projects: [loose, root], tasks: [{ ...task, projectId: loose.id }] });
+  const sessions = [
+    { kind: "draft", id: "draft", projectId: loose.id, title: "未发送" },
+    { kind: "terminal", id: "shell", projectId: loose.id, title: "终端" },
+  ] as const;
+  const groups = list("", sessions, undefined, [saved], new Map([[saved.id, loose.id]]));
+  expect(groups.map((group) => group.root.id)).toEqual([root.id, loose.id]);
+  expect(groups[1].workspaces[0]).toMatchObject({ count: 2, sessions: [sessions[0]] });
+  expect(groups[1].workspaces[0].cloud).toBeUndefined();
+  expect(list("无项目", [])[0].root).toBe(loose);
+  expect(list("internal-only", [])).toEqual([]);
+});
+
 it("does not hide an outstanding approval behind a later queued follow-up", () => {
   const tasks: LocalTask[] = [
     { ...task, status: "waiting" },

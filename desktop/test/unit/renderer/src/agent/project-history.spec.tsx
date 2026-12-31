@@ -13,14 +13,12 @@ vi.mock("../../../../../src/renderer/src/agent/history-viewport", () => ({
 }));
 
 const main: LocalProject = {
-  id: "web", name: "Frontend", alias: "应用", kind: "worktree",
-  authorized: true, favorite: false, lastOpenedAt: 1,
+  id: "web", name: "Frontend", workspaceId: "workspace", workspaceName: "应用",
+  folderPosition: 0, position: 1, authorized: true, favorite: false, kind: "folder", lastOpenedAt: 1,
 };
-const secondary: LocalProject = {
-  ...main, id: "branch", name: "Feature", alias: "分支目录", authorized: false,
-  isLinkedWorktree: true, parentProjectId: main.id,
-};
-const other: LocalProject = { ...main, id: "kit", name: "Kit", alias: "设计", favorite: true };
+const secondary = { ...main, id: "server", name: "Backend", folderPosition: 1, authorized: false };
+const other = { ...main, id: "kit", name: "Kit", workspaceId: "design", workspaceName: "设计", position: 0 };
+const loose = { ...main, id: "none", projectless: true as const, name: "private-cwd", workspaceName: undefined };
 const task: LocalTask = {
   id: "one", projectId: secondary.id, conversationId: "thread", agentId: "codex", modelId: "default",
   status: "completed", createdAt: 1, prompt: "查看接口", changes: [], events: [],
@@ -43,24 +41,32 @@ function sidebar(
   );
 }
 
-it("keeps project creation available in an empty sidebar", () => {
+it("keeps the projectless action available with an empty sidebar and hides virtual folder controls", () => {
   const empty = sidebar([]);
+  expect(empty).toContain('aria-label="新建无项目会话"');
   expect(empty).toContain('aria-label="添加项目"');
-  expect(empty).toContain("尚未添加项目");
+  const html = sidebar([loose], [{ ...task, projectId: loose.id }], {
+    sessions: [{ id: "terminal", kind: "terminal", projectId: loose.id, title: "错误终端" }],
+  });
+  expect(html).toContain('aria-label="无项目"');
+  expect(html).toContain("查看接口");
+  expect(html).not.toMatch(/管理项目|错误终端|private-cwd|新建终端/);
 });
 
-it("renders projects, linked worktrees, and their conversations as distinct sidebar rows", () => {
+it("renders logical roots in order and keeps each folder, its authorization and the selected thread", () => {
   const html = sidebar([secondary, main, other], [task], {
     projectId: secondary.id, conversationId: task.conversationId,
   });
-  expect(html).toMatch(/管理项目 设计.*管理项目 应用.*主工作树.*分支目录.*只读.*查看接口/s);
+  expect(html).toMatch(/管理项目 设计.*管理项目 应用.*Frontend.*主目录.*Backend.*只读.*查看接口/s);
   expect(html.match(/data-sidebar-row="project"/g)).toHaveLength(2);
   expect(html.match(/data-sidebar-row="workspace"/g)).toHaveLength(2);
   expect(html.match(/data-sidebar-row="conversation"/g)).toHaveLength(1);
   expect(html).toMatch(/<\/button><div[^>]*><button[^>]*aria-label="管理会话 查看接口"/);
   expect(html).toMatch(/data-history-key="chat:thread"[^>]*aria-current="page"/);
+  expect(html.match(/draggable="true"/g)).toHaveLength(3);
+  expect(sidebar([main, other], [task], { disabled: true })).not.toContain('draggable="true"');
   const filtered = sidebar([main, secondary, other], [task], { query: "查看接口" });
   expect(filtered).toContain("管理项目 应用");
-  expect(filtered).toContain("分支目录");
+  expect(filtered).toContain("Backend");
   expect(filtered).not.toContain("管理项目 设计");
 });

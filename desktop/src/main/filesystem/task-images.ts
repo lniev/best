@@ -1,5 +1,6 @@
 import { isAbsolute, relative } from 'node:path'
 import type { LocalTask } from '@best/contracts'
+import { outputImages } from '../../shared/image-outputs'
 import { reviewable } from './explorer'
 
 export function imageRequest(task: LocalTask) {
@@ -122,12 +123,15 @@ export function taskImagePaths(task: LocalTask, root: string): string[] {
     for (const name of names) add(dir + '/' + (image.test(name) ? name : name + '.png'))
   }
 
+  // A legacy browser capture can also be named by a file event. Filter after
+  // collecting all candidates, before looking for companion PNG/SVG files.
+  const candidates = outputImages(task, [...paths])
   const result = new Set<string>()
   function include(path: string) {
     if (result.size < maxPaths && !shown.has(path) && !undone.has(path)) result.add(path)
   }
-  for (const path of paths) if (!undone.has(path)) include(path)
-  for (const path of paths) {
+  for (const path of candidates) include(path)
+  for (const path of candidates) {
     if (undone.has(path) || shown.has(path)) continue
     if (/\.svg$/i.test(path)) include(path.slice(0, -4) + '.png')
     if (/\.png$/i.test(path)) include(path.slice(0, -4) + '.svg')

@@ -17,9 +17,19 @@ export function captionOptions(platform: NodeJS.Platform, dark: boolean): Electr
 // instead of consulting the page or the OS, so an unknown window falls back
 // to the native theme.
 const lightThemes = new WeakMap<Electron.BrowserWindow, boolean>()
+const observers = new WeakMap<Electron.BrowserWindow, Set<() => void>>()
 
 export function captionLight(owner: Electron.BrowserWindow) {
   return lightThemes.get(owner)
+}
+
+export function onCaptionLightChange(owner: Electron.BrowserWindow, listener: () => void) {
+  const listeners = observers.get(owner) ?? new Set<() => void>()
+  listeners.add(listener)
+  observers.set(owner, listeners)
+  return () => {
+    if (listeners.delete(listener) && !listeners.size) observers.delete(owner)
+  }
 }
 
 // Only the owner's isolated preload can select between two fixed palettes.
@@ -41,9 +51,15 @@ export function syncCaptionTheme(
       !frame.url.startsWith(origin + '/')
     )
       return
+    if (lightThemes.get(owner) === light) return
     lightThemes.set(owner, light)
     if (platform === 'win32') owner.setTitleBarOverlay(overlay(light))
+    observers.get(owner)?.forEach(listener => listener())
   }
   ipc.on('caption:light', update)
-  owner.once('closed', () => ipc.off('caption:light', update))
+  owner.once('closed', () => {
+    ipc.off('caption:light', update)
+    lightThemes.delete(owner)
+    observers.delete(owner)
+  })
 }

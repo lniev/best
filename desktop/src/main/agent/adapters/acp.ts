@@ -1,11 +1,8 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Readable, Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
-  client,
-  ndJsonStream,
   PROTOCOL_VERSION,
   RequestError,
   type NewSessionResponse,
@@ -17,8 +14,12 @@ import type { AgentActivity, AgentFileEdit, AgentTurn } from '@best/agent-core'
 import { isSearchTitle } from '../../../shared/tool-label'
 import { activityTargets } from './activity-targets'
 import { AgentError, AgentSignInRequired, ensure } from '../errors'
-import { launch, type Program } from './process'
+import type { Program } from './process'
+import { AcpTransport, type AcpHandlers, type AcpTurn, type AcpSessions } from './acp-sessions'
+import { KimiWakeup } from './kimi-wakeup'
+import { estimateUnits } from '../../tasks/output-speed'
 import { acpCommandPreviews, approveAcp } from './tool-permission'
+import { commandHints } from './command-input'
 import { readFirstString, readRecord } from './codex/orca/item-fields'
 import { acpModelOption, listedAcpModels } from '../inventory/models'
 import { applyAcpControls, describeAcpModel, selectAcpModel } from './acp-options'
@@ -27,9 +28,6 @@ import { computerUseServer } from './computer-use'
 import { parseImagePart, recordStructuredImages, type StructuredImage } from './image-recording'
 import { contextWindow } from './usage'
 import { KimiContext } from './kimi-context'
-import { KimiMeter } from './kimi-meter'
-import type { AcpTurn } from './acp-sessions'
-import { estimateUnits } from '../../tasks/output-speed'
 import { delegate, delegateInfo, delegateResult } from './delegate'
 
 // Prompt image blocks adapted from Orca acp-prompt-content.ts (MIT, desktop/third-party/orca-LICENSE.txt).
@@ -113,6 +111,9 @@ function acpAction(kind: ToolKind): AgentActivity['action'] {
 }
 
 const fileSearch = /^(?:grep|glob|grep_search|grepsearch|search_files|find_files)$/i
+// Some peers omit kind or advertise their shell as "other". An exact tool
+// name can identify it. Never parse a free-form activity title as a command.
+const shellTool = /^(?:bash|shell|powershell|terminal|exec_command|execute_command|run_shell_command|run_command)$/i
 function acpInputPath(input: Record<string, unknown>) {
   const paths = ['path', 'file_path', 'filePath']
   return readFirstString(input, paths) ?? readFirstString(readRecord(input.arguments), paths)
@@ -212,6 +213,7 @@ function acpTools(turn: AgentTurn) {
     activity: AgentActivity
     kind?: ToolKind
     cua: boolean
+    command?: boolean
     // Recognized subagent name kept for follow-up updates (e.g. Kimi's first
     // update only has title "Agent", later ones drop the tool name).
     delegateName?: string
@@ -219,10 +221,10 @@ function acpTools(turn: AgentTurn) {
   const calls = new Map<string, AcpCall>()
   const edits = new Map<string, Map<string, AcpFile>>()
   let sequence = 0
-  return (update: ToolCallUpdate, phase: 'tool_call' | 'tool_call_update' | 'denied', toolName?: string) => {
+  return (update: ToolCallUpdate, phase: 'tool_call' | 'tool_call_update' | 'approved' | 'denied', toolName?: string) => {
     const key = update.toolCallId
     const failed = update.status === 'failed'
-    if (phase !== 'denied' && !failed && update.content) {
+    if (phase !== 'denied' && phase !== 'approved' && !failed && update.content) {
       const images = acpToolImages(update)
       if (images.length) recordStructuredImages(turn, images)
     }
@@ -232,13 +234,14 @@ function acpTools(turn: AgentTurn) {
     if (browser && (toolName === 'mcp__' + browser + '__browser' ||
       update.title?.trim() === 'mcp__' + browser + '__browser' ||
       update.title?.trim() === 'Loading mcp__' + browser + '__browser')) return
+    const prior = calls.get(key)
     if (update.kind === 'think') {
+      if (prior?.command) turn.command?.({ id: prior.activity.id, phase: 'cancelled' })
       calls.delete(key)
       edits.delete(key)
       return
     }
-    const prior = calls.get(key)
-    if (!key || (!prior && phase !== 'tool_call')) return
+    if (!key || (!prior && phase !== 'tool_call' && phase !== 'approved')) return
     const previous = prior?.activity
     if (previous && previous.state !== 'running' && previous.state !== 'pending') return
     const cua = prior?.cua === true || claimsCua(update, toolName)
@@ -248,6 +251,10 @@ function acpTools(turn: AgentTurn) {
         : cuaTitleLabel(update, toolName) ?? '操作电脑'
       : update.title?.trim() || prior?.title || '调用工具'
     const kind = update.kind ?? prior?.kind
+    const shell = shellTool.test(toolName ?? title)
+    const command = !!turn.command && !cua && !toolName?.startsWith('mcp__') &&
+      (kind === 'execute' || ((!kind || kind === 'other') && (prior?.command || shell)))
+    if (phase === 'approved' && !command) return
     // Some ACP providers classify Grep as a read. Correct only the timeline,
     // leaving the permission request and file edit protocol untouched.
     const search = kind === 'read' &&
@@ -260,6 +267,31 @@ function acpTools(turn: AgentTurn) {
           ? 'running'
           : (update.status ?? previous?.state ?? 'running')
     const activity: AgentActivity = { id: previous?.id ?? 'a' + ++sequence, action, state }
+    if (command && turn.command) {
+      const paths = update.locations?.slice(0, 128).map(location => location.path)
+      const ended = state === 'completed' || state === 'failed' || state === 'cancelled'
+      // Kimi may send the command only as the single, explicit permission
+      // argument. Never interpret tool output or an assistant message as input.
+      const block = phase === 'approved' && turn.task.agentId === 'kimi' && shell && update.content?.length === 1
+        ? update.content[0] : undefined
+      const raw = update.rawInput ?? (block?.type === 'content' && block.content.type === 'text'
+        ? block.content.text.replace(/^Requesting approval to /, '') : undefined)
+      if (!prior?.command || ended || raw != null || paths?.length) {
+        turn.command({
+          id: activity.id,
+          phase: state === 'completed' ? 'done' : state === 'failed' || state === 'cancelled' ? state : 'start',
+          ...commandHints(raw),
+          ...(paths?.length && { paths }),
+        })
+      }
+    } else if (prior?.command) turn.command?.({ id: activity.id, phase: 'cancelled' })
+    if (phase === 'approved') {
+      // The request can precede even the first notification. Reserve the same
+      // id for a status-only completion without logging permission input.
+      if (prior) prior.command = true
+      else calls.set(key, { title: '执行命令', activity, kind, cua, command })
+      return
+    }
     if (action === 'read' || action === 'search') {
       if (previous?.action === action && previous.groupKey) activity.groupKey = previous.groupKey
       const input = readRecord(update.rawInput)
@@ -319,6 +351,7 @@ function acpTools(turn: AgentTurn) {
       activity,
       kind,
       cua,
+      command,
       // Persist only an explicitly recognized subagent; ordinary tools stay unchanged.
       ...(activity.subagent ? { delegateName } : {}),
     })
@@ -547,93 +580,104 @@ function kimiProjectSkillRoots(root: string): string[] {
   }
 }
 
-async function connectAcp(
-  program: Program,
-  root: string,
-  signal: AbortSignal,
-  action:
-    | { turn: AcpTurn; selected: string; negotiated?: (resume: boolean) => void; defaultEffort?: string }
-    | { turn?: undefined; protectedId?: string; readOnly: boolean; forModel?: string },
-) {
-  const { turn } = action
-  signal.throwIfAborted()
-  const proc = launch(
-    program,
-    root,
-    [],
-    turn ? turn.task.permission === 'read-only' : action.readOnly,
-    turn?.task.agentId === 'kimi' ? kimiProjectSkillRoots(root) : [],
-  )
+type Lease = Awaited<ReturnType<AcpSessions['acquire']>>
+
+// Bind all callbacks to one owner at a time. In particular, cached transport
+// state cannot answer permission requests with a previous turn's authority.
+function bindEvents(pipe: AcpTransport, turn: AcpTurn | undefined, signal: AbortSignal) {
   const tool = turn && acpTools(turn)
   const compact = turn && acpCompactions(turn)
   const toolNames = acpToolNames(turn?.task.agentId === 'kimi')
   const previews = acpCommandPreviews()
-  let id: string | undefined
-  let sending = false
+  const lane = { id: undefined as string | undefined, sending: false }
   let kimi: KimiContext | undefined
   const injectedNames = new Set<string>()
-  const connection = client({ name: 'Best' })
-    .onRequest('session/request_permission', async ({ params }) => {
-      if (!sending || turn?.task.compact) return { outcome: { outcome: 'cancelled' as const } }
-      // Orca acp-structured-permission-handler.ts (MIT). Best owns scoped
-      // grants. Even a confirmed full-access turn never persists allow_always.
-      const option = params.options.find((p) => p.kind === 'allow_once')
-      const isKimi = turn?.task.agentId === 'kimi'
-      const cuaMcp =
-        turn?.computerUseMcp && injectedNames.has(turn.computerUseMcp.name)
-          ? turn.computerUseMcp
-          : undefined
-      // CUA is resolved before anything else and never falls through to the
-      // ordinary MCP or approval paths.
-      const cua = resolveCuaCall(
-        params.toolCall,
-        toolNames.cachedName(params.toolCall.toolCallId),
-        cuaMcp,
-        isKimi,
-      )
-      const resolved = cua.claimed
-        ? undefined
-        : resolveToolCall(
-            params.toolCall,
-            toolNames,
-            turn?.browser?.mcp && injectedNames.has(turn.browser.mcp.name) ? turn.browser.mcp : undefined,
-            turn?.terminalServicesMcp && injectedNames.has(turn.terminalServicesMcp.name)
-              ? turn.terminalServicesMcp
-              : undefined,
-            turn?.pluginToolsMcp && injectedNames.has(turn.pluginToolsMcp.name)
-              ? turn.pluginToolsMcp
-              : undefined,
-            isKimi,
-          )
-      if (
-        option?.optionId &&
-        params.options.filter((p) => p.optionId === option.optionId).length === 1 &&
-        params.toolCall.toolCallId &&
-        turn &&
-        id &&
-        params.sessionId === id &&
-        sending &&
-        !signal.aborted &&
-        (cua.claimed
-          ? cua.allow
-          : resolved!.mcp || (!('denied' in resolved! && resolved.denied) && (await approveAcp(turn, previews.forRequest(resolved!.call))))) &&
-        sending &&
-        !signal.aborted
-      ) {
-        turn.active()
-        if (!cua.claimed && params.toolCall.kind && acpAction(params.toolCall.kind) === 'edit')
-          tool?.({ ...params.toolCall, status: 'in_progress' }, 'tool_call')
-        else if (!cua.claimed && !params.toolCall.kind && (params.toolCall.content || params.toolCall.locations))
-          tool?.({ ...params.toolCall, status: 'in_progress' }, 'tool_call_update')
-        return { outcome: { outcome: 'selected' as const, optionId: option.optionId } }
+  const life = AbortSignal.any([signal, pipe.connection.signal])
+  const wakeId = 'wake-' + (turn?.task.events.length ?? 0)
+  const wakeup = turn?.task.agentId === 'kimi' && !turn.task.compact
+    ? new KimiWakeup(life, state => {
+        turn.emit('progress', state === 'waiting' ? '等待后台回复' : '正在接收后台回复', {
+          id: wakeId, action: 'background', state: state === 'waiting' ? 'pending' : 'running',
+        })
+      }, pipe.background)
+    : undefined
+  if (turn?.task.agentId === 'kimi' && compact) kimi = new KimiContext(turn, life, compact, pipe.meter)
+  const permission: AcpHandlers['permission'] = async (params) => {
+    const { id } = lane
+    if (!lane.sending || turn?.task.compact) return { outcome: { outcome: 'cancelled' as const } }
+    // Orca acp-structured-permission-handler.ts (MIT). Best owns scoped
+    // grants. Even a confirmed full-access turn never persists allow_always.
+    const option = params.options.find((p) => p.kind === 'allow_once')
+    const isKimi = turn?.task.agentId === 'kimi'
+    const cuaMcp =
+      turn?.computerUseMcp && injectedNames.has(turn.computerUseMcp.name)
+        ? turn.computerUseMcp
+        : undefined
+    // CUA is resolved before anything else and never falls through to the
+    // ordinary MCP or approval paths.
+    const cua = resolveCuaCall(
+      params.toolCall,
+      toolNames.cachedName(params.toolCall.toolCallId),
+      cuaMcp,
+      isKimi,
+    )
+    const resolved = cua.claimed
+      ? undefined
+      : resolveToolCall(
+          params.toolCall,
+          toolNames,
+          turn?.browser?.mcp && injectedNames.has(turn.browser.mcp.name) ? turn.browser.mcp : undefined,
+          turn?.terminalServicesMcp && injectedNames.has(turn.terminalServicesMcp.name)
+            ? turn.terminalServicesMcp
+            : undefined,
+          turn?.pluginToolsMcp && injectedNames.has(turn.pluginToolsMcp.name)
+            ? turn.pluginToolsMcp
+            : undefined,
+          isKimi,
+        )
+    if (
+      option?.optionId &&
+      params.options.filter((p) => p.optionId === option.optionId).length === 1 &&
+      params.toolCall.toolCallId &&
+      turn &&
+      id &&
+      params.sessionId === id &&
+      lane.sending &&
+      !signal.aborted &&
+      (cua.claimed
+        ? cua.allow
+        : resolved!.mcp || (!('denied' in resolved! && resolved.denied) && (await approveAcp(turn, previews.forRequest(resolved!.call))))) &&
+      lane.sending &&
+      !signal.aborted
+    ) {
+      turn.active()
+      if (turn.command && resolved && !resolved.mcp)
+        tool?.({ ...resolved.call, status: 'in_progress' }, 'approved', resolved.call.name ?? undefined)
+      if (!cua.claimed && params.toolCall.kind && acpAction(params.toolCall.kind) === 'edit')
+        tool?.({ ...params.toolCall, status: 'in_progress' }, 'tool_call')
+      else if (!cua.claimed && !params.toolCall.kind && (params.toolCall.content || params.toolCall.locations))
+        tool?.({ ...params.toolCall, status: 'in_progress' }, 'tool_call_update')
+      return { outcome: { outcome: 'selected' as const, optionId: option.optionId } }
+    }
+    if (lane.sending && params.sessionId === id && !signal.aborted)
+      tool?.({ toolCallId: params.toolCall.toolCallId }, 'denied')
+    return { outcome: { outcome: 'cancelled' as const } }
+  }
+  const handlers: AcpHandlers = {
+    async permission(params) {
+      if (!lane.sending || !lane.id || params.sessionId !== lane.id) return { outcome: { outcome: 'cancelled' } }
+      const resume = wakeup?.approval(params.toolCall)
+      try {
+        return await permission(params)
+      } finally {
+        resume?.()
       }
-      if (sending && params.sessionId === id && !signal.aborted)
-        tool?.({ toolCallId: params.toolCall.toolCallId }, 'denied')
-      return { outcome: { outcome: 'cancelled' as const } }
-    })
-    .onNotification('session/update', ({ params }) => {
+    },
+    update(params) {
+      const { id, sending } = lane
       const update = params.update
       if (!turn || !update || signal.aborted) return
+      if (sending && id === params.sessionId) wakeup?.update(update)
       if (kimi?.update(params.sessionId, update)) return
       if (!id || !sending || params.sessionId !== id) return
       if (kimi && update.sessionUpdate === 'agent_thought_chunk' && update.content.type === 'text') {
@@ -661,17 +705,143 @@ async function connectAcp(
             : toolNames.cachedName(update.toolCallId) ?? priorName
         tool?.(update, update.sessionUpdate, toolName)
       }
+    },
+  }
+  pipe.handlers = handlers
+  return {
+    handlers, lane, kimi, injectedNames,
+    resume(id: string) {
+      lane.id = id
+      lane.sending = true
+      kimi?.ready(id)
+      wakeup?.resume()
+    },
+    async drain() {
+      const result = await wakeup?.drain()
+      if (!result || result === 'none' || !turn) return
+      turn.active()
+      const complete = result === 'complete'
+      turn.emit('progress', complete ? '已接收后台回复' : '后台回复未确认完成', {
+        id: wakeId, action: 'background', state: complete ? 'completed' : 'failed',
+      })
+      ensure(complete, result === 'no-answer'
+        ? 'Kimi 后台任务已结束，但未收到后续回复。请核对执行结果，系统未重发命令。'
+        : 'Kimi 后台回复未正常结束，已保留收到的内容。请核对执行结果。')
+    },
+    dispose() {
+      lane.sending = false
+      injectedNames.clear()
+      toolNames.clear()
+      wakeup?.dispose()
+      if (pipe.handlers === handlers) pipe.handlers = undefined
+    },
+  }
+}
+
+// An idle Kimi process can wake itself when a detached command exits. Acquire
+// a fresh authority from the manager before accepting even the first frame.
+function idleEvents(lease: Lease, wake?: AcpTurn['wakeAcp'], settled?: Promise<void>): AcpHandlers | undefined {
+  const { pipe } = lease
+  const id = pipe.nativeId
+  for (const key of pipe.owners.keys()) if (!pipe.background.has(key)) pipe.owners.delete(key)
+  if (!wake || !id || !pipe.background.size) return
+  for (const key of pipe.background) if (!pipe.owners.has(key)) pipe.owners.set(key, wake)
+  let opening: Promise<AcpHandlers | undefined> | undefined
+  function open(toolId?: string) {
+    // A process can finish while the parent is still capturing its patch.
+    // Preserve order across that boundary, never deliver an old frame to a
+    // different handler if an explicit send has acquired the session.
+    return opening ??= Promise.resolve(settled).then(() => {
+      if (pipe.handlers !== idle || pipe.dead || !id) return
+      const receive = (toolId && pipe.owners.get(toolId)) ||
+        (pipe.owners.size === 1 ? pipe.owners.values().next().value : undefined) || wake
+      let target: AcpHandlers | undefined
+      const accepted = receive?.(async turn => {
+        ensure(lease.wake(), '后台会话已释放')
+        const events = bindEvents(pipe, turn, turn.signal)
+        events.resume(id)
+        target = events.handlers
+        let keep = false
+        try {
+          await events.drain()
+          await events.kimi?.finishBackground()
+          keep = true
+        } finally {
+          events.dispose()
+          await lease.release(keep && !turn.signal.aborted, idleEvents(lease, receive))
+        }
+      })
+      if (!accepted || !target) void lease.release(false)
+      return target
+    }).catch(() => {
+      if (pipe.handlers === idle) void lease.release(false)
+      return undefined
     })
-    .connect(
-      ndJsonStream(
-        Writable.toWeb(proc.child.stdin),
-        Readable.toWeb(proc.child.stdout) as ReadableStream<Uint8Array>,
-        { maxMessageBytes: computerUseServer(turn) ? 16 * 1024 * 1024 : 4194304 },
-      ),
-    )
+  }
+  const idle: AcpHandlers = {
+    async permission(params) {
+      if (params.sessionId === id) {
+        const handlers = await open(params.toolCall.toolCallId)
+        if (handlers) return handlers.permission(params)
+      }
+      return { outcome: { outcome: 'cancelled' } }
+    },
+    update(params) {
+      if (params.sessionId !== id) return
+      const u = params.update
+      if (!opening) {
+        if (u.sessionUpdate === 'tool_call_update' && (!pipe.background.has(u.toolCallId) ||
+          (u.status !== 'completed' && u.status !== 'failed'))) return
+        if ((u.sessionUpdate === 'agent_message_chunk' || u.sessionUpdate === 'agent_thought_chunk') &&
+          u.content.type === 'text' && !u.content.text.trim()) return
+        if (!['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update'].includes(u.sessionUpdate)) return
+      }
+      void open(u.sessionUpdate === 'tool_call_update' ? u.toolCallId : undefined).then(h => h?.update(params))
+    },
+  }
+  return idle
+}
+
+// Orca acp-prompt-request.ts (MIT). Retry only an explicit refusal before
+// execution. Never retry a timeout, a dropped connection or accepted work.
+async function sendPrompt(
+  request: () => Promise<PromptResponse>, signal: AbortSignal, kimi: boolean, busy: () => void,
+) {
+  let wait = 1000
+  for (;;) {
+    signal.throwIfAborted()
+    try {
+      return await request()
+    } catch (error) {
+      if (!kimi || !(error instanceof RequestError) || error.code !== -32600 ||
+        readRecord(error.data).code !== 'turn.agent_busy') throw error
+      busy()
+      await delay(wait, undefined, { signal })
+      wait = Math.min(wait * 2, 5000)
+    }
+  }
+}
+
+async function connectAcp(
+  program: Program,
+  root: string,
+  signal: AbortSignal,
+  action:
+    | { turn: AcpTurn; selected: string; negotiated?: (resume: boolean) => void; defaultEffort?: string }
+    | { turn?: undefined; protectedId?: string; readOnly: boolean; forModel?: string },
+) {
+  const { turn } = action
+  signal.throwIfAborted()
+  const hidden = turn?.task.agentId === 'kimi' ? kimiProjectSkillRoots(root) : []
+  const large = !!computerUseServer(turn)
+  const lease = turn && await turn.acpSessions?.acquire(turn, program, hidden, large)
+  const pipe = lease?.pipe ?? new AcpTransport(program, root, turn ? turn.task.permission === 'read-only' : action.readOnly, hidden, large)
+  const { connection } = pipe
+  const events = bindEvents(pipe, turn, signal)
+  const { lane, kimi, injectedNames } = events
+  let id: string | undefined
+  let keep = false
   const agent = connection.agent
-  if (turn?.task.agentId === 'kimi' && compact)
-    kimi = new KimiContext(turn, AbortSignal.any([signal, connection.signal]), compact, new KimiMeter())
   async function writeConfig(sessionId: string, configId: string, value: string | boolean) {
     const reply = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
       'session/set_config_option',
@@ -695,7 +865,7 @@ async function connectAcp(
   }
   signal.addEventListener('abort', cancel, { once: true })
   try {
-    const init = await agent.request(
+    const init = pipe.init ??= await agent.request(
       'initialize',
       {
         protocolVersion: PROTOCOL_VERSION,
@@ -803,8 +973,13 @@ async function connectAcp(
     if (instructions) fallback?.setInstructions?.(instructions)
     if (turn.nativeId !== undefined) {
       try {
+        // Each send binds fresh, short-lived MCP grants. Reopen only the
+        // native session on this transport, not the account or CLI process.
+        const warm = pipe.nativeId === turn.nativeId
+        if (warm && capabilities?.sessionCapabilities?.close && !pipe.background.size)
+          await agent.request('session/close', { sessionId: turn.nativeId }, opening)
         const existing = await agent.request<Pick<NewSessionResponse, 'configOptions'>>(
-          load ? 'session/load' : 'session/resume',
+          warm && resume ? 'session/resume' : load ? 'session/load' : 'session/resume',
           { ...request, sessionId: turn.nativeId },
           opening,
         )
@@ -826,6 +1001,8 @@ async function connectAcp(
     turn.active()
     const sessionId = id
     ensure(sessionId?.trim(), 'Agent 未返回有效会话，本轮未发送')
+    lane.id = pipe.nativeId = sessionId
+    const reusable = !!(load || resume) && (turn.task.agentId === 'kimi' || !!capabilities?.sessionCapabilities?.close)
     const command = async (name: 'compact' | 'usage', cancellationSignal: AbortSignal) => {
       const result = await agent.request<PromptResponse>(
         'session/prompt',
@@ -839,6 +1016,7 @@ async function connectAcp(
       kimi.ready(sessionId)
       await kimi.compact(command)
       await kimi.finish(command)
+      keep = reusable
       return
     }
     // Orca kimi-acp-launch-spec.ts and acp-live-permission-mode.ts (MIT).
@@ -882,16 +1060,20 @@ async function connectAcp(
       await kimi.beginPrompt(sessionId)
       turn.active()
     }
-    sending = true
+    lane.sending = true
     if (visualInstructions) turn.emit('progress', '启用技能 · 视觉验收')
-    const prompt = agent.request<PromptResponse>(
+    const prompt = sendPrompt(() => agent.request<PromptResponse>(
       'session/prompt',
       {
         sessionId,
         prompt: [{ type: 'text', text }, ...imageBlocks],
       },
       options,
-    )
+    ), signal, !!kimi, () => {
+      // During a refusal there is no accepted target for a steer. Keep the
+      // current send queued locally until Kimi explicitly accepts it.
+      turn.onSteer?.(undefined)
+    })
     // Orca 1.4.214 acp-steering-dialect.ts (MIT). Only the running prompt
     // accepts steering, never a second session/prompt or a maintenance command.
     const steerable = !!kimi && readRecord(readRecord(init._meta).steering).supported === true
@@ -910,7 +1092,7 @@ async function connectAcp(
     }
     try {
       if (steerable) turn.onSteer?.((text) => {
-        if (!sending || signal.aborted) return Promise.reject(new AgentError('本轮已经结束'))
+        if (!lane.sending || signal.aborted) return Promise.reject(new AgentError('本轮已经结束'))
         if (steering) return Promise.reject(new AgentError('请等待上一条补充指令确认'))
         steering = inject(text).finally(() => { steering = undefined })
         return steering
@@ -918,20 +1100,21 @@ async function connectAcp(
       const response = await prompt
       ensure(response.stopReason === 'end_turn', 'ACP 任务未正常结束')
     } finally {
-      sending = false
       if (steerable) turn.onSteer?.(undefined)
       // end_turn may precede the in-flight receipt. Its failure belongs to
       // the caller of onSteer, not to the original answer.
       await steering?.catch(() => {})
     }
-    await kimi?.finish(command)
+    await events.drain()
+    lane.sending = false
+    if (pipe.background.size) await kimi?.finishBackground()
+    else await kimi?.finish(command)
+    keep = reusable
   } finally {
-    sending = false
-    injectedNames.clear()
-    toolNames.clear()
+    events.dispose()
     signal.removeEventListener('abort', cancel)
     if (cancelling) await Promise.race([cancelling, delay(500, undefined, { ref: false })])
-    connection.close()
-    await proc.close()
+    if (lease) await lease.release(keep && !signal.aborted, idleEvents(lease, turn?.wakeAcp, turn?.promptSettled))
+    else await pipe.close()
   }
 }

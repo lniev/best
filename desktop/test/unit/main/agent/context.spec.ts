@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  linkSync,
   mkdtempSync,
   mkdirSync,
   realpathSync,
@@ -10,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { type LocalCommand } from "@best/contracts";
+import { localContextSchema, type LocalCommand } from "@best/contracts";
 import { prepareInput } from "../../../../src/main/agent/context";
 import { inspectProject } from "../../../../src/main/git";
 import {
@@ -118,6 +119,45 @@ darwin(
     }
   },
 );
+darwin("only embeds bounded safe text for an explicitly selected sibling folder", async () => {
+  const { root, start, dispose } = fixture();
+  const sibling = fixture();
+  try {
+    const current = await openProject(root);
+    const linked = await openProject(sibling.root);
+    const path = "src/priceRules.ts";
+    const folderId = randomUUID();
+    writeFileSync(join(sibling.root, path), "linked content");
+    const file = { kind: "file" as const, path, folderId };
+    const input = { ...start, context: [{ kind: "file" as const, path }, file] };
+    const prepared = prepareInput(current, input, id => {
+      expect(id).toBe(folderId);
+      return linked;
+    });
+    expect(prepared.text).toContain("const active = true");
+    expect(prepared.text).toContain(linked.name + ": " + path + "\nlinked content");
+    expect(prepared.badges).toEqual([{ kind: "file", label: path }, { kind: "file", label: linked.name + ": " + path }]);
+    expect(prepared.instructions).toContain("不改变工作目录");
+    for (const privateData of [root, sibling.root, folderId])
+      expect(JSON.stringify(prepared)).not.toContain(privateData);
+    expect(() => prepareInput(current, input)).toThrow();
+    expect(() => prepareInput(current, input, () => current)).toThrow();
+    expect(localContextSchema.safeParse({ ...file, folderId: "invalid" }).success).toBe(false);
+    expect(localContextSchema.safeParse({ ...file, kind: "directory" }).success).toBe(false);
+    writeFileSync(join(sibling.root, "binary"), Buffer.from([0, 255]));
+    linkSync(join(sibling.root, path), join(sibling.root, "hard-link"));
+    symlinkSync(root, join(sibling.root, "redirect"));
+    for (const candidate of [
+      "../outside", "/etc/passwd", "src/../alias", ".env", "alias", "hard-link", "redirect/src/priceRules.ts",
+      "missing", "binary", "src/large.txt",
+    ])
+      expect(() => prepareInput(current, { ...start, context: [{ ...file, path: candidate }] }, () => linked)).toThrow();
+  } finally {
+    sibling.dispose();
+    dispose();
+  }
+});
+
 it("sends images only as structured data and keeps their names in local badges", async () => {
   const { root, start, dispose } = fixture();
   try {

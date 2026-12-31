@@ -94,7 +94,7 @@ export class Manager {
     let settings = await store.load()
     check(this.live())
     if (!settings) {
-      if (await ask('设置本机设备', account + '\n\n生成本机专属密钥，使用系统安全存储保护。只将公钥与签名发送给 Best。', ['生成密钥'], this.signal) !== 0) return
+      if (await ask('设置本机设备', account + '\n\n生成本机专属密钥，使用系统安全存储保护。只将公钥与签名发送给 Everon。', ['生成密钥'], this.signal) !== 0) return
       settings = newSettings()
       await store.save(settings, this.signal)
     }
@@ -230,7 +230,7 @@ export class Manager {
           isDeepStrictEqual(selection, choice) && isDeepStrictEqual(profile, proposed)
         if (!valid()) return false
         const detail = [
-          '接收目录的 Best 服务和账号\n' + owner,
+          '接收目录的 Everon 服务和账号\n' + owner,
           '将在本机沙箱启动「' + label + '」，程序不能联网或读取个人文件。仅共享与下方指纹匹配的工具目录。',
           '将发送服务别名、协议版本和配置摘要，以及每个工具的名称、定义指纹、来源摘要和声明版本 1。' +
             '声明包含输入和输出的字段名、类型、必填项、范围、枚举值等约束，具体内容在启动后读取。',

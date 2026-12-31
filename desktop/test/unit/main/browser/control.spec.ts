@@ -4,10 +4,11 @@ import { expect, it, vi } from 'vitest'
 import type { AgentTurn } from '@best/agent-core'
 import type { WebContents } from 'electron'
 import { createControl } from '../../../../src/main/browser/control'
+import { startBrowserMcp } from '../../../../src/main/browser/mcp'
 import { browserUrl } from '../../../../src/main/browser/policy'
 import type { BrowserTabs } from '../../../../src/main/browser/harness/backend'
 
-function harness() {
+function harness(importCookies?: Parameters<typeof createControl>[7]) {
   const projectId = randomUUID()
   const signal = new AbortController()
   const turn = {
@@ -69,9 +70,10 @@ function harness() {
       status: vi.fn(),
       cancel: vi.fn(),
     },
+    importCookies,
   )
   Object.assign(wc, { getURL: () => 'https://example.org' })
-  return { control, request, turn, debug, signal, scheduling, active: () => active }
+  return { control, request, turn, debug, signal, scheduling, wc, active: () => active }
 }
 
 it('opens without a pre-existing page, validates the destination and keeps tags scoped to a project', async () => {
@@ -123,11 +125,81 @@ it('does not let read-only turns operate or transfer files', async () => {
     'download',
     'drag',
     'screenshot',
+    'import',
   ] as const)
     await expect(viewer.execute({ op, tab: active(), text: 'one' })).rejects.toThrow('只读')
   expect(debug.isAttached()).toBe(false)
   signal.abort()
   await expect(viewer.execute({ op: 'read' })).rejects.toThrow('已停止')
+})
+
+it('delegates agent import only after write permission and refuses remote turns', async () => {
+  const importCookies = vi.fn(async () => '已导入 1 个 Cookie')
+  const { control, turn, active } = harness(importCookies)
+  const host = control.bind(turn)!
+  await host.execute({ op: 'open', text: 'https://example.org' })
+  await expect(host.execute({ op: 'import', text: 'chrome' })).resolves.toBe('已导入 1 个 Cookie')
+  expect(importCookies).toHaveBeenCalledWith(turn, active(), 'chrome', expect.any(AbortSignal))
+  host.dispose?.()
+  const remote = control.bind({ ...turn, remote: true })!
+  await expect(remote.execute({ op: 'import', text: 'chrome' })).rejects.toThrow('远程')
+})
+
+it.each(['takeover', 'navigation', 'clear'] as const)(
+  'withdraws a pending import when its page or request expires (%s)',
+  async (reason) => {
+    const started = Promise.withResolvers<AbortSignal>()
+    const { control, turn, active, wc } = harness(async (_turn, _id, _source, signal) => {
+      started.resolve(signal)
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))
+      return 'late decision'
+    })
+    const host = control.bind(turn)!
+    await host.execute({ op: 'open', text: 'https://example.org' })
+    const result = host.execute({ op: 'import' })
+    const live = await started.promise
+    expect(live.aborted).toBe(false)
+    if (reason === 'navigation') wc.emit('did-navigate')
+    if (reason === 'takeover') control.takeover(active()!)
+    if (reason === 'clear') control.clear(active()!)
+    expect(live.aborted).toBe(true)
+    await expect(result).rejects.toThrow('已失效')
+    host.dispose?.()
+  },
+)
+
+it('cancels only the pending approval when a browser MCP request disconnects', async () => {
+  const started = Promise.withResolvers<AbortSignal>()
+  const { control, turn } = harness(async (_turn, _id, _source, signal) => {
+    started.resolve(signal)
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))
+    return 'late decision'
+  })
+  const host = control.bind(turn)!
+  const server = await startBrowserMcp(host, turn.signal)
+  const client = new AbortController()
+  try {
+    await host.execute({ op: 'open', text: 'https://example.org' })
+    const response = fetch(server.mcp.url, {
+      method: 'POST',
+      signal: client.signal,
+      headers: {
+        Authorization: 'Bearer ' + server.mcp.token,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'browser', arguments: { op: 'import' } } }),
+    })
+    const live = await Promise.race([started.promise, response.then(() => { throw new Error('approval not reached') })])
+    client.abort()
+    await expect(response).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(live.aborted).toBe(true))
+    await expect(host.execute({ op: 'tabs' })).resolves.toContain('Example')
+  } finally {
+    client.abort()
+    server.dispose()
+    host.dispose?.()
+  }
 })
 
 it('restores the original scheduling policy after a failed form interaction', async () => {

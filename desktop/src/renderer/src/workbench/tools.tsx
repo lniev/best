@@ -155,7 +155,7 @@ export function ProjectTools(props: Props) {
                     : scheduled
                       ? "已预约"
                       : review
-                        ? "待确认"
+                        ? snapshot.approval?.questions ? "待回答" : "待确认"
                         : task.status === "waiting"
                           ? "等待确认"
                           : "执行中";

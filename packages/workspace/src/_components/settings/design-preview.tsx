@@ -2,7 +2,7 @@ import { Button } from "@best/ui/button";
 import { Input } from "@best/ui/input";
 import { OverlayScope } from "@best/ui/overlay-scope";
 import {
-  BookOpen, CalendarDays, Check, CircleAlert, CircleStop, CodeXml, Files, LoaderCircle, LockKeyhole,
+  BookOpen, CalendarDays, Check, CircleAlert, CircleStop, CodeXml, Files, ShieldQuestion,
   MessagesSquare, PanelsTopLeft, ScanEye, RotateCcw, Settings2, ShieldCheck, SlidersHorizontal, Terminal,
 } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
@@ -11,8 +11,8 @@ import { ManagementFilters, ManagementSelect } from "../management";
 import { VisualCheck } from "./visual-check";
 import { FeedbackState } from "../feedback";
 import { ChatActivityGroup } from "../../chat/_components/chat-activity";
-import { ChatQuestion, ChatReplyMeta } from "../../chat/_components/message-view";
-import { ChatPreview, chatStates as states, type Execution } from "./chat-preview";
+import { ChatQuestion, ChatReplyMeta, ReplyProgress } from "../../chat/_components/message-view";
+import { ChatPreview, chatStates as states, previewTool, type Execution } from "./chat-preview";
 import { ManagementPreview } from "./management-preview";
 import { NavigationPreview } from "./navigation-preview";
 import { ComponentPreview } from "./component-preview";
@@ -75,7 +75,7 @@ function ExecutionSample({ state, change }: { state: Execution; change: (next: E
   if (state === "approval") {
     return (
       <div className={styles.approval}>
-        <strong className={styles.warning}><LockKeyhole aria-hidden />允许执行检查？</strong>
+        <strong className={styles.warning}><ShieldQuestion aria-hidden />允许执行检查？</strong>
         <code>pnpm run typecheck</code>
         <div className={styles.actions}>
           <Button variant="outline" onClick={() => change("stopped")}>拒绝</Button>
@@ -84,18 +84,30 @@ function ExecutionSample({ state, change }: { state: Execution; change: (next: E
       </div>
     );
   }
-  if (state === "running" || state === "stopped" || state === "failed") {
-    const running = state === "running";
-    const failed = state === "failed";
-    const Icon = running ? LoaderCircle : failed ? CircleAlert : CircleStop;
+  const tool = previewTool(state);
+  if (tool || state === "processing") {
     return (
       <div className={styles.statusRow}>
-        <span className={running ? styles.progress : failed ? styles.danger : styles.quiet}>
+        {tool ? (
+          <ChatActivityGroup steps={[{ ...tool, state: "running" }]} defaultOpen={false}>
+            <p className={styles.quiet}>{tool.name}</p>
+          </ChatActivityGroup>
+        ) : <ReplyProgress />}
+        <Button variant="outline" onClick={() => change("stopped")}>停止</Button>
+      </div>
+    );
+  }
+  if (state === "stopped" || state === "failed") {
+    const failed = state === "failed";
+    const Icon = failed ? CircleAlert : CircleStop;
+    return (
+      <div className={styles.statusRow}>
+        <span className={failed ? styles.danger : styles.quiet}>
           <Icon aria-hidden />
-          {running ? "正在检查窄屏布局…" : failed ? "检查失败，预览服务未响应" : "检查已停止"}
+          {failed ? "检查失败，预览服务未响应" : "检查已停止"}
         </span>
-        <Button variant="outline" onClick={() => change(running ? "stopped" : "approval")}>
-          {running ? "停止" : failed ? "重试" : "重新检查"}
+        <Button variant="outline" onClick={() => change("approval")}>
+          {failed ? "重试" : "重新检查"}
         </Button>
       </div>
     );

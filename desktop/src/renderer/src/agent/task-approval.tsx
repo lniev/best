@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { LocalSnapshot, LocalTask } from "@best/desktop-sdk";
-import { CommandApproval } from "@best/workspace/approval-card";
+import { CommandApproval, QuestionCard } from "@best/workspace/approval-card";
 import type { Action } from "./client";
 import { display } from "../review/review";
 
@@ -20,6 +20,19 @@ export function TaskApproval({
   const approval = useContext(LiveApproval);
   if (!approval || task.id !== approval.taskId || task.status !== "waiting")
     return null;
+  if (approval.questions) {
+    return (
+      <QuestionCard
+        key={approval.id}
+        binding={{ approvalId: approval.id, taskId: task.id }}
+        questions={approval.questions}
+        source={display(approval.source)}
+        expiresAt={approval.expiresAt}
+        disabled={disabled}
+        onAnswer={answers => send({ op: "answerQuestions", approvalId: approval.id, answers })}
+      />
+    );
+  }
   return (
     <CommandApproval
       key={approval.id}

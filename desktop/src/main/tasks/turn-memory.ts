@@ -51,7 +51,7 @@ export function conversationText(task: LocalTask) {
 
 export function exchange(task: LocalTask) {
   const messages = conversationText(task)
-  const prompt = messages[0]?.content ?? ''
+  const prompt = messages[0]?.role === 'user' ? messages[0].content : ''
   const supplements = messages.slice(1).flatMap(m => m.role === 'user' && m.content.trim() ? [m.content] : [])
   const answer = messages.filter(m => m.role === 'assistant').map(m => m.content).join('').trim()
   return { prompt, supplements, answer }
@@ -72,7 +72,7 @@ function selected(values: string[], pattern: RegExp) {
 function extract(task: LocalTask): TurnMemory | undefined {
   if (task.status !== 'completed' || task.compact || task.agentId === 'best-local') return
   const { prompt, supplements, answer } = exchange(task)
-  if (!prompt || !answer) return
+  if ((!prompt && !task.backgroundOf) || !answer) return
   const requests = [prompt, ...supplements].flatMap(sentences)
   const replies = sentences(answer)
   return {
@@ -103,6 +103,12 @@ export class TurnMemories {
 
   remove(taskId: string) {
     this.items.delete(taskId)
+  }
+
+  relocate(task: LocalTask, projectId: string) {
+    const item = this.items.get(task.id)
+    if (item && item.projectId === task.projectId && item.conversationId === task.conversationId)
+      this.items.set(task.id, { ...item, projectId })
   }
 
   saved() {

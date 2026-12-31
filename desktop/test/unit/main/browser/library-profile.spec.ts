@@ -59,3 +59,28 @@ it('durably removes only the deleted profile’s tab restores before returning',
     rmSync(state.root, { recursive: true, force: true })
   }
 })
+
+it('imports browser history with redaction, deduplication and timestamp ordering', () => {
+  state.root = realpathSync(mkdtempSync(join(tmpdir(), 'best-library-import-')))
+  try {
+    const profile = createBrowserProfile(
+      { api: 'http://127.0.0.1:4310', userId: 42 },
+      'http://127.0.0.1:5173',
+    )
+    const imported = profile.importHistory([
+      { url: 'https://example.test/a?token=secret', title: 'Example', at: 1000 },
+      { url: 'https://example.test/a?token=secret', title: 'Duplicate', at: 3000 },
+      { url: 'javascript:alert(1)', title: 'blocked', at: 4000 },
+      { url: 'https://newer.test/', title: 'Newer', at: 5000 },
+    ])
+    expect(imported.count).toBe(2)
+    expect(imported.library.history.map((entry) => entry.url)).toEqual([
+      'https://newer.test/',
+      'https://example.test/a',
+    ])
+    expect(imported.library.history[1].title).toBe('Duplicate')
+    profile.dispose()
+  } finally {
+    rmSync(state.root, { recursive: true, force: true })
+  }
+})

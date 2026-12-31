@@ -209,9 +209,11 @@
 
 .workspace[data-caption] {
   --caption-height: var(--best-caption-height, 44px);
-  --wordmark-width: 91px;
   --caption-left: var(--best-caption-left, 0px);
   --caption-right: var(--best-caption-right, 0px);
+  --caption-start: max(var(--caption-left), var(--ev-space-3));
+  --caption-control: 28px;
+  --collapsed-caption-width: calc(var(--caption-start) + 2 * var(--caption-control) + var(--ev-space-3));
   --drawer-top: var(--caption-height);
   --drawer-height: calc(100dvh - var(--caption-height));
   grid-template-columns: 52px minmax(0, 1fr);
@@ -234,15 +236,11 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 7px;
-  font-size: 15px;
-  color: var(--ev-text-primary);
-  user-select: none;
-}
-.workspace .desktopBrand svg {
-  width: var(--wordmark-width);
-  height: auto;
   color: var(--ev-brand-ink);
+}
+.desktopBrand svg {
+  width: 91px;
+  height: auto;
 }
 .workspace[data-caption] .accountTrigger {
   flex: none;
@@ -258,26 +256,65 @@
   flex: none;
   margin-left: calc(-1 * var(--caption-rail, 52px));
   height: var(--caption-height);
-  padding-inline: var(--caption-left) var(--caption-right);
-  background: linear-gradient(
-    to right,
-    var(--ev-surface-rail) calc(var(--caption-left) + var(--wordmark-width) + 32px),
-    var(--ev-border-default) 0 calc(var(--caption-left) + var(--wordmark-width) + 33px),
-    var(--ev-surface-canvas) 0
-  );
+  padding-inline: var(--caption-start) var(--caption-right);
+  background: var(--ev-surface-sidebar);
   border-bottom: 1px solid var(--ev-border-default);
 }
 .captionRow {
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: var(--ev-space-6);
   height: 100%;
-  padding-inline: 16px 56px;
+  padding-inline-end: var(--ev-space-3);
   -webkit-app-region: drag;
   user-select: none;
 }
-.captionRow :is(button, dialog) {
+.captionRow :is(button, dialog, input, select, a) {
   -webkit-app-region: no-drag;
+}
+/* One continuous surface across the icon rail and history, including the
+   native window controls. Keep the sidebar divider below this row. */
+.caption[data-sidebar] {
+  grid-area: 1 / 1 / 2 / 3;
+  align-self: start;
+  z-index: 1;
+  margin: 0;
+  padding-inline-end: 0;
+  border-bottom: 0;
+  border-inline-end: 1px solid var(--ev-border-default);
+}
+.caption[data-sidebar] .captionRow {
+  --ev-icon-button-size: var(--caption-control);
+  height: var(--caption-height);
+  gap: var(--ev-space-4);
+  padding: 0;
+}
+/* Zooming out increases the native controls' width in CSS pixels. */
+.caption[data-sidebar="expanded"] .desktopBrand {
+  flex-shrink: 1;
+  min-width: 0;
+  margin-inline-end: var(--ev-space-2);
+}
+.caption[data-sidebar="expanded"] .desktopBrand svg {
+  max-width: 100%;
+}
+.caption[data-sidebar] button[aria-expanded="true"]:not(:hover) {
+  background: transparent;
+  color: var(--ev-text-secondary);
+}
+.caption[data-sidebar="collapsed"] {
+  grid-column: 1 / -1;
+  justify-self: start;
+  width: var(--collapsed-caption-width);
+  background: var(--ev-surface-canvas);
+  border-inline-end: 0;
+  border-bottom: 1px solid var(--ev-border-default);
+}
+.caption[data-sidebar="collapsed"] .captionRow {
+  gap: var(--ev-space-3);
+}
+.caption[data-sidebar="collapsed"] .desktopBrand svg {
+  width: var(--caption-control);
 }
 .workspace[data-caption] .taskLayer {
   top: var(--caption-height);

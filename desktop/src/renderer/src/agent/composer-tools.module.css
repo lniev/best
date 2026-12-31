@@ -34,10 +34,3 @@
 @container controls (width < 382px) {
   .tools .delay { padding-inline: var(--ev-space-1); }
 }
-
-div.tree {
-  min-height: 76px;
-  height: min(240px, 45dvh);
-  background: transparent;
-  border: none;
-}

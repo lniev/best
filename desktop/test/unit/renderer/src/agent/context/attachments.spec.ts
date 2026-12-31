@@ -1,8 +1,36 @@
 import { expect, it } from "vitest";
+import type { LocalProject } from "@best/desktop-sdk";
 import {
   attachmentIssue,
+  linkedFolders,
   readAttachment,
+  sameReference,
 } from "../../../../../../src/renderer/src/agent/context/attachments";
+
+it("offers only authorized sibling folders and keeps same-named file references distinct", () => {
+  const current: LocalProject = {
+    id: "current", workspaceId: "project", folderPosition: 0, name: "web",
+    authorized: true, favorite: false, lastOpenedAt: 1, kind: "folder",
+  };
+  const api = { ...current, id: "api", name: "api", folderPosition: 1 };
+  const docs = { ...current, id: "docs", name: "docs", folderPosition: 2 };
+  const list = [
+    current, docs, api,
+    { ...current, id: "hidden", authorized: false },
+    { ...current, id: "foreign", workspaceId: "other" },
+    { ...current, id: "isolated", projectless: true as const },
+  ];
+  expect(linkedFolders(current, list)).toEqual([api, docs]);
+  expect(linkedFolders({ ...current, authorized: false }, list)).toEqual([]);
+  expect(linkedFolders({ ...current, projectless: true }, list)).toEqual([]);
+  expect(linkedFolders({ ...current, workspaceId: undefined }, list)).toEqual([]);
+  const file = { kind: "file" as const, path: "index.ts" };
+  const sibling = { ...file, folderId: api.id };
+  expect(sameReference(file, sibling)).toBe(false);
+  expect(sameReference(sibling, { ...file, folderId: docs.id })).toBe(false);
+  expect(sameReference(sibling, { ...sibling })).toBe(true);
+  expect(sameReference(file, { ...file })).toBe(true);
+});
 
 it("reads UTF-8 text only and refuses hidden credentials, malformed images and binary payloads", async () => {
   expect(

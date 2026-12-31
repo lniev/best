@@ -1,4 +1,4 @@
-import type { BrowserAction, LocalAgentInfo, LocalAgentUsage, LocalTask } from '@best/contracts'
+import type { BrowserAction, LocalAgentInfo, LocalAgentUsage, LocalQuestion, LocalQuestionAnswer, LocalTask } from '@best/contracts'
 
 export type AgentEventKind = LocalTask['events'][number]['kind']
 export type AgentActivity = NonNullable<LocalTask['events'][number]['activity']>
@@ -11,6 +11,16 @@ export type AgentFileEdit = {
   before?: string | null
   after?: string | null
   patch?: string
+}
+/** Ephemeral execution hints. A command is never proof that a file changed. */
+export type AgentCommand = {
+  id: string
+  /** prepare may capture a before-image but never establishes execution. */
+  phase: 'prepare' | 'start' | 'done' | 'failed' | 'cancelled'
+  command?: string
+  cwd?: string
+  paths?: string[]
+  startedAtMs?: number
 }
 /** Transient provider request. Never accept an approval scope from the renderer. */
 export type AgentApproval = {
@@ -50,7 +60,7 @@ export interface AgentTurn {
   readonly signal: AbortSignal
   /** Bound only by the desktop main process after the browser grants control to this turn. */
   readonly browser?: {
-    execute(action: BrowserAction): Promise<string | { text: string; image: { data: string; mimeType: string } }>
+    execute(action: BrowserAction, requestSignal?: AbortSignal): Promise<string | { text: string; image: { data: string; mimeType: string } }>
     dispose?(): void
     mcp?: AgentMcp
   }
@@ -74,6 +84,7 @@ export interface AgentTurn {
   emit(kind: AgentEventKind, text: string, activity?: AgentActivity): void
   /** CLI initialization can overlap the host checkpoint. Wait only before sending the prompt. */
   readonly filesReady?: Promise<void>
+  command?(event: AgentCommand): void
   fileEdit?(edit: AgentFileEdit): void
   /** Records raw base64 image data (without a data URL prefix) viewed during the turn. */
   recordImages?(images: ReadonlyArray<{ data: string; mimeType: string }>, source?: 'generated'): void
@@ -81,6 +92,8 @@ export interface AgentTurn {
   recordImagePath?(path: string, source?: 'generated'): void
   turnDiff?(diff: string): void
   approve(title: string, detail: string, scope?: AgentApproval): Promise<boolean>
+  /** A live clarification always needs an explicit response, regardless of tool grants. */
+  askUser?(questions: LocalQuestion[], signal: AbortSignal): Promise<LocalQuestionAnswer[] | null>
 }
 
 // A single turn owns all provider resources until run settles. Its handle,

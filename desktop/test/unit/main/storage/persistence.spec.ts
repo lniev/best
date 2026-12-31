@@ -16,12 +16,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
+import { HistoryBusyError } from '../../../../src/main/agent/errors'
+import { sqliteBusy } from '../../../../src/main/storage/sqlite'
 import { TaskJournal } from '../../../../src/main/storage/task-journal'
 import { LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
-import { LOCAL_PROFILE_SCOPE } from '../../../../src/main/storage/private-profile'
+import { projectTaskMessages } from '../../../../src/shared/task-parts'
+import { LOCAL_PROFILE_SCOPE, openPrivateProfile } from '../../../../src/main/storage/private-profile'
 import type { HostAdapter } from '../../../../src/main/agent/registry'
 import {
   openPersistence,
+  openProfilePersistence,
   type Persistence,
   type StoredKnowledge,
   type StoredState,
@@ -225,10 +229,19 @@ local('extends an existing v1 index without changing historical task or native h
   expect(reopened.load().agentPreferences?.paths.codex).toBe('/private/local/codex')
 })
 
+it('only classifies native SQLite BUSY and LOCKED codes, including their extended forms', () => {
+  const sqlite = (errcode: number) => Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode })
+  for (const code of [5, 6, 261, 262, 517, 773]) expect(sqliteBusy(sqlite(code))).toBe(true)
+  for (const code of [1, 8, 10, 11, 14, 26, -251, 5.5]) expect(sqliteBusy(sqlite(code))).toBe(false)
+  expect(sqliteBusy(new Error('database is locked'))).toBe(false)
+  expect(sqliteBusy(Object.assign(new Error(), { code: 'EACCES', errcode: 5 }))).toBe(false)
+  expect(sqliteBusy({ code: 'ERR_SQLITE_ERROR', errcode: 5 })).toBe(false)
+})
+
 local('holds one writer across connections and refuses stale writes after close', () => {
   const { store, open, path } = profile()
   const state = store.load()
-  expect(() => open()).toThrow()
+  expect(() => open()).toThrow(HistoryBusyError)
   const probe = [
     "const db = new (require('node:sqlite').DatabaseSync)(process.argv[1])",
     "try { db.exec('BEGIN IMMEDIATE');process.exitCode=1 } catch (e) { if(e.errcode!==5)throw e }",
@@ -357,6 +370,133 @@ function mediaRows(path: string) {
 function bytes(text: string) {
   return new TextEncoder().encode(text)
 }
+
+function migrationFixture() {
+  const { store, path, root, open } = profile()
+  const incoming = sample(store.load())
+  const [task] = incoming.tasks
+  store.save(incoming)
+  const imageId = randomUUID()
+  const uncached = randomUUID()
+  store.saveExecutionImage!(task.id, imageId, bytes('private original'), bytes('private thumbnail'))
+  task.events = [
+    { seq: 1, kind: 'answer', text: '\uE200visualize\uE202{"path":"chart.html"}\uE201\uE200visualize\uE202{"path":"missing.html"}\uE201' },
+    { seq: 2, kind: 'progress', text: '查看图像', executionImageIds: [imageId] },
+    { seq: 3, kind: 'progress', text: '已生成图片', executionImageIds: [imageId, uncached] },
+  ]
+  task.partsVersion = 1
+  task.partMessages = projectTaskMessages(task)
+  const html = '<h1>private frozen preview</h1>'
+  store.save(incoming, [{ taskId: task.id, index: 0, html }])
+  // A read-only backup is never cleaned up as a live account would be.
+  store.saveExecutionImage!(task.id, randomUUID(), bytes('staged'), bytes('orphan'))
+  store.close()
+  const source = () => {
+    const backup = openProfilePersistence(openPrivateProfile(root, 'https://api.example.test', 1), true)
+    stores.add(backup)
+    return backup
+  }
+  const target = open(2)
+  const prior = sample(target.load())
+  target.save(prior)
+  const imported = { ...task, projectId: prior.projects[0].id }
+  const merged = {
+    ...prior,
+    tasks: [...prior.tasks, imported],
+    handles: [...prior.handles, ...incoming.handles],
+    migratedProfiles: [incoming.device.deviceId],
+  }
+  return { source, path, html, task, imageId, uncached, target, prior, merged, reopen: () => open(2) }
+}
+
+local('atomically re-encrypts only referenced assets across profiles and preserves the read-only source', () => {
+  const { source, path, task, html, imageId, uncached, target, prior, merged, reopen } = migrationFixture()
+  const old = readFileSync(path)
+  const backup = source()
+  const incoming = backup.load()
+  expect(() => backup.save(incoming)).toThrow()
+  expect(() => backup.saveExecutionImage!(task.id, randomUUID(), bytes('one'), bytes('two'))).toThrow()
+  // An archived destination row with the same image ID still owns its own bytes.
+  const existing = prior.tasks[0]
+  target.saveExecutionImage!(existing.id, imageId, bytes('existing original'), bytes('existing thumbnail'))
+  existing.events[0].executionImageIds = [imageId]
+  prior.archives = [{ conversationId: existing.conversationId, archivedAt: 2 }]
+  target.save(prior)
+  Object.assign(merged, { archives: prior.archives })
+  const assets = { source: backup, tasks: incoming.tasks }
+  const destination = join(target.directory!, 'history.sqlite')
+  target.save(merged, [], assets)
+  backup.close()
+  expect(readFileSync(path)).toEqual(old)
+  expect(mediaRows(path)).toHaveLength(4)
+  target.close()
+  const first = rows(destination)
+  const original = rows(path)
+  expect(mediaRows(destination)).toHaveLength(4)
+  expect([...first.keys()].filter(key => key.startsWith('pv:'))).toHaveLength(1)
+  for (const [key, value] of first) {
+    if (key.startsWith('im:') || key.startsWith('pv:')) expect(value).not.toBe(original.get(key))
+  }
+  const restored = reopen()
+  expect(restored.load()).toEqual(merged)
+  expect(restored.readPreview!(task.id, 0)).toBe(html)
+  expect(restored.readPreview!(task.id, 1)).toBeUndefined()
+  expect(restored.readExecutionImage!(task.id, imageId, 'original')).toEqual(bytes('private original'))
+  expect(restored.readExecutionImage!(task.id, imageId, 'thumbnail')).toEqual(bytes('private thumbnail'))
+  expect(restored.readExecutionImage!(task.id, uncached, 'original')).toBeUndefined()
+  expect(restored.readExecutionImage!(existing.id, imageId, 'original')).toEqual(bytes('existing original'))
+  // A retry with identical references needs no access to the old account.
+  restored.save(merged, [], assets)
+  restored.close()
+  expect(rows(destination)).toEqual(first)
+})
+
+local('rolls back preview, images and marker together after a late import error, allowing a clean retry', () => {
+  const { source, target, prior, merged, task, imageId, uncached, html } = migrationFixture()
+  const backup = source()
+  const broken: Persistence = {
+    ...backup,
+    readExecutionImage(...args) {
+      if (args[1] === uncached) throw new Error('private error')
+      return backup.readExecutionImage!(...args)
+    },
+  }
+  expect(() => target.save(merged, [], { source: broken, tasks: [task] })).toThrow('本机历史存储不可用')
+  expect(target.load()).toEqual(prior)
+  expect(target.readPreview!(task.id, 0)).toBeUndefined()
+  expect(target.readExecutionImage!(task.id, imageId, 'original')).toBeUndefined()
+  target.save(merged, [], { source: backup, tasks: [task] })
+  expect(target.load()).toEqual(merged)
+  expect(target.readPreview!(task.id, 0)).toBe(html)
+  expect(target.readExecutionImage!(task.id, imageId, 'original')).toEqual(bytes('private original'))
+})
+
+local.each([
+  "UPDATE records SET body=zeroblob(8) WHERE id GLOB 'pv:*'",
+  "UPDATE records SET body=zeroblob(length(body)) WHERE id GLOB 'im:*:o'",
+  "DELETE FROM records WHERE id GLOB 'im:*:t'",
+])('rejects malformed or partly missing stored assets during migration (%s)', (sql) => {
+  const { source, target, prior, merged, task, path } = migrationFixture()
+  const db = new DatabaseSync(path)
+  try {
+    db.exec(sql)
+  } finally {
+    db.close()
+  }
+  const backup = source()
+  expect(() => target.save(merged, [], { source: backup, tasks: [task] })).toThrow()
+  expect(target.load()).toEqual(prior)
+})
+
+local('does not accept a migration window that omits existing target tasks or exceeds the history limit', () => {
+  const { source, target, prior, merged, task } = migrationFixture()
+  const assets = { source: source(), tasks: [task] }
+  const incomplete = { ...merged, handles: [], activeConversationId: undefined, tasks: merged.tasks.slice(1) }
+  expect(() => target.save(incomplete, [], assets)).toThrow()
+  const tasks = [...merged.tasks, ...Array.from({ length: 999 }, () => ({ ...prior.tasks[0], id: randomUUID() }))]
+  expect(() => target.save({ ...merged, tasks }, [], assets)).toThrow()
+  expect(target.load()).toEqual(prior)
+})
 
 local('encrypts execution images, reads both variants after restart and prunes them with their refs', () => {
   const { store, open, path } = profile()

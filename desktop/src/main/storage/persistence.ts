@@ -14,13 +14,15 @@ import {
   localTaskSchema,
   type ExecutionImageVariant,
 } from '@best/contracts'
-import { AgentError, ensure } from '../agent/errors'
+import { AgentError, ensure, HistoryBusyError } from '../agent/errors'
 import { savedAgentPermissionSchema } from '../permissions/project-grants'
+import { mergeWorkspaces, workspaceNameSchema } from '../projects/organization'
 import { validateBranches } from '../tasks/conversation-branches'
 import { turnMemorySchema } from '../tasks/turn-memory'
+import { migrateProjectOrganization } from './device-history'
 import { imagePrefix, openExecutionImages } from './execution-images'
 import { openPrivateProfile } from './private-profile'
-import { openSqlite, transaction } from './sqlite'
+import { openSqlite, sqliteBusy, transaction } from './sqlite'
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const id = localTaskSchema.shape.id
@@ -52,6 +54,10 @@ const project = localProjectSchema.omit({
   isLinkedWorktree: true,
   parentProjectId: true,
   pluginGrants: true,
+  workspaceId: true,
+  workspaceName: true,
+  position: true,
+  folderPosition: true,
 }).extend({
   root: absolutePath,
   identity: directoryId,
@@ -79,6 +85,13 @@ const project = localProjectSchema.omit({
       adminIdentity: directoryId,
     })
     .optional(),
+})
+// Directory IDs remain the keys of grants and conversations. This ordered
+// membership is device metadata, independent of those IDs and capabilities.
+const workspace = z.strictObject({
+  id,
+  name: workspaceNameSchema.optional(),
+  folderIds: z.array(id).min(1).max(100),
 })
 const handle = z.strictObject({
   conversationId: id,
@@ -144,6 +157,18 @@ const backendRecord = z.strictObject({
 // independent of history. Optional in the encrypted v1 index for existing profiles.
 const stateSchema = z.strictObject({
   device: z.strictObject({ deviceId: id, deviceSecret: hash }),
+  // A preview copied while the previous desktop still owned the source.
+  // It cannot accept edits before the final, exclusively locked import.
+  stagedDeviceCopy: z.literal(true).optional(),
+  migratedProfiles: z.array(id).optional(),
+  // A copy taken while a previous desktop version was still running may
+  // receive additional turns before its first handover to this version.
+  pendingImports: z.array(z.strictObject({
+    profileId: id,
+    projects: z.array(id).max(101),
+    tasks: z.array(id).max(1000),
+    branches: z.array(id).max(1000),
+  })).optional(),
   agentPreferences: preferences.optional(),
   computerUseEnabled: z.boolean().optional(),
   computerUseCloudEnabled: z.boolean().optional(),
@@ -156,7 +181,8 @@ const stateSchema = z.strictObject({
   layout: localSnapshotSchema.shape.layout,
   activeProjectId: id.optional(),
   activeConversationId: id.optional(),
-  projects: z.array(project).max(100),
+  projects: z.array(project).max(101),
+  workspaces: z.array(workspace).max(100).optional(),
   tasks: z.array(localTaskSchema).max(1000),
   turnMemories: z.array(turnMemorySchema).max(1000).optional(),
   handles: z.array(handle).max(1000),
@@ -172,7 +198,7 @@ const ref = z.tuple([hash, hash])
 const indexSchema = stateSchema.extend({
   modelCatalogs: ref.optional(),
   knowledge: ref.optional(),
-  projects: z.array(ref).max(100),
+  projects: z.array(ref).max(101),
   tasks: z.array(ref).max(1000),
   turnMemories: ref.optional(),
   handles: z.array(ref).max(1000),
@@ -180,15 +206,21 @@ const indexSchema = stateSchema.extend({
   backendPlugins: ref.optional(),
 })
 export type StoredProject = z.infer<typeof project>
+export type StoredWorkspace = z.infer<typeof workspace>
 export type StoredHandle = z.infer<typeof handle>
 export type StoredState = z.infer<typeof stateSchema>
 export type PreviewSnapshot = { taskId: string; index: number; html: string }
+type AssetImport = { source: Persistence; tasks: StoredState['tasks'] }
+type ImportScope = { source: Persistence; taskIds: Set<string> }
 export type Persistence = {
+  // Only the history worker consumes the authenticated, committed row hashes.
+  taskDigest?(taskId: string): string | undefined
   load(): StoredState
-  save(state: StoredState, previews?: PreviewSnapshot[]): void
-  readPreview?(taskId: string, index: number): string | undefined
+  save(state: StoredState, previews?: PreviewSnapshot[], assets?: AssetImport): void
+  // Strict reads distinguish an uncached asset from an unreadable stored one.
+  readPreview?(taskId: string, index: number, strict?: boolean): string | undefined
   saveExecutionImage?(taskId: string, id: string, original: Uint8Array, thumbnail: Uint8Array): void
-  readExecutionImage?(taskId: string, id: string, variant: ExecutionImageVariant): Uint8Array | undefined
+  readExecutionImage?(taskId: string, id: string, variant: ExecutionImageVariant, strict?: boolean): Uint8Array | undefined
   // Fire-and-forget checkpoint of the active task rows; the worker merges them
   // into its last committed state. Returns immediately.
   saveStreaming?(tasks: readonly StoredState['tasks'][number][], onFailure: () => void): void
@@ -203,6 +235,21 @@ function validate(input: unknown) {
   const projects = new Set(state.projects.map((p) => p.id))
   ensure(projects.size === state.projects.length)
   ensure(new Set(state.projects.map((p) => p.root)).size === projects.size)
+  const folders = new Set(state.projects.filter(p => !p.projectless).map(p => p.id))
+  ensure(folders.size <= 100 && projects.size - folders.size <= 1)
+  for (const item of state.projects) {
+    if (item.projectless) ensure(item.kind === 'folder' && !item.worktree && !item.rememberAccess &&
+      !item.pluginGrants?.length && !item.automationGrants?.length)
+  }
+  if (state.workspaces) {
+    const seen = new Set<string>()
+    for (const group of state.workspaces) {
+      ensure(!seen.has(group.id))
+      seen.add(group.id)
+      for (const folderId of group.folderIds) ensure(folders.delete(folderId))
+    }
+    ensure(folders.size === 0)
+  }
   ensure(!state.activeProjectId || projects.has(state.activeProjectId))
   const conversations = new Map<string, StoredState['tasks'][number]>()
   const ids = new Set<string>()
@@ -212,6 +259,12 @@ function validate(input: unknown) {
     ensure(task.events.length <= 2050 && task.events.every((event, i) => event.seq === i + 1))
     ensure(task.changes.every((change) => !change.canUndo))
     const prior = conversations.get(task.conversationId)
+    if (task.backgroundOf) {
+      const parent = state.tasks.find(t => t.id === task.backgroundOf)
+      ensure(parent && parent !== task && ids.has(parent.id) && parent.status === 'completed' &&
+        !parent.compact && parent.projectId === task.projectId && parent.conversationId === task.conversationId &&
+        parent.agentId === task.agentId && task.agentId === 'kimi')
+    }
     // A conversation stays on its project, and local/native tasks do not mix.
     // Native handles are independent per agent; the selected model belongs to
     // each individual turn, including queued requests.
@@ -249,7 +302,7 @@ function validate(input: unknown) {
     const projectId = task?.projectId ?? branch?.projectId
     ensure(!state.activeProjectId || projectId === state.activeProjectId)
   }
-  const combos = new Set(state.tasks.map((task) => task.conversationId + '/' + task.agentId))
+  const combos = new Set(state.tasks.filter(t => !t.relocated).map(t => t.conversationId + '/' + t.agentId))
   const bound = new Set<string>()
   for (const item of state.handles) {
     const combo = item.conversationId + '/' + item.agentId
@@ -258,7 +311,7 @@ function validate(input: unknown) {
       ensure(item.agentId === 'codex')
       const turns = new Set<string>()
       for (const [taskId, turnId] of Object.entries(item.codexTurns ?? {})) {
-        ensure(!turns.has(turnId) && state.tasks.some(t => t.id === taskId &&
+        ensure(!turns.has(turnId) && state.tasks.some(t => t.id === taskId && !t.relocated &&
           t.conversationId === item.conversationId && t.agentId === 'codex'))
         turns.add(turnId)
       }
@@ -332,18 +385,20 @@ function validate(input: unknown) {
 const maxRow = 48 * 1024 * 1024
 const maxTotal = 256 * 1024 * 1024
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
-const unavailable = () => new AgentError('本机历史存储不可用，请检查目录权限、版本与其他运行实例')
+const unavailable = (error?: unknown) => error instanceof HistoryBusyError || sqliteBusy(error)
+  ? new HistoryBusyError()
+  : new AgentError('本机历史存储不可用，请检查目录权限、版本与其他运行实例')
 
 const previewKey = (taskId: string, index: number) => 'pv:' + digest(taskId + '/' + index)
 const previewBytes = 1024 * 1024
 function collectPreviews(state: StoredState) {
-  const keys = new Set<string>()
+  const keys = new Map<string, { taskId: string; index: number }>()
   for (const task of state.tasks) {
     if (task.status !== 'completed' || task.partsVersion !== 1) continue
     for (const message of task.partMessages ?? []) {
       for (const part of message.parts) {
         if (part.type === 'visualization' && part.artifactId === task.id + ':html:' + part.index)
-          keys.add(previewKey(task.id, part.index))
+          keys.set(previewKey(task.id, part.index), { taskId: task.id, index: part.index })
       }
     }
   }
@@ -361,7 +416,28 @@ function collectImageRefs(state: StoredState, previous?: ReadonlyMap<string, str
   return refs
 }
 
-function records(db: DatabaseSync, profile: ReturnType<typeof openPrivateProfile>) {
+function importImages(
+  images: ReturnType<typeof openExecutionImages>,
+  refs: ReadonlyMap<string, string>,
+  { source, taskIds }: ImportScope,
+  previous?: ReadonlyMap<string, string>,
+  staged?: ReadonlyMap<string, unknown>,
+) {
+  const insert = images.beginBatch()
+  for (const key of refs.keys()) {
+    if (previous?.has(key) || staged?.has(key)) continue
+    const [taskId, imageId] = key.split('/')
+    if (!taskIds.has(taskId)) continue
+    ensure(source.readExecutionImage)
+    const original = source.readExecutionImage(taskId, imageId, 'original', true)
+    const thumbnail = source.readExecutionImage(taskId, imageId, 'thumbnail', true)
+    if (!original && !thumbnail) continue
+    ensure(original && thumbnail)
+    insert(taskId, imageId, original, thumbnail)
+  }
+}
+
+export function recordCipher(profile: ReturnType<typeof openPrivateProfile>) {
   const { key, owner } = profile
   const aad = (row: string) => Buffer.from(owner + '/1/' + row)
   function seal(row: string, json: string) {
@@ -378,14 +454,39 @@ function records(db: DatabaseSync, profile: ReturnType<typeof openPrivateProfile
     return Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]).toString('utf8')
   }
 
+  return { seal, unseal }
+}
+
+function records(db: DatabaseSync, profile: ReturnType<typeof openPrivateProfile>) {
+  const { seal, unseal } = recordCipher(profile)
   // Preview bodies never enter a task snapshot, stream checkpoint or renderer
   // IPC. Adopt them in the same commit as the task and delete with the task.
-  function updatePreviews(before: Set<string>, after: Set<string>, previews: PreviewSnapshot[]) {
+  function updatePreviews(
+    before: ReturnType<typeof collectPreviews>,
+    after: ReturnType<typeof collectPreviews>,
+    previews: PreviewSnapshot[],
+    importing?: ImportScope,
+  ) {
     const remove = db.prepare('DELETE FROM records WHERE id=?')
-    for (const row of before) if (!after.has(row)) remove.run(row)
-    if (!previews.length) return
+    for (const row of before.keys()) if (!after.has(row)) remove.run(row)
+    if (!previews.length && !importing) return
     const insert = db.prepare('INSERT INTO records(id,body) VALUES(?,?) ON CONFLICT(id) DO NOTHING')
     let used = Number(db.prepare("SELECT coalesce(sum(length(body)),0) AS size FROM records WHERE id GLOB 'pv:*'").get()?.size)
+    if (importing) {
+      // Ordinary preview generation is best-effort. Migration must commit
+      // every existing snapshot or roll back the entire profile merge.
+      const { source, taskIds } = importing
+      for (const [row, { taskId, index }] of after) {
+        if (before.has(row) || !taskIds.has(taskId)) continue
+        ensure(source.readPreview)
+        const html = source.readPreview(taskId, index, true)
+        if (html === undefined) continue
+        ensure(html && Buffer.byteLength(html) <= previewBytes)
+        const sealed = seal(row, html)
+        ensure(used + sealed.length <= maxTotal && insert.run(row, sealed).changes === 1)
+        used += sealed.length
+      }
+    }
     for (const { taskId, index, html } of previews) {
       const row = previewKey(taskId, index)
       if (!after.has(row) || before.has(row) || !html || Buffer.byteLength(html) > previewBytes) continue
@@ -396,9 +497,11 @@ function records(db: DatabaseSync, profile: ReturnType<typeof openPrivateProfile
   }
 
   function preview(row: string) {
-    const data = db.prepare('SELECT body FROM records WHERE id=? AND length(body) BETWEEN 29 AND ?')
-      .get(row, previewBytes + 28)?.body
-    return data instanceof Uint8Array ? unseal(row, data) : undefined
+    const stored = db.prepare('SELECT CASE WHEN length(body) BETWEEN 29 AND ? THEN body END AS body FROM records WHERE id=?')
+      .get(previewBytes + 28, row)
+    if (!stored) return undefined
+    ensure(stored.body instanceof Uint8Array)
+    return unseal(row, stored.body)
   }
 
   // The authenticated index covers order and membership as well as per-row
@@ -408,8 +511,8 @@ function records(db: DatabaseSync, profile: ReturnType<typeof openPrivateProfile
       .prepare("SELECT count(*) AS count, sum(length(body)) AS size FROM records WHERE id NOT GLOB 'im:*' AND id NOT GLOB 'pv:*'")
       .get()
     // Row budget: index (1) + models (1) + branches (1) + backend plugins (1)
-    // + knowledge (1) + turn memories (1) + projects (100) + tasks (1000) + handles (1000).
-    ensure(totals && Number(totals.count) <= 2106 && Number(totals.size) <= maxTotal)
+    // + knowledge (1) + turn memories (1) + folders (100 + projectless) + tasks (1000) + handles (1000).
+    ensure(totals && Number(totals.count) <= 2107 && Number(totals.size) <= maxTotal)
     const select = db.prepare('SELECT body FROM records WHERE id=? AND length(body) BETWEEN 29 AND ?')
     const hashes = new Map<string, string>()
     function get(row: string, expected?: string) {
@@ -474,14 +577,55 @@ function records(db: DatabaseSync, profile: ReturnType<typeof openPrivateProfile
   return { read, write, updatePreviews, preview }
 }
 
-export function openPersistence(root: string, api: string, userId: number): Persistence {
+export function openPersistence(root: string, api: string, userId: number, beforeWrite?: () => void): Persistence {
   let files: ReturnType<typeof openPrivateProfile>
-  let connection: DatabaseSync | undefined
   try {
-    files = openPrivateProfile(root, api, userId)
-  } catch {
-    throw unavailable()
+    files = openPrivateProfile(root, api, userId, beforeWrite)
+  } catch (error) {
+    throw unavailable(error)
   }
+  return initialize(files, { beforePrune: beforeWrite })
+}
+
+// An offline upgrade may also operate on a staged device copy. Preserve the
+// handover flag: only opening the live source can finalize that copy.
+export function upgradeProjectIndex(files: ReturnType<typeof openPrivateProfile>) {
+  ensure(!files.fresh)
+  const db = openSqlite(files)
+  try {
+    return transaction(db, files, 'open', () => {
+      const rows = records(db, files)
+      const { state, hashes } = rows.read()
+      const next = migrateProjectOrganization(state)
+      if (next === state) return false
+      rows.write(validate(next), hashes)
+      return true
+    })
+  } finally {
+    db.close()
+  }
+}
+
+export function openProfilePersistence(
+  files: ReturnType<typeof openPrivateProfile>,
+  readOnly = false,
+  seed?: Persistence,
+  finishStaging?: () => Persistence,
+): Persistence {
+  return initialize(files, { readOnly, seed, finishStaging })
+}
+
+function initialize(
+  files: ReturnType<typeof openPrivateProfile>,
+  options: {
+    readOnly?: boolean
+    seed?: Persistence
+    finishStaging?: () => Persistence
+    beforePrune?: () => void
+  },
+): Persistence {
+  const { readOnly = false, seed, finishStaging, beforePrune } = options
+  let connection: DatabaseSync | undefined
   let closed = false
   function close() {
     if (closed) return
@@ -493,30 +637,63 @@ export function openPersistence(root: string, api: string, userId: number): Pers
     }
   }
   try {
-    const db = openSqlite(files)
+    ensure(!readOnly || !files.fresh)
+    ensure(!seed || files.fresh)
+    const db = openSqlite(files, readOnly)
     connection = db
     const rows = records(db, files)
-    const initial = transaction(db, files, 'open', () => {
-      if (!files.fresh) return rows.read()
-      const state: StoredState = {
+    const initial = transaction(db, files, readOnly ? 'read' : 'open', () => {
+      const images = openExecutionImages(db, files)
+      const previous = files.fresh ? undefined : rows.read()
+      if (previous && (readOnly || !previous.state.stagedDeviceCopy)) return { ...previous, images }
+      const source = previous ? finishStaging?.() : seed
+      ensure(!previous || source)
+      // Install the device identity and re-encrypt its assets in the same
+      // transaction as the schema. Never commit a temporary empty history.
+      const state: StoredState = source ? validate(source.load()) : {
         device: { deviceId: randomUUID(), deviceSecret: randomBytes(32).toString('hex') },
         projects: [],
         tasks: [],
         handles: [],
       }
-      return { hashes: rows.write(state, new Map()), state }
+      if (previous) {
+        // A staged copy has no independent writes. Include edits, additions,
+        // removals and late assets from the original in this one transaction.
+        ensure(!state.stagedDeviceCopy && state.device.deviceId === previous.state.device.deviceId &&
+          state.device.deviceSecret === previous.state.device.deviceSecret)
+        if (previous.state.workspaces && !state.workspaces) {
+          const keep = new Set(state.projects.map(item => item.id))
+          const groups = previous.state.workspaces
+            .map(group => ({ ...group, folderIds: group.folderIds.filter(id => keep.has(id)) }))
+            .filter(group => group.folderIds.length)
+          state.workspaces = mergeWorkspaces(state.projects, groups, undefined, new Map())
+        }
+        db.exec("DELETE FROM records WHERE id GLOB 'pv:*' OR id GLOB 'im:*'")
+      }
+      if (source) {
+        const scope = { source, taskIds: new Set(state.tasks.map(task => task.id)) }
+        rows.updatePreviews(new Map(), collectPreviews(state), [], scope)
+        importImages(images, collectImageRefs(state), scope)
+      }
+      return { hashes: rows.write(state, previous?.hashes ?? new Map()), state, images }
     })
-    const images = openExecutionImages(db, files)
+    const { images } = initial
     let imageRefs = collectImageRefs(initial.state)
     let previewRefs = collectPreviews(initial.state)
     // Images saved before their event is persisted; the next save adopts or drops them.
     const staged = new Map<string, { taskId: string; prefix: string }>()
-    if (!files.fresh) transaction(db, files, 'write', () => images.prune(new Set(imageRefs.values())))
+    if (!readOnly && !files.fresh) {
+      beforePrune?.()
+      transaction(db, files, 'write', () => images.prune(new Set(imageRefs.values())))
+    }
     const { deviceId, deviceSecret } = initial.state.device
+    const writable = !readOnly && !initial.state.stagedDeviceCopy
+    let taskCount = initial.state.tasks.length
     let hashes = initial.hashes
     let opened: StoredState | undefined = initial.state
     return {
       directory: dirname(files.path),
+      taskDigest: taskId => hashes.get(digest('task/' + taskId)),
       load() {
         try {
           ensure(!closed)
@@ -528,15 +705,25 @@ export function openPersistence(root: string, api: string, userId: number): Pers
             return state
           }
           return transaction(db, files, 'read', rows.read).state
-        } catch {
-          throw unavailable()
+        } catch (error) {
+          throw unavailable(error)
         }
       },
-      save(input, previews = []) {
+      save(input, previews = [], assets) {
         try {
-          ensure(!closed)
+          ensure(!closed && writable && !input.stagedDeviceCopy)
           const state = validate(input)
           ensure(state.device.deviceId === deviceId && state.device.deviceSecret === deviceSecret)
+          let importing: ImportScope | undefined
+          if (assets) {
+            // A renderer window may contain only part of the stored history.
+            // Check the complete committed set, including hidden conversations.
+            const merged = new Set(state.tasks.map(task => task.id))
+            let retained = 0
+            for (const id of merged) if (hashes.has(digest('task/' + id))) retained++
+            ensure(retained === taskCount && assets.tasks.every(task => merged.has(task.id)))
+            importing = { source: assets.source, taskIds: new Set(assets.tasks.map(task => task.id)) }
+          }
           const next = collectImageRefs(state, imageRefs)
           const nextPreviews = collectPreviews(state)
           let stagedNext: typeof staged | undefined
@@ -549,13 +736,15 @@ export function openPersistence(root: string, api: string, userId: number): Pers
             }
           }
           hashes = transaction(db, files, 'write', () => {
-            rows.updatePreviews(previewRefs, nextPreviews, previews)
+            rows.updatePreviews(previewRefs, nextPreviews, previews, importing)
             for (const [ref, prefix] of imageRefs) if (!next.has(ref)) images.drop(prefix)
             if (stagedNext)
               for (const [key, entry] of staged)
                 if (!stagedNext.has(key) && !next.has(key)) images.drop(entry.prefix)
+            if (importing) importImages(images, next, importing, imageRefs, staged)
             return rows.write(state, hashes)
           })
+          taskCount = state.tasks.length
           imageRefs = next
           previewRefs = nextPreviews
           if (stagedNext) {
@@ -563,22 +752,24 @@ export function openPersistence(root: string, api: string, userId: number): Pers
             for (const [key, entry] of stagedNext) staged.set(key, entry)
           }
           opened = undefined
-        } catch {
-          throw unavailable()
+        } catch (error) {
+          throw unavailable(error)
         }
       },
-      readPreview(taskId, index) {
+      readPreview(taskId, index, strict = false) {
         try {
+          ensure(!closed)
           const row = previewKey(taskId, index)
-          if (closed || !previewRefs.has(row)) return undefined
+          if (!previewRefs.has(row)) return undefined
           return transaction(db, files, 'read', () => rows.preview(row))
-        } catch {
+        } catch (error) {
+          if (strict) throw unavailable(error)
           return undefined
         }
       },
       saveExecutionImage(taskId, id, original, thumbnail) {
         try {
-          ensure(!closed)
+          ensure(!closed && writable)
           ensure(hashes.has(digest('task/' + taskId)))
           images.save(taskId, id, original, thumbnail)
           staged.set(taskId + '/' + id, { taskId, prefix: imagePrefix(taskId, id) })
@@ -587,19 +778,20 @@ export function openPersistence(root: string, api: string, userId: number): Pers
           throw unavailable()
         }
       },
-      readExecutionImage(taskId, id, variant) {
+      readExecutionImage(taskId, id, variant, strict = false) {
         try {
           ensure(!closed)
           if (!imageRefs.has(taskId + '/' + id)) return undefined
           return transaction(db, files, 'read', () => images.read(taskId, id, variant))
-        } catch {
+        } catch (error) {
+          if (strict) throw unavailable(error)
           return undefined
         }
       },
       close,
     }
-  } catch {
+  } catch (error) {
     close()
-    throw unavailable()
+    throw unavailable(error)
   }
 }

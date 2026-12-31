@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 function fixture() {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), 'best-writer-'))
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'everon-writer-'))
   roots.push(root)
   const home = join(root, '.codex')
   const threadId = randomUUID()

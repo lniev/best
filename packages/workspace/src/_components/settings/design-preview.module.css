@@ -135,7 +135,7 @@
   margin: auto;
   font: var(--ev-type-chat);
 }
-.statusRow span,
+.statusRow > span,
 .actions span,
 .warning {
   display: flex;
@@ -190,7 +190,6 @@
 .danger { color: var(--ev-danger); }
 .warning { color: var(--ev-warning); }
 .success { color: var(--ev-success); }
-.progress { color: var(--ev-progress); }
 .reference {
   padding: var(--ev-space-6);
 }

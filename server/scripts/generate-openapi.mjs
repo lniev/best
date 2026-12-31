@@ -16,7 +16,7 @@ const app = await NestFactory.create(ApiModule, {
 try {
   app.setGlobalPrefix(API_PREFIX);
   const config = new DocumentBuilder()
-    .setTitle('Best API')
+    .setTitle('Everon API')
     .setVersion('1.0')
     .addCookieAuth('best_refresh')
     .addBearerAuth()

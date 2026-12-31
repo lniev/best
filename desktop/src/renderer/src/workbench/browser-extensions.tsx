@@ -39,7 +39,11 @@ export function isStoreDetailUrl(value: string): boolean {
 }
 
 const sourceLabel = (source: Extension["source"]) =>
-  source === "store" ? "网上应用店" : "本机文件夹";
+  source === "store"
+    ? "网上应用店"
+    : source === "imported"
+      ? "其他浏览器配置"
+      : "本机文件夹";
 
 type BrowserState = Awaited<ReturnType<LocalAgentBridge["browser"]>>;
 

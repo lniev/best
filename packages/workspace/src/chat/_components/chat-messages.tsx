@@ -13,12 +13,12 @@ import {
 import type { ChatMessage } from "@best/contracts";
 import { MessageFind } from "./message-find";
 import { MessageNotice, MessageParts } from "./message-parts";
-import { ChatQuestion, CloudReply, CopyReply, ReplyBody } from "./message-view";
+import { ChatQuestion, CloudReply, CopyReply, ReplyBody, ReplyProgress } from "./message-view";
 import { useCloudViewer } from "../_hooks/use-cloud-viewer";
 import { inlineCloudParts, inlineCloudSubagents } from "../_lib/cloud-subagents";
 import { inProgress, type SubagentItem } from "../_lib/subagent-activity";
 import { SubagentActivity } from "./subagent-activity";
-import { answerBlocks } from "../_lib/activity-groups";
+import { answerBlocks, currentActivityGroup } from "../_lib/activity-groups";
 import type { ChatViewProps } from "../_lib/chat-view";
 import { cloudRailTurns } from "../_lib/rail-turns";
 import { useChatPluginTasks } from "../../_components/plugin-workspace/task-context";
@@ -109,16 +109,10 @@ function Answer({
   const blocks = retryQuestion ? [] : answerBlocks(message, confirmation, false, anchor);
   const activity = new Map(blocks.flatMap((block) =>
     block.type === "activity-group" ? [[block.id, block] as const] : []));
-  const activeGroup =
-    status === "generating"
-      ? blocks.findLast(
-          (block) =>
-            block.type === "activity-group" &&
-            (block.status === "pending" || block.status === "running"),
-        )
-      : undefined;
-  const activityStatus =
-    activeGroup?.type === "activity-group" ? activeGroup.label : undefined;
+  const activeGroup = status === "generating" ? currentActivityGroup(blocks) : undefined;
+  const activityStatus = activeGroup?.label ?? (confirmation && "等待确认");
+  const motion = active && status === "generating" && !confirmation;
+  const tail = parts.at(-1);
   // The inline group announces its own status while children are working.
   const showGenerating = status === "generating" &&
     (!!activityStatus || !subagents?.some(inProgress));
@@ -136,6 +130,7 @@ function Answer({
       status={status}
       generating={showGenerating}
       activity={activityStatus}
+      streamingText={tail?.type === "markdown" ? tail.text : undefined}
       retry={retry && (
         <RetryButton checking={checking} retry={retry} question={retryQuestion} />
       )}
@@ -148,9 +143,9 @@ function Answer({
           markdown: (part) => <ReplyBody content={part.text} status={status} />,
           activity: (items) => {
             if (items[0].id === anchor && subagents)
-              return <SubagentActivity items={subagents} active={active} />;
+              return <SubagentActivity items={subagents} active={active} motion={motion && !activeGroup} />;
             const group = activity.get(items[0].id);
-            return group && <MessageActivity group={group} />;
+            return group && <MessageActivity group={group} motion={motion && group === activeGroup} />;
           },
           image: (_, items) => active && !message.redacted ? (
             <CloudExecutionImages messageId={message.id} ids={items.map((item) => item.artifactId)} />
@@ -299,9 +294,10 @@ export function ChatMessages({
     // The composer already presents the error and its action. Preserve the
     // thread's space so a failed history request doesn't move the input.
     if (error && !loadingMessages && !waiting) return <div className={styles.messageState} aria-hidden />;
+    if (waiting && !loadingMessages) return <div className={styles.messageState}><ReplyProgress /></div>;
     return (
-      <FeedbackState className={styles.messageState} tone={loadingMessages || waiting ? "loading" : "empty"}
-        title={loadingMessages ? "正在加载消息…" : waiting ? "正在发送…" : "还没有消息"} />
+      <FeedbackState className={styles.messageState} tone={loadingMessages ? "loading" : "empty"}
+        title={loadingMessages ? "正在加载消息…" : "还没有消息"} />
     );
   }
 
@@ -426,9 +422,7 @@ export function ChatMessages({
                     )}
                 </MessageScrollerItem>
               ))}
-              {waiting && (
-                <FeedbackState compact tone="loading" title="正在等待回复…" />
-              )}
+              {waiting && <ReplyProgress />}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageFind

@@ -22,12 +22,13 @@ export function openAgentSession(
   profile: string,
   cloud: CloudConnection | undefined,
   options: Omit<ManagerOptions, 'engines' | 'refreshEngines' | 'persistence' | 'terminalServices' | 'pluginTools' | 'cloud'>,
+  sessionsHome?: string,
 ) {
   ensure((options.userId === LOCAL_PROFILE_ID) === !cloud)
   // Keep the previous in-memory lifecycle where POSIX permissions are unavailable.
   const store = process.platform === 'win32'
     ? undefined
-    : openHistoryClient(profile, cloud?.api ?? LOCAL_PROFILE_SCOPE, options.userId)
+    : openHistoryClient(profile, cloud?.api ?? LOCAL_PROFILE_SCOPE, options.userId, undefined, sessionsHome)
   try {
     const persistence = store && { store, state: store.load() }
     const pluginTools = cloud && createPluginTools(cloud.api, cloud.token, persistence?.state.device ?? {

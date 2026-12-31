@@ -16,9 +16,11 @@ const tool = { kind: "tool", name: "时长换算" } as const;
 function renderGroup(
   status: ChatActivity["status"],
   steps: ActivityGroup["steps"],
+  motion = true,
 ) {
   return renderToStaticMarkup(
     createElement(MessageActivity, {
+      motion,
       group: {
         type: "activity-group",
         id: steps[0].id,
@@ -92,7 +94,22 @@ test("terminal-only groups start closed with the last public operation", () => {
   ]);
   const trigger = html.match(/<button[^>]*>.*?<\/button>/s)?.[0] ?? "";
   assert.match(trigger, /aria-expanded="false".*正在执行终端测试/s);
+  assert.match(trigger, /lucide-terminal/);
+  assert.match(trigger, /data-tool-motion/);
   assert.doesNotMatch(trigger, /已执行终端检查/);
+});
+
+test("only the current activity label shimmers, leaving its icon and counts static", () => {
+  const read = { id: "read", label: "读取", activity: { ...tool, name: "读取会话文件", status: "running" } } as const;
+  const search = { id: "search", label: "搜索", activity: { ...tool, name: "搜索会话文件", status: "running" } } as const;
+  const earlier = renderGroup("running", [read], false);
+  assert.match(earlier, /lucide-file-text/);
+  assert.doesNotMatch(earlier, /data-tool-motion|data-everon-spinner/);
+  const current = renderGroup("running", [read, search]);
+  assert.match(current, /lucide-search/);
+  assert.equal(current.match(/data-tool-motion/g)?.length, 1);
+  assert.match(current, /<bdi[^>]*data-tool-motion="">搜索<\/bdi> · 共 2 步/);
+  assert.doesNotMatch(current, /data-everon-spinner/);
 });
 
 test("mixed results mark the failed count, reserving the alert for total failure", () => {
@@ -125,7 +142,8 @@ test("a result awaiting approval remains visible ahead of another running operat
   const trigger = html.match(/<button[^>]*>.*?<\/button>/s)?.[0] ?? "";
   assert.match(html, /data-status="pending"/);
   assert.match(trigger, /等待你确认是否发送给模型，1 步失败，1 步执行中，1 步等待中/);
-  assert.doesNotMatch(trigger, /lucide-loader-circle/);
+  assert.match(trigger, /lucide-shield-question/);
+  assert.doesNotMatch(trigger, /data-tool-motion|data-everon-spinner|lucide-loader-circle/);
 });
 
 test("consecutive public summaries preview only the last title and fold on completion", () => {

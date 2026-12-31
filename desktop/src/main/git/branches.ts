@@ -178,7 +178,7 @@ export async function changeBranch(
         target
           ? '新目录 ' +
             target +
-            '\n\n将登记工作树并授权 Best 使用新目录和共享 Git 元数据。仅检出当前提交，未提交内容保留在原项目。'
+            '\n\n将登记工作树并授权 Everon 使用新目录和共享 Git 元数据。仅检出当前提交，未提交内容保留在原项目。'
           : '将更新当前目录与 Git 元数据，不自动暂存或提交文件。',
       ].join('\n')
       const approved = await confirm(title, detail, signal)

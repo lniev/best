@@ -1,5 +1,6 @@
 import type { LocalStreamChange, LocalTask, MessagePart, PartMessage } from '@best/contracts'
 import { MessageReducer } from '@best/message-core'
+import { outputImages } from './image-outputs'
 import { isSearchTitle } from './tool-label'
 import { splitVisualizations } from './visualizations'
 
@@ -121,6 +122,7 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
       ? 'search' : activity?.action ?? kind
     if (previous) {
       previous.status = toolState(event, task.status)
+      if (action === 'background') previous.title = text
       // ACP can reveal the operation only after its pending event. Keep the
       // first part ID and position, even if the classification gets refined.
       if (kind !== 'output' && !(previous.action === 'search' && action === 'read'))
@@ -135,14 +137,14 @@ export function projectTaskMessages(task: LocalTask, onPreview?: (path: string) 
     if (activity) tools.set(activity.id, tool)
     append(tool)
   }
-  for (const [n, path] of (task.imageOutputs ?? []).entries()) {
+  for (const [n, path] of outputImages(task).entries()) {
     append({ type: 'file', id: prefix + 'output:' + n, name: fileName(path), generated: true })
   }
   if (task.changes.length) append({
     type: 'file_changes', id: prefix + 'changes', changeSetId: task.id,
     files: [...new Set(task.changes.map(row => row.path))].slice(0, 128),
   })
-  return messages
+  return task.backgroundOf ? messages.slice(1) : messages
 }
 
 export function taskMessages(task: LocalTask): PartMessage[] {

@@ -7,6 +7,7 @@ function capture() {
   const emit = vi.fn<AgentTurn['emit']>()
   const usage = vi.fn<NonNullable<AgentTurn['usage']>>()
   const fileEdit = vi.fn<NonNullable<AgentTurn['fileEdit']>>()
+  const command = vi.fn<NonNullable<AgentTurn['command']>>()
   const turnDiff = vi.fn<NonNullable<AgentTurn['turnDiff']>>()
   const send = codexEvents({
     root: '/project',
@@ -30,10 +31,49 @@ function capture() {
     emit,
     usage,
     fileEdit,
+    command,
     turnDiff,
   })
-  return { send, usage, calls: emit.mock.calls, edits: fileEdit.mock.calls, diffs: turnDiff.mock.calls }
+  return { send, usage, command, calls: emit.mock.calls, edits: fileEdit.mock.calls, diffs: turnDiff.mock.calls }
 }
+
+it('reports only live executable Codex commands and correlates their approval and result by item', () => {
+  const { send, command } = capture()
+  const type = 'commandExecution'
+  const cmd = 'echo ok > file.ts'
+  send('item/commandExecution/requestApproval', { itemId: 'first', command: ['/bin/zsh', '-lc', cmd], cwd: '/project' })
+  send('item/started', { item: { id: 'first', type, command: cmd } })
+  send('item/completed', { item: { id: 'late', type, command: 'touch late', exitCode: 2 } })
+  send('item/completed', { item: { id: 'first', type, exitCode: 0, aggregatedOutput: 'touch ignored' } })
+  send('item/completed', { item: { id: 'first', type, command: 'ignored' } })
+  send('item/completed', { item: { id: 'third', type, status: 'declined' } })
+  for (const id of ['read', 'search', 'listFiles']) {
+    send('item/started', { item: { id, type, command: 'ignored', commandActions: [{ type: id }] } })
+    send('item/completed', { item: { id, type, exitCode: 0 } })
+  }
+  send('item/started', { item: { id: 'unknown', type } })
+  send('item/completed', { item: { id: 'unknown', type, commandActions: [{ type: 'read' }] } })
+  expect(command.mock.calls.map(([event]) => event)).toEqual([
+    { id: 'first', phase: 'start', command: cmd, cwd: '/project' },
+    { id: 'first', phase: 'start', command: cmd },
+    { id: 'late', phase: 'failed', command: 'touch late' },
+    { id: 'first', phase: 'done' },
+    { id: 'third', phase: 'cancelled' },
+    { id: 'unknown', phase: 'start' },
+    { id: 'unknown', phase: 'cancelled' },
+  ])
+})
+
+it('uses only bounded Codex shell calls for speculative capture, never an activity or a completed write', () => {
+  const { send, command, edits, calls } = capture()
+  const item = { type: 'function_call', name: 'exec_command', call_id: 'call', arguments: '{"cmd":"echo ok > a.ts"}' }
+  for (const invalid of [{ name: 'mcp__shell' }, { type: 'message' }, { arguments: 'not JSON' }, { call_id: '' }])
+    send('rawResponseItem/completed', { item: { ...item, ...invalid } })
+  send('rawResponseItem/completed', { item })
+  expect(command).toHaveBeenCalledExactlyOnceWith({ id: 'call', phase: 'prepare', command: 'echo ok > a.ts' })
+  expect(calls).toEqual([])
+  expect(edits).toEqual([])
+})
 
 it('keeps a Codex window including zero usage independently of cumulative counters', () => {
   const { send, usage } = capture()

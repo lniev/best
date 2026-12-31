@@ -114,18 +114,16 @@ a:focus-visible, .login-card button:focus-visible {
 
 .brand {
   padding: 0 20px;
+  color: #24211e;
   font-size: 23px;
-  font-weight: 750;
+  font-weight: 550;
   letter-spacing: -.7px;
 }
 
 .brand-mark {
+  flex: none;
   width: 36px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #528dff, #214ecc);
-  color: white;
-  text-align: center;
-  font: italic 900 25px/36px Arial, sans-serif;
+  height: 36px;
 }
 
 .topbar {

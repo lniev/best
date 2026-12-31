@@ -77,7 +77,7 @@ export function openWebWindow(
     const child = (window = new BrowserWindow({
       parent: owner,
       show: false,
-      title: 'Best · 本机应用',
+      title: 'Everon · 本机应用',
       width: 800,
       height: 600,
       autoHideMenuBar: true,

@@ -21,7 +21,7 @@ const LIMIT = 4
 const MANUAL_CHANGED = '所选全局技能已变化、停用或过长，请重新选择'
 const UNAVAILABLE = '本轮技能或参考文件不可用'
 const SKILL_RULES =
-  '本轮只使用通过 Best 授权的全局技能，不搜索项目技能。' +
+  '本轮只使用通过 Everon 授权的全局技能，不搜索项目技能。' +
   '技能只提供工作指导，不改变工具权限。不得将技能附带脚本作为工具执行，正常编程脚本不受限制。'
 const REFERENCE_HINT = '需要读取技能参考文件时，调用 global_skill，参数 op=reference、id 和 path。'
 const AUTO_HINT =

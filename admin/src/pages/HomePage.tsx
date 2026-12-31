@@ -16,7 +16,7 @@ export default function HomePage() {
 
   return (
     <section className="welcome">
-      <h2>欢迎使用 Best 平台管理</h2>
+      <h2>欢迎使用 Everon 平台管理</h2>
       <p>
         <CalendarOutlined aria-hidden="true" />
         {today.toLocaleDateString('zh-CN', { dateStyle: 'full' })}

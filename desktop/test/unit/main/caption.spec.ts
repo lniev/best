@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
-import { captionLight, captionOptions, syncCaptionTheme } from '../../../src/main/caption'
+import { captionLight, captionOptions, onCaptionLightChange, syncCaptionTheme } from '../../../src/main/caption'
 import { localOrigin } from '../../../src/main/config'
 
 afterEach(() => {
@@ -84,6 +84,24 @@ it('records the macOS palette without touching the native overlay', () => {
   expect(owner.setTitleBarOverlay).not.toHaveBeenCalled()
   owner.emit('closed')
   expect(ipc.listenerCount('caption:light')).toBe(0)
+})
+
+it('releases each detached observer independently and drops cached appearance on close', () => {
+  const { owner, ipc, event } = setup('darwin')
+  const removed = vi.fn()
+  const stop = onCaptionLightChange(owner, removed)
+  ipc.emit('caption:light', event, true)
+  stop()
+  const kept = vi.fn()
+  onCaptionLightChange(owner, kept)
+  stop()
+  ipc.emit('caption:light', event, false)
+  expect(removed).toHaveBeenCalledOnce()
+  expect(kept).toHaveBeenCalledOnce()
+  owner.emit('closed')
+  expect(captionLight(owner)).toBeUndefined()
+  ipc.emit('caption:light', event, true)
+  expect(kept).toHaveBeenCalledOnce()
 })
 
 it('ignores Linux without touching the Windows overlay', () => {

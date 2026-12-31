@@ -16,8 +16,8 @@ import {
   FileDiff,
   FileText,
   FolderOpen,
-  LoaderCircle,
   Minimize2,
+  MessageCircleQuestion,
   MessageSquare,
   Search,
   Terminal,
@@ -171,20 +171,25 @@ export function CompactionTurn({ task }: { task: LocalTask }) {
 type GroupProps = {
   steps: ExecutionStep[];
   completed: boolean;
+  motion: boolean;
+  waiting: boolean;
+  question?: ExecutionStep;
   latestCommand?: number;
 };
 
 type ActivityProps = {
   steps: ExecutionStep[];
   status: LocalTask["status"];
+  asking?: boolean;
   active: boolean;
   authorized: boolean;
+  current?: ExecutionStep;
   latestCommand?: number;
   tailSeq?: number;
   compactRows?: boolean;
 };
 
-function SummaryGroup({ steps, status, active, tailSeq }: Pick<ActivityProps, "steps" | "status" | "active" | "tailSeq">) {
+function SummaryGroup({ steps, status, active, tailSeq, current }: Pick<ActivityProps, "steps" | "status" | "active" | "tailSeq" | "current">) {
   const latest = steps.at(-1)!;
   const running = status === "running" && (
     steps.some(s => s.state === "running" || s.state === "pending") ||
@@ -202,6 +207,7 @@ function SummaryGroup({ steps, status, active, tailSeq }: Pick<ActivityProps, "s
   return (
     <ReasoningSummary
       active={active}
+      motion={!!current && steps.includes(current)}
       phase={running ? "running" : interrupted ? "interrupted" : "completed"}
       startedAt={start}
       durationMs={duration}
@@ -213,8 +219,10 @@ function SummaryGroup({ steps, status, active, tailSeq }: Pick<ActivityProps, "s
 export function ActivityGroup({
   steps,
   status,
+  asking,
   active,
   authorized,
+  current,
   latestCommand,
   tailSeq,
   compactRows,
@@ -226,11 +234,9 @@ export function ActivityGroup({
   for (let start = 0; start < steps.length;) {
     const step = steps[start];
     if (step.action === "background") {
-      const pending = step.state === "running" || step.state === "pending";
-      const Icon = pending ? LoaderCircle : MessageSquare;
       groups.push(
         <div key={step.seq} className={styles.wake} role="status" data-wake={step.state}>
-          <Icon aria-hidden className={pending ? styles.spinner : undefined} size={13} />
+          <MessageSquare aria-hidden size={13} />
           {step.state === "pending" ? "等待后台回复" :
             step.state === "running" ? "正在接收后台回复" :
               step.state === "completed" ? "后台回复" : "后台回复已中断"}
@@ -261,6 +267,7 @@ export function ActivityGroup({
           key={step.seq}
           steps={rows}
           active={active}
+          current={current}
           status={status}
           tailSeq={tailSeq}
         />,
@@ -271,6 +278,9 @@ export function ActivityGroup({
           key={step.seq}
           steps={rows}
           completed={completed}
+          motion={active && status === "running" && !!current && rows.includes(current)}
+          waiting={!asking && status === "waiting" && !!current && rows.includes(current)}
+          question={asking && current && rows.includes(current) ? current : undefined}
           latestCommand={authorized ? latestCommand : undefined}
         />,
       );
@@ -280,29 +290,30 @@ export function ActivityGroup({
   return groups;
 }
 
-function ToolGroup({ steps, completed, latestCommand }: GroupProps) {
+function ToolGroup({ steps, completed, motion, waiting, question, latestCommand }: GroupProps) {
   const command = steps.findLast(isCommand);
   const calls = steps.filter((step) => step.action !== "diff");
   return (
     <ChatActivityGroup
+      motion={motion}
+      waiting={waiting}
       steps={calls.length
-        ? calls.map(({ action, state }) => ({
-            state: state ?? "unknown",
-            label: actionLabels[action],
-          }))
-        : [{ state: "unknown", label: actionLabels.diff }]}
+        ? calls.map(item => item === question
+          ? { state: "pending", label: "向你提问", statusLabel: "向你提问", icon: MessageCircleQuestion }
+          : { state: item.state ?? "unknown", label: actionLabels[item.action], icon: actionIcons[item.action] })
+        : [{ state: "unknown", label: actionLabels.diff, icon: actionIcons.diff }]}
       command={!!command}
       commandPreview={command && command.seq === latestCommand
         ? display(command.title.trim().replace(/\s+/g, " "))
         : undefined}
-      defaultOpen={!command && !completed ? true : undefined}
+      defaultOpen={question ? false : !command && !completed ? true : undefined}
     >
       {(holdOpen) => (
         <ChatActivityList>
           {groupSteps(steps).map((series) => {
             const first = series.entries[0].step;
             return series.entries.length === 1
-              ? <Step key={first.seq} item={first} holdOpen={holdOpen} />
+              ? <Step key={first.seq} item={first === question ? { ...first, state: "pending" } : first} holdOpen={holdOpen} />
               : <RepeatedStep key={first.seq} series={series} holdOpen={holdOpen} />;
           })}
         </ChatActivityList>

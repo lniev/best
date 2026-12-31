@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { LocalAgentBridge } from '@best/desktop-sdk'
 import { isCopyText } from '../shared/clipboard'
+import { HISTORY_BUSY } from '../shared/local-profile'
 import type { AutomationBridge, ResourceBridge } from '@best/contracts'
 
 if (
@@ -32,19 +33,25 @@ if (
     window.addEventListener(event, capture, true)
   // Only an actual click (including keyboard activation) on the matching
   // live approval button can answer this request. Consume the gesture once.
-  let decision: { id: string; choice: string; network: boolean } | undefined
+  let decision: { id: string; choice: string; network: boolean } | { id: string; answer: 'submit' | 'cancel' } | undefined
   window.addEventListener(
     'click',
     (event) => {
       decision = undefined
       if (!event.isTrusted || !(event.target instanceof Element)) return
-      const button = event.target.closest<HTMLButtonElement>('button[data-approval-id][data-approval-choice]')
+      const button = event.target.closest<HTMLButtonElement>(
+        'button[data-approval-id][data-approval-choice], button[data-question-id][data-question-action]',
+      )
       if (!button || button.disabled || !button.getClientRects().length) return
-      const { approvalId: id, approvalChoice: choice, approvalNetwork: network } = button.dataset
-      if (!id || !choice) return
-      if (network !== undefined && network !== 'allow' && network !== 'deny') return
-      const pending = { id, choice, network: network === 'allow' }
-      decision = pending
+      const { approvalId: id, approvalChoice: choice, approvalNetwork: network, questionId, questionAction } = button.dataset
+      if (questionId) {
+        if (id || (questionAction !== 'submit' && questionAction !== 'cancel')) return
+        decision = { id: questionId, answer: questionAction }
+      } else {
+        if (!id || !choice || (network !== undefined && network !== 'allow' && network !== 'deny')) return
+        decision = { id, choice, network: network === 'allow' }
+      }
+      const pending = decision
       setTimeout(() => {
         if (decision === pending) decision = undefined
       }, 0)
@@ -72,6 +79,41 @@ if (
   function userAction() {
     if (!navigator.userActivation.isActive || !document.hasFocus()) throw new Error('请在本机窗口重新点击')
   }
+  // A long pointer drag can outlive userActivation. Only the matching
+  // browser tab's trusted release can detach it, once in this event turn.
+  let pressedTab: { id: string; pointer: number; x: number; y: number } | undefined
+  let drop: { id: string } | undefined
+  function tabAt(target: EventTarget | null) {
+    return target instanceof Element
+      ? target.closest<HTMLElement>('[data-browser-tab-id]')?.dataset.browserTabId
+      : undefined
+  }
+  window.addEventListener('pointerdown', event => {
+    if (!event.isTrusted || !event.isPrimary) return
+    drop = undefined
+    const id = event.button === 0 && document.hasFocus() && tabAt(event.target)
+    pressedTab = id ? { id, pointer: event.pointerId, x: event.clientX, y: event.clientY } : undefined
+  }, true)
+  window.addEventListener('keydown', event => {
+    if (event.isTrusted && event.key === 'Escape') pressedTab = undefined
+  }, true)
+  window.addEventListener('blur', () => { pressedTab = undefined })
+  window.addEventListener('pointercancel', () => { pressedTab = undefined }, true)
+  window.addEventListener('lostpointercapture', event => {
+    if (event.pointerId === pressedTab?.pointer) pressedTab = undefined
+  }, true)
+  window.addEventListener('pointerup', event => {
+    if (!event.isTrusted || !pressedTab || pressedTab.pointer !== event.pointerId) return
+    const { id, x, y } = pressedTab
+    pressedTab = undefined
+    if (event.button !== 0 || id !== tabAt(event.target) ||
+      Math.hypot(event.clientX - x, event.clientY - y) < 6) return
+    // Reordering and releases on the tab bar never authorize a new window.
+    if (document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-tool-tab-bar]')) return
+    const gesture = { id }
+    drop = gesture
+    setTimeout(() => { if (drop === gesture) drop = undefined }, 0)
+  }, true)
   // Chromium activation can last for several seconds. Limit the native write
   // to the dispatch of a copy control, including keyboard-activated menu items.
   let copyGesture: object | undefined
@@ -99,7 +141,11 @@ if (
       if (await ipcRenderer.invoke('workbench:copy-text', text) !== true) throw new Error('复制失败')
     },
     startup: () => ipcRenderer.invoke('agent:startup'),
-    openLocal: async () => (await ipcRenderer.invoke('agent:open-local')) === true,
+    async openLocal() {
+      const result = await ipcRenderer.invoke('agent:open-local')
+      if (result === HISTORY_BUSY) throw new Error(HISTORY_BUSY)
+      return result === true
+    },
     promptSuggestion: input => ipcRenderer.invoke('agent:prompt-suggestion', input),
     async codexThreadState(input) {
       const reply = await ipcRenderer.invoke('workbench:codex-thread-state', input)
@@ -107,17 +153,19 @@ if (
     },
     async request(command) {
       if (command.op !== 'snapshot') userAction()
-      if (command.op === 'decide') {
+      if (command.op === 'decide' || command.op === 'answerQuestions') {
         const click = decision
         decision = undefined
-        if (
-          click?.id !== command.approvalId ||
-          click.choice !== command.choice ||
-          click.network !== (command.network === true)
-        )
+        if (command.op === 'answerQuestions') {
+          if (click?.id !== command.approvalId || !('answer' in click) ||
+              click.answer !== (command.answers === null ? 'cancel' : 'submit'))
+            throw new Error('请在当前会话的追问卡片中回答')
+        } else if (click?.id !== command.approvalId || !('choice' in click) ||
+          click.choice !== command.choice || click.network !== (command.network === true))
           throw new Error('请在当前会话的确认卡片中选择')
       }
       const reply = await ipcRenderer.invoke('agent:command', command)
+      if (command.op === 'snapshot' && reply.code === HISTORY_BUSY) throw new Error(HISTORY_BUSY)
       if (reply.error) throw new Error(reply.error)
       return reply.snapshot
     },
@@ -226,7 +274,17 @@ if (
       if (reply.error) throw new Error(reply.error)
     },
     async browser(command) {
+      if (command.op === 'detachTab' && command.fromDrag) {
+        const gesture = drop
+        drop = undefined
+        if (!gesture || gesture.id !== command.pageId) throw new Error('请重新拖动网页标签')
+        const reply = await ipcRenderer.invoke('workbench:browser', command)
+        if (reply.error) throw new Error(reply.error)
+        return reply.result
+      }
       const menuOps = [
+        'openInBrowser', 'forgetBrowser', 'hardReload', 'zoom', 'pick', 'cancelPick',
+        'shareBrowser', 'feedback', 'cancelFeedback', 'close',
         'navigate',
         'configure',
         'clearHistory',
@@ -247,6 +305,7 @@ if (
           'state',
           'dispose',
           'library',
+          'browserChoices',
           'extensions',
           'services',
           'diagnostics',
@@ -255,7 +314,10 @@ if (
         try {
           userAction()
         } catch (error) {
-          if (!menuOps.includes(command.op)) throw error
+          // The native menu owns the click, so the opener may have no
+          // activation left. Only Main can redeem the matching page's click.
+          const listing = command.op === 'cookieSources' && !!command.pageId
+          if (!listing && !menuOps.includes(command.op)) throw error
           fromMenu = true
         }
       }

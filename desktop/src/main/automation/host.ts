@@ -67,7 +67,7 @@ export class DesktopAutomations {
     }
     try {
       if (!(await send())) return
-      const project = projects.list().find((item) => item.authorized)
+      const project = projects.list().find((item) => item.authorized && !item.projectless)
       if (!project) return
       projects.project(project.id)
       const { topics, names } = this.options.study(project.id)
@@ -88,6 +88,7 @@ export class DesktopAutomations {
     const adapter = this.options.agents().require(agentId)
     const project = projects.project(spec.projectId)
     const record = projects.get(spec.projectId)
+    ensure(!record.projectless, '请为自动化选择项目文件夹')
     const modelId = this.options.agents().describe(adapter).defaultModelId ?? 'default'
     const digest = createHash('sha256')
       // PostgreSQL jsonb does not preserve key order. Normalize both the
@@ -117,7 +118,7 @@ export class DesktopAutomations {
             deviceId,
             projects: projects
               .list()
-              .filter((p) => p.authorized)
+              .filter((p) => p.authorized && !p.projectless)
               .map((p) => ({ id: p.id, name: p.alias || p.name })),
             agents: agents()
               .list()

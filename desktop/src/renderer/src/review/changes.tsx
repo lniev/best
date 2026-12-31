@@ -1,22 +1,17 @@
 /// <reference types="vite/client" />
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Button, IconButton } from "@best/ui/button";
-import { Textarea } from "@best/ui/textarea";
-import {
-  ManagementSearch,
-  ManagementSelect,
-  ManagementNotice,
-} from "@best/workspace/management";
-import { ToolToolbar } from "@best/workspace/tool-panel";
+import { ManagementNotice } from "@best/workspace/management";
 import type { GitChange, LocalTask } from "@best/desktop-sdk";
 import {
+  Check,
   ChevronRight,
-  GitBranch,
-  GitCommitHorizontal,
+  Folder,
+  List,
+  ListTree,
   Maximize2,
   Minus,
   Plus,
-  RefreshCw,
   Undo2,
 } from "lucide-react";
 import { DiffLineCounts, DiffMode, parseDiff, Patch } from "./diff";
@@ -29,20 +24,20 @@ import {
   type ReviewTarget,
 } from "./review";
 import { changeTarget, findChangeTask, type Change } from "./turn-changes";
-import { getCommitMessageTextareaRows } from "./commit-message-rows";
 import styles from "./review.module.css";
 
 type Local = { task: LocalTask; change: Change };
 type Target = Extract<ReviewTarget, { kind: "change" | "diff" }>;
-type Scope = GitChange["stage"] | "git" | "local" | "conversation";
+type Row = GitChange | Local;
+type View = "list" | "tree";
 
 const status = {
-  added: "新增",
-  deleted: "删除",
-  modified: "修改",
-  renamed: "重命名",
-  conflict: "冲突",
-  untracked: "新文件",
+  added: { letter: "A", label: "新增" },
+  deleted: { letter: "D", label: "删除" },
+  modified: { letter: "M", label: "修改" },
+  renamed: { letter: "R", label: "重命名" },
+  conflict: { letter: "!", label: "冲突" },
+  untracked: { letter: "U", label: "未跟踪" },
 };
 
 // Orca 1.4.214 combined-diff-section-identity.ts distinguishes entries by
@@ -197,7 +192,7 @@ function ChangeEntry({
       ? item.change.undone
         ? "已撤销"
         : "Agent 修改"
-      : stageLabels[item.stage] + " · " + status[item.status];
+      : stageLabels[item.stage] + " · " + status[item.status].label;
   const path = target.path;
   const base = path.slice(path.lastIndexOf("/") + 1);
   const previous = "previousPath" in item && item.previousPath;
@@ -346,12 +341,213 @@ function targetOf(item: GitChange | Local): Target {
     : { kind: "diff", stage: item.stage, path: item.path };
 }
 
+function pathParts(path: string) {
+  const index = path.lastIndexOf("/");
+  return index < 0
+    ? { dir: "", base: path }
+    : { dir: path.slice(0, index + 1), base: path.slice(index + 1) };
+}
+
+type TreeFolder = {
+  folders: Map<string, TreeFolder>;
+  files: { item: Row; base: string }[];
+};
+
+type TreeRow =
+  | { kind: "folder"; key: string; label: string; depth: number; count: number }
+  | { kind: "file"; item: Row; depth: number; base: string };
+
+function isLocal(item: Row): item is Local {
+  return "change" in item;
+}
+
+function buildTree(items: Row[]): TreeFolder {
+  const root: TreeFolder = { folders: new Map(), files: [] };
+  for (const item of items) {
+    const parts = targetOf(item).path.split("/");
+    let node = root;
+    for (const part of parts.slice(0, -1)) {
+      let child = node.folders.get(part);
+      if (!child) {
+        child = { folders: new Map(), files: [] };
+        node.folders.set(part, child);
+      }
+      node = child;
+    }
+    node.files.push({ item, base: parts.at(-1)! });
+  }
+  return root;
+}
+
+function countFiles(node: TreeFolder): number {
+  let total = node.files.length;
+  for (const child of node.folders.values()) total += countFiles(child);
+  return total;
+}
+
+function treeRows(
+  node: TreeFolder,
+  groupKey: string,
+  prefix: string,
+  depth: number,
+  collapsed: ReadonlySet<string>,
+  rows: TreeRow[],
+) {
+  const folders = [...node.folders.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  const files = [...node.files].sort((a, b) => a.base.localeCompare(b.base));
+  for (const [rawName, rawChild] of folders) {
+    // Collapse single-child folder chains into one row.
+    let label = rawName;
+    let child = rawChild;
+    while (!child.files.length && child.folders.size === 1) {
+      const [nextName, nextChild] = child.folders.entries().next().value!;
+      label += "/" + nextName;
+      child = nextChild;
+    }
+    const folderPath = prefix ? prefix + "/" + rawName : rawName;
+    const key = groupKey + ":" + folderPath;
+    rows.push({ kind: "folder", key, label, depth, count: countFiles(child) });
+    if (!collapsed.has(key))
+      treeRows(child, groupKey, folderPath, depth + 1, collapsed, rows);
+  }
+  for (const file of files)
+    rows.push({ kind: "file", item: file.item, depth, base: file.base });
+}
+
+function ChangeRow({
+  item,
+  context,
+  revision,
+  split,
+  expanded,
+  onToggle,
+  tree,
+  depth = 0,
+}: {
+  item: Row;
+  context: ReviewContext;
+  revision: number;
+  split: boolean;
+  expanded: boolean;
+  onToggle(): void;
+  tree?: boolean;
+  depth?: number;
+}) {
+  const target = targetOf(item);
+  const path = target.path;
+  const { dir, base } = pathParts(path);
+  const local = isLocal(item);
+  const patch = local ? item.change.diff : undefined;
+  const counts = useMemo(() => (patch ? parseDiff(patch) : undefined), [patch]);
+  const stats: Pick<GitChange, "additions" | "deletions"> = local
+    ? counts || {}
+    : item;
+  const meta = local
+    ? { letter: "M", label: item.change.undone ? "已撤销" : "Agent 修改" }
+    : status[item.status];
+  const statusKey = local ? "modified" : item.status;
+  const staged = !local && item.stage === "staged";
+  const conflict = !local && item.status === "conflict";
+  const action = staged ? "取消暂存" : "暂存文件";
+  const previous = !local && item.previousPath;
+  return (
+    <Fragment>
+      <div
+        className={styles.changeRow}
+        data-status={statusKey}
+        data-expanded={expanded || undefined}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          className={styles.rowMain}
+          title={meta.label + " · " + display(path)}
+          aria-expanded={expanded}
+          onClick={onToggle}
+          style={tree ? { paddingLeft: 6 + depth * 14 } : undefined}
+        >
+          <span className={styles.badge} data-status={statusKey} aria-hidden>
+            {meta.letter}
+          </span>
+          <span className={styles.path} title={display(path)}>
+            {tree ? (
+              <span className={styles.base}>{display(base)}</span>
+            ) : (
+              <>
+                <span className={styles.dir}>{display(dir)}</span>
+                <span className={styles.base}>{display(base)}</span>
+              </>
+            )}
+          </span>
+          <DiffLineCounts {...stats} />
+        </Button>
+        {!local && !conflict && (
+          <IconButton
+            type="button"
+            className={styles.stageAction}
+            title={action}
+            aria-label={action + " " + display(path)}
+            disabled={context.busy}
+            onClick={() =>
+              void context.git({
+                op: staged ? "unstage" : "stage",
+                path: item.path,
+                projectId: context.project.id,
+              })
+            }
+          >
+            {staged ? <Minus aria-hidden /> : <Plus aria-hidden />}
+          </IconButton>
+        )}
+      </div>
+      {expanded && (
+        <div className={styles.rowDetails}>
+          {previous && (
+            <p className={styles.note}>
+              原路径 <bdi>{display(previous)}</bdi>
+            </p>
+          )}
+          {local ? (
+            <LocalPatch item={item} context={context} split={split} />
+          ) : (
+            <GitPatch
+              context={context}
+              target={{ kind: "diff", path: item.path, stage: item.stage }}
+              revision={revision}
+              split={split}
+              showCounts={
+                stats.additions === undefined || stats.deletions === undefined
+              }
+            />
+          )}
+        </div>
+      )}
+    </Fragment>
+  );
+}
+
+type ChangeGroup = {
+  key: string;
+  label: string;
+  items: Row[];
+  stageable: boolean;
+};
+
+function toggleKey(
+  previous: ReadonlySet<string>,
+  key: string,
+): ReadonlySet<string> {
+  const next = new Set(previous);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
 export function Changes({
   context,
   revision,
-  onOpen,
-  onRefresh,
-  refreshDisabled,
 }: {
   context: ReviewContext;
   revision: number;
@@ -361,222 +557,236 @@ export function Changes({
 }) {
   const { project } = context;
   const canCheckGit = project.authorized && project.kind === "worktree";
+  const local = !canCheckGit;
   const summaryReview = context.summaryReview;
-  const [filter, setFilter] = useState<Scope>(
-    summaryReview ? "conversation" : canCheckGit ? "git" : "local",
-  );
-  const source = !canCheckGit
-    ? filter === "conversation"
-      ? "conversation"
-      : "local"
-    : filter;
-  const local = source === "local" || source === "conversation";
+  const [view, setView] = useState<View>("list");
   const [split, setSplit] = useState(false);
-  const [search, setSearch] = useState("");
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [collapsedFolders, setCollapsedFolders] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  const [expandedFiles, setExpandedFiles] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   const { data, error } = useReview(
     { ...context, active: context.active && !local },
     { op: "status", projectId: project.id },
     revision,
   );
   const changes = localChanges(context);
-  const conversationChanges = summaryReview
+  const localRows = summaryReview
     ? changes.filter(
         ({ task, change }) =>
           task.conversationId === summaryReview.conversationId &&
           !change.undone,
       )
-    : [];
-  const staged =
-    data?.files.filter((item) => item.stage === "staged").length ?? 0;
-  const conflicts = data?.conflicts ?? 0;
-  const rows =
-    source === "conversation"
-      ? conversationChanges
-      : local
-        ? changes
-        : (data?.files ?? []).filter(
-            (item) => source === "git" || item.stage === source,
-          );
-  const canCommit =
-    !context.busy &&
-    !!data?.git &&
-    !data.truncated &&
-    !conflicts &&
-    !!(staged || data.merging) &&
-    !!context.message.trim();
-  function commit() {
-    if (canCommit)
-      void context.git({
-        op: "commit",
-        projectId: project.id,
-        message: context.message,
+    : changes;
+  const groups: ChangeGroup[] = local
+    ? [
+        {
+          key: "local",
+          label: summaryReview ? "本会话变更" : "Agent 变更",
+          items: localRows,
+          stageable: false,
+        },
+      ]
+    : (["staged", "unstaged", "untracked"] as const).flatMap((stage) => {
+        const items = (data?.files ?? []).filter(
+          (item) => item.stage === stage,
+        );
+        return items.length
+          ? [
+              {
+                key: stage,
+                label: stageLabels[stage],
+                items,
+                stageable: stage !== "staged",
+              },
+            ]
+          : [];
       });
+  const count = local ? localRows.length : (data?.files.length ?? 0);
+
+  async function stageAll(items: Row[]) {
+    for (const item of items) {
+      if (!("stage" in item) || item.status === "conflict") continue;
+      if (item.stage === "staged") continue;
+      const ok = await context.git({
+        op: "stage",
+        path: item.path,
+        projectId: project.id,
+      });
+      if (!ok) break;
+    }
   }
-  const query = search.trim().toLowerCase();
-  const shown = query
-    ? rows.filter((item) => targetOf(item).path.toLowerCase().includes(query))
-    : rows;
-  return (
-    <>
-      <ToolToolbar
-        className={styles.tools}
-        actions={
-          <>
-            <DiffMode split={split} toggle={() => setSplit(!split)} />
-            {onRefresh && (
-              <IconButton
-                type="button"
-                title="刷新变更"
-                aria-label="刷新变更"
-                disabled={refreshDisabled || !canCheckGit}
-                onClick={onRefresh}
-              >
-                <RefreshCw aria-hidden />
-              </IconButton>
-            )}
-          </>
+
+  function renderItem(item: Row, tree?: boolean, depth?: number) {
+    const target = targetOf(item);
+    const key = sectionKey(target);
+    return (
+      <ChangeRow
+        key={key}
+        item={item}
+        context={context}
+        revision={revision}
+        split={split}
+        expanded={expandedFiles.has(key)}
+        onToggle={() =>
+          setExpandedFiles((previous) => toggleKey(previous, key))
         }
-      >
-        <ManagementSelect
-          value={source}
-          aria-label="变更范围"
-          onChange={(event) => setFilter(event.target.value as Scope)}
+        tree={tree}
+        depth={depth}
+      />
+    );
+  }
+
+  function renderGroupItems(group: ChangeGroup) {
+    if (view === "list") return group.items.map((item) => renderItem(item));
+    const rows: TreeRow[] = [];
+    treeRows(
+      buildTree(group.items),
+      group.key,
+      "",
+      0,
+      collapsedFolders,
+      rows,
+    );
+    return rows.map((row) => {
+      if (row.kind === "file") return renderItem(row.item, true, row.depth);
+      const collapsed = collapsedFolders.has(row.key);
+      return (
+        <Button
+          key={row.key}
+          type="button"
+          variant="ghost"
+          className={styles.folderRow}
+          aria-expanded={!collapsed}
+          style={{ paddingLeft: 8 + row.depth * 14 }}
+          onClick={() =>
+            setCollapsedFolders((previous) =>
+              toggleKey(previous, row.key),
+            )
+          }
         >
-          {canCheckGit && <option value="git">全部 Git 变更</option>}
-          {canCheckGit &&
-            Object.entries(stageLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          {summaryReview && (
-            <option value="conversation">
-              本会话变更 · {conversationChanges.length}
-            </option>
-          )}
-          <option value="local">Agent 变更 · {changes.length}</option>
-        </ManagementSelect>
-      </ToolToolbar>
-      <div className={styles.search}>
-        <ManagementSearch
-          label="筛选变更文件"
-          maxLength={256}
-          value={search}
-          onChange={setSearch}
-        />
-        {(local || data?.git) && <span role="status">{shown.length} 项</span>}
-      </div>
-      {!local && data?.merging && (
-        <div className={styles.mergeInfo}>
-          <strong>
-            {conflicts
-              ? "正在合并 · " + conflicts + " 个冲突"
-              : "已解决所有冲突，请提交合并"}
-          </strong>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={context.busy}
-            onClick={() =>
-              void context.git({ op: "abortMerge", projectId: project.id })
-            }
-          >
-            取消合并
-          </Button>
+          <ChevronRight className={styles.folderCaret} size={13} aria-hidden />
+          <Folder size={14} aria-hidden />
+          <span className={styles.folderName} title={display(row.label)}>
+            {display(row.label)}
+          </span>
+          <span className={styles.folderCount}>{row.count}</span>
+        </Button>
+      );
+    });
+  }
+
+  function renderBody() {
+    if (!local && error)
+      return <ManagementNotice tone="danger">{error}</ManagementNotice>;
+    if (!local && !data)
+      return <ManagementNotice tone="progress">正在读取 Git 变更…</ManagementNotice>;
+    if (!local && !data?.git)
+      return <ManagementNotice>当前项目没有 Git 工作树。</ManagementNotice>;
+    if (!groups.some((group) => group.items.length))
+      return (
+        <div className={styles.empty} role="status">
+          <span className={styles.emptyIcon}>
+            <Check size={18} aria-hidden />
+          </span>
+          <p>工作区干净，无改动</p>
         </div>
-      )}
-      <div className={styles.list}>
-        <div className={styles.branch}>
-          <bdi title={display(project.name)}>
-            {display(project.alias || project.name)}
-          </bdi>
-          {!local && data?.branch && (
-            <>
-              <GitBranch aria-hidden />
-              <bdi title={display(data.branch)}>{display(data.branch)}</bdi>
-            </>
-          )}
-        </div>
-        {!local && error ? (
-          <ManagementNotice tone="danger">{error}</ManagementNotice>
-        ) : !local && !data ? (
-          <ManagementNotice tone="progress">
-            正在读取 Git 变更…
-          </ManagementNotice>
-        ) : !local && !data?.git ? (
-          <ManagementNotice>当前项目没有 Git 工作树。</ManagementNotice>
-        ) : !shown.length ? (
-          <ManagementNotice
-            actions={
-              query && (
+      );
+    return (
+      <>
+        {groups.map((group) => {
+          if (!group.items.length) return null;
+          const collapsed = collapsedGroups.has(group.key);
+          return (
+            <section
+              key={group.key}
+              className={styles.changeGroup}
+              aria-label={group.label}
+            >
+              <div className={styles.groupHead}>
                 <Button
                   type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSearch("")}
+                  variant="ghost"
+                  className={styles.groupToggle}
+                  aria-expanded={!collapsed}
+                  onClick={() =>
+                    setCollapsedGroups((previous) =>
+                      toggleKey(previous, group.key),
+                    )
+                  }
                 >
-                  清空筛选
+                  <ChevronRight aria-hidden />
+                  <span className={styles.groupName}>{group.label}</span>
+                  <span className={styles.groupCount}>
+                    {group.items.length}
+                  </span>
                 </Button>
-              )
-            }
-          >
-            {query ? "没有匹配的变更。" : "暂无变更。"}
-          </ManagementNotice>
-        ) : (
-          shown.map((item) => (
-            <ChangeEntry
-              key={sectionKey(targetOf(item))}
-              item={item}
-              context={context}
-              split={split}
-              revision={revision}
-              onOpen={onOpen}
-            />
-          ))
-        )}
+                {group.stageable && (
+                  <IconButton
+                    type="button"
+                    className={styles.stageAll}
+                    title="暂存全部"
+                    aria-label={"暂存全部 " + group.label}
+                    disabled={context.busy}
+                    onClick={() => void stageAll(group.items)}
+                  >
+                    <Plus aria-hidden />
+                  </IconButton>
+                )}
+              </div>
+              {!collapsed && renderGroupItems(group)}
+            </section>
+          );
+        })}
         {!local && data?.truncated && (
           <p className={styles.note}>变更较多，仅列出部分文件。</p>
         )}
-      </div>
-      {!local && data?.git && (
-        <div className={styles.commit}>
-          <Textarea
-            rows={Math.min(5, getCommitMessageTextareaRows(context.message))}
-            aria-label="提交说明"
-            placeholder={data.merging ? "填写合并提交说明" : "填写提交说明"}
-            value={context.message}
-            maxLength={4096}
-            disabled={context.busy}
-            onChange={(e) => context.editMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                (e.metaKey || e.ctrlKey) &&
-                !e.nativeEvent.isComposing &&
-                e.keyCode !== 229 &&
-                !e.repeat
-              ) {
-                e.preventDefault();
-                commit();
-              }
-            }}
-          />
-          <div>
-            <span>
-              {conflicts ? "请先解决冲突" : "已暂存 " + staged + " 项"}
-            </span>
-            <Button
-              type="button"
-              disabled={!canCommit}
-              onClick={commit}
-              title="仅提交已暂存的修改（⌘ Enter）"
-            >
-              <GitCommitHorizontal aria-hidden />
-              {data.merging ? "完成合并提交" : "提交"}
-            </Button>
-          </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <header className={styles.changesHeader}>
+        <span
+          className={styles.projectTitle}
+          title={display(project.alias || project.name)}
+        >
+          <Folder aria-hidden />
+          <bdi>{display(project.alias || project.name)}</bdi>
+        </span>
+        <span className={styles.fileCount}>{count} 个文件</span>
+        <span className={styles.headerSpacer} />
+        <DiffMode split={split} toggle={() => setSplit(!split)} />
+        <div className={styles.viewToggle} role="group" aria-label="展示方式">
+          <Button
+            type="button"
+            variant="ghost"
+            aria-pressed={view === "list"}
+            title="列表"
+            onClick={() => setView("list")}
+          >
+            <List aria-hidden />
+            <span>列表</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-pressed={view === "tree"}
+            title="树形"
+            onClick={() => setView("tree")}
+          >
+            <ListTree aria-hidden />
+            <span>树形</span>
+          </Button>
         </div>
-      )}
+      </header>
+      <div className={styles.changesBody}>{renderBody()}</div>
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@best/ui/button";
 import { Monitor } from "lucide-react";
-import { CommandApproval } from "../approval-card";
+import { CommandApproval, QuestionCard } from "../approval-card";
 import { ComputerApprovalDialog } from "../computer-approval";
 import { CookieImportView } from "../cookie-import-view";
 import { FeedbackState } from "../feedback";
@@ -12,6 +12,7 @@ import css from "./feedback-preview.module.css";
 
 const pages = [
   { value: "command", label: "命令审批" },
+  { value: "question", label: "追问" },
   { value: "computer", label: "电脑操作" },
   { value: "cookies", label: "Cookie 导入" },
   { value: "plugins", label: "插件运行" },
@@ -88,6 +89,32 @@ function CommandExample() {
   );
 }
 
+function QuestionExample() {
+  const [result, setResult] = useState("");
+  if (result) return (
+    <FeedbackState tone="info" title={result} description="示例回答只保留在当前预览中。"
+      actions={<Button variant="outline" onClick={() => setResult("")}>再试一次</Button>} />
+  );
+  return (
+    <QuestionCard source="Claude Code · 示例项目" questions={[
+      {
+        header: "功能范围", question: "调整变更面板时，需要保留哪些功能？", multiSelect: false,
+        options: [
+          { label: "保留现有功能 (Recommended)", description: "只调整顶部栏和文件列表，保留搜索、筛选和提交操作。" },
+          { label: "精简面板", description: "只展示项目名、文件列表和差异。" },
+        ],
+      },
+      {
+        header: "查看方式", question: "希望支持哪些文件视图？", multiSelect: true,
+        options: [
+          { label: "列表", description: "集中列出变更的文件。" },
+          { label: "目录树", description: "按文件夹分组，可以展开或收起。" },
+        ],
+      },
+    ]} onAnswer={answers => setResult(answers ? "已回答 2 个问题" : "已取消回答")} />
+  );
+}
+
 function ComputerExample() {
   const [open, show] = useState(false);
   const [outcome, setOutcome] = useState("");
@@ -156,6 +183,7 @@ export default function FeedbackPreview() {
       </header>
       <div className={page === "plugins" ? css.tasks : css.body}>
         {page === "command" && <CommandExample />}
+        {page === "question" && <QuestionExample />}
         {page === "computer" && <ComputerExample />}
         {page === "cookies" && <CookieExample />}
         {page === "plugins" && <PluginTaskPreview />}

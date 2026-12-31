@@ -1,0 +1,6 @@
+div.tree {
+  min-height: 76px;
+  height: min(240px, 45dvh);
+  background: transparent;
+  border: none;
+}

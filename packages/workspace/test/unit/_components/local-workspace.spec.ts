@@ -79,7 +79,9 @@ for (const platform of ["darwin", "win32"]) {
       assert(html.includes(label), label);
     assert.doesNotMatch(html, /aria-label="(?:设置|切换[浅深]色主题)"/);
     const trigger = html.match(/<button[^>]*aria-label="账号菜单"[^>]*>.*?<\/button>/s)?.[0] ?? "";
-    assert.match(html, /role="img" aria-label="Everon"/);
+    assert.equal(html.match(/role="img" aria-label="Everon"/g)?.length, 1);
+    assert.match(html, /data-sidebar="expanded".*?aria-label="收起侧栏".*?aria-label="Everon".*?aria-label="对话侧栏"/s);
+    assert.match(html, /role="group" aria-label="新建对话".*?aria-label="新对话".*?<\/button>选择 Agent/s);
     assert.match(trigger, /aria-haspopup="menu"/);
     assert.match(trigger, /<svg/);
     assert.doesNotMatch(trigger, /登录/);

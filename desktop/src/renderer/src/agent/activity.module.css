@@ -1,3 +1,8 @@
+.approvalIcon {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-inline-end: var(--ev-space-1);
+}
 .wake {
   display: flex;
   align-items: center;
@@ -62,19 +67,8 @@
 .row details[open] summary > svg {
   transform: rotate(90deg);
 }
-.spinner,
 .row[data-state="running"] .state {
   color: var(--ev-progress);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .spinner {
-    animation: spin 1s linear infinite;
-  }
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 .repeat {
   min-width: 0;

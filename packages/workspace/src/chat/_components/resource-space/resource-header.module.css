@@ -16,7 +16,7 @@
   user-select: none;
 }
 .topbar[data-desktop] {
-  --left: max(var(--ev-space-4), var(--leading-controls, 0px));
+  --left: calc(var(--ev-space-4) + var(--leading-controls, 0px));
   --right: max(var(--ev-space-4), var(--caption-right, 0px));
   -webkit-app-region: drag;
 }
@@ -72,7 +72,7 @@
     gap: var(--ev-space-1);
   }
   .topbar {
-    padding-inline: max(var(--ev-space-2), var(--leading-controls, 0px))
+    padding-inline: calc(var(--ev-space-2) + var(--leading-controls, 0px))
       max(var(--ev-space-2), var(--caption-right, 0px));
   }
   .title {

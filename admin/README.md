@@ -1,6 +1,6 @@
-# Best 平台管理
+# Everon 平台管理
 
-Best 平台的管理后台是根 pnpm 工作区中的独立 SPA，基于 Vite、React、TypeScript 和 Ant Design。登录仅确认当前账号的会话状态，不授予管理权限。接口授权仍由服务端负责。
+Everon 平台的管理后台是根 pnpm 工作区中的独立 SPA，基于 Vite、React、TypeScript 和 Ant Design。登录仅确认当前账号的会话状态，不授予管理权限。接口授权仍由服务端负责。
 
 ## 命令
 
@@ -78,7 +78,7 @@ admin/
 
 ## 入口与关键文件
 
-- `index.html`：HTML 入口，`lang="zh-CN"`，标题为“Best 平台管理”，提供 `#root` 挂载点，并通过 `<script type="module" src="/src/main.tsx">` 加载应用入口；favicon 为内联 SVG。
+- `index.html`：HTML 入口，`lang="zh-CN"`，标题为“Everon 平台管理”，提供 `#root` 挂载点，并通过 `<script type="module" src="/src/main.tsx">` 加载应用入口；favicon 为内联 SVG。
 - `src/main.tsx`：应用入口，引入 `src/styles/global.css`，使用 `createRoot` 将 `<App />` 挂载到 `#root`，外层包裹 `StrictMode`。
 - `src/App.tsx`：组合 Ant Design `ConfigProvider`（`zh_CN` 语言包、主色 `#285bd8`）、管理端独立的 `QueryClientProvider` 和 `RouterProvider`。
 - `src/router/index.tsx`：使用 `createBrowserRouter` 定义路由表。
@@ -99,7 +99,7 @@ admin/
 
 1. `src/main.tsx` 挂载 `App`；`App` 通过 `ConfigProvider` 和 `QueryClientProvider` 包裹 `RouterProvider`，将 `router` 交给 React Router。
 2. `main.tsx` 在 React 渲染前发起一次会话恢复。`SessionGate` 等待结果，网络或服务异常时显示重试入口，未登录时跳转到 `/login`。登录后进入管理首页，已登录访问 `/login` 也返回首页。退出成功后回到本端 `/login`，退出失败则提示重试。已登录时 `AdminLayout` 展示当前用户名，`index` 子路由渲染 `HomePage`，`*` 子路由渲染 `NotFoundPage`。
-3. `AdminLayout` 用 `useMatch('/')` 判断当前是否首页，顶栏标题显示“首页”；品牌区显示 Best，侧栏的 `NavLink` 指向 `/` 并使用 `end` 精确匹配，内容区的 `<Outlet />` 渲染 `HomePage`。
+3. `AdminLayout` 用 `useMatch('/')` 判断当前是否首页，顶栏标题显示“首页”；品牌区显示 Everon，侧栏的 `NavLink` 指向 `/` 并使用 `end` 精确匹配，内容区的 `<Outlet />` 渲染 `HomePage`。
 4. `HomePage` 用组件内的 `useState` 初始化 `today`，`useEffect` 设置定时器在下一个本地午夜更新日期，并在卸载时清理定时器；页面只展示欢迎语和日期，不发起接口请求。
 5. 点击顶栏按钮会调用 `useLayoutStore` 的 `toggleSidebar`。`AdminLayout` 根据 `collapsed` 在根容器上切换 `admin collapsed` 类名：桌面样式下 CSS 收窄侧栏并隐藏品牌文字和导航文字（仅保留图标），按钮的 `aria-label`/`title` 在“收起导航”和“展开导航”之间切换，并维护 `aria-controls="navigation"` 与 `aria-expanded`；窄屏断点（≤720px）下折叠会隐藏导航区。
 6. 访问任意未匹配路径时，`*` 子路由渲染 `NotFoundPage`，它仍位于 `AdminLayout` 内，因此保留侧栏和顶栏；此时 `useMatch('/')` 不匹配，顶栏标题显示“页面未找到”。页面展示 404 和提示，点击“返回首页”通过 `<Link to="/" replace>` 回到 `/`，用 `/` 替换当前 404 历史记录。

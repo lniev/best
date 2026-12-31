@@ -1,6 +1,7 @@
 import { Button } from "@best/ui/button";
 import { Input } from "@best/ui/input";
 import { AttachmentMenu } from "@best/workspace/context";
+import { ManagementSelect } from "@best/workspace/management";
 import { Popover } from "@best/ui/popover";
 import type {
   AgentEffort,
@@ -11,6 +12,8 @@ import type {
 import { Clock3, FilePlus2, Paperclip, Layers, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PermissionMenu, type SessionPermissions } from "./permission-menu";
+import folders from "./context/folders.module.css";
+import { linkedFolders } from "./context/attachments";
 import { FileTree } from "../review/file-tree";
 import review from "../review/review.module.css";
 import styles from "./composer-tools.module.css";
@@ -34,11 +37,12 @@ type SharedTools = {
 
 type MainTools = SharedTools & {
   side?: false;
+  projects?: readonly LocalProject[];
   delay: string;
   canDelay: boolean;
   schedule(value: string): void;
   review: LocalAgentBridge["review"];
-  insert(path: string): void;
+  insert(path: string, folderId?: string): void;
 };
 
 type Props = MainTools | (SharedTools & {
@@ -49,13 +53,32 @@ type Props = MainTools | (SharedTools & {
 
 function AddMenu({ props, close }: { props: Props; close(transferFocus?: boolean): void }) {
   const [page, select] = useState<"files" | "timer">();
-  if (!props.side && page === "files") {
-    const source = props.project;
+  const [folderId, choose] = useState<string>();
+  if (!props.side && page === "files" && !props.project.projectless) {
+    const linked = linkedFolders(props.project, props.projects);
+    const source = folderId ? linked.find(folder => folder.id === folderId) : props.project;
     return (
       <>
         <Popover.Title>引用项目文件</Popover.Title>
-        <p>小型文本会随任务发送，超过 32768 字符的文件只引用路径。</p>
-        {source.authorized && <div className={review.review + " " + styles.tree}>
+        {(linked.length > 0 || folderId) && (
+          <label>
+            文件夹
+            <ManagementSelect
+              value={source?.id ?? ""}
+              onChange={event => choose(event.target.value === props.project.id ? undefined : event.target.value)}
+            >
+              {!source && <option value="" disabled>请重新选择</option>}
+              <option value={props.project.id}>{props.project.name}（当前）</option>
+              {linked.map(folder => <option value={folder.id} key={folder.id}>{folder.name}</option>)}
+            </ManagementSelect>
+          </label>
+        )}
+        <p>{!source?.authorized
+          ? "文件夹已移出项目或授权失效，请重新选择。"
+          : folderId
+            ? "仅发送不超过 32768 字符的文本，工作目录保持不变。"
+            : "小型文本会随任务发送，超过 32768 字符的文件只引用路径。"}</p>
+        {source?.authorized && <div className={review.review + " " + folders.tree}>
           <FileTree
             key={source.id}
             context={{
@@ -67,7 +90,7 @@ function AddMenu({ props, close }: { props: Props; close(transferFocus?: boolean
             revision={0}
             onOpen={(target) => {
               close();
-              props.insert(target.path);
+              props.insert(target.path, folderId);
             }}
           />
         </div>}
@@ -87,7 +110,7 @@ function AddMenu({ props, close }: { props: Props; close(transferFocus?: boolean
         <Paperclip aria-hidden />
         添加图片或文本文件
       </Button>
-      {!props.side && <Button variant="ghost" type="button" onClick={() => select("files")}>
+      {!props.side && !props.project.projectless && <Button variant="ghost" type="button" onClick={() => select("files")}>
         <FilePlus2 aria-hidden />
         引用项目文件
       </Button>}
@@ -181,13 +204,15 @@ export function ComposerTools(props: Props) {
       >
         {(close) => <AddMenu props={props} close={close} />}
       </AttachmentMenu>
-      <PermissionMenu
+      {project.projectless ? (
+        <span title="无项目会话只读，不访问项目目录">{side ? "只读" : "无项目 · 只读"}</span>
+      ) : <PermissionMenu
         side={side}
         {...props.permissions}
         value={props.options.permission}
         select={props.selectPermission}
         disabled={disabled || !project.authorized || (props.side === true && !props.agentAvailable)}
-      />
+      />}
       {!props.side && props.delay && (
         <Button variant="ghost"
           type="button"

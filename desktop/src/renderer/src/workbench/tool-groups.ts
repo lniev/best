@@ -2,7 +2,7 @@ import type {
   CodeGuidePosition,
   CodeGuideSummary,
 } from "@best/contracts";
-import type { LocalSnapshot, WorkbenchLayout } from "@best/desktop-sdk";
+import type { LocalSnapshot, SidebarBrowserState, WorkbenchLayout } from "@best/desktop-sdk";
 import { branchHead } from "../agent/branch-state";
 import type { ReviewTarget } from "../review";
 import { keyOf, tabExists, type Tab, type TerminalTab } from "./tabs";
@@ -48,12 +48,31 @@ export type ToolTab = { id: string } & (
     }
 );
 type GuideToolTab = Extract<ToolTab, { kind: "guide" }>;
+export type BrowserTab = Extract<ToolTab, { kind: "browser" }>;
+export type BrowserWindowEvent = NonNullable<SidebarBrowserState["tabWindow"]>;
+export type DockMenuRequest = {
+  pageId: string;
+  projectId: string;
+  intent: NonNullable<BrowserWindowEvent["intent"]>;
+  userId: number;
+  chatKey: string;
+};
+type DetachedSlot = {
+  index: number;
+  left?: string;
+  right?: string;
+  paired?: string;
+  privateMode?: boolean;
+  title?: string;
+};
 export type ToolGroup = {
   tabs: ToolTab[];
   active: string;
   split?: string;
   open: boolean;
   ratio: number;
+  // Positions exist only while Main owns a live, detached page.
+  detached?: Record<string, DetachedSlot>;
 };
 export type ToolGroups = Record<string, ToolGroup>;
 export const cloudScope = "cloud";
@@ -249,6 +268,76 @@ export function reorderTools(group: ToolGroup, from: string, to: string) {
   const tabs = group.tabs.slice();
   tabs.splice(end, 0, ...tabs.splice(start, 1));
   return { ...group, tabs };
+}
+
+// A window transfer is neither a close nor a new navigation. The main process
+// can also dock a newly opened popup, which has no previous slot in this strip.
+export function browserWindowEvent(groups: ToolGroups, event: BrowserWindowEvent): ToolGroups {
+  const { op, projectId: scope, pageId: id } = event;
+  if (op === "dragStart" || op === "dragEnd" || op === "settings") return groups;
+  const group = groups[scope] ?? emptyGroup;
+  const index = group.tabs.findIndex((tab) => tab.id === id);
+  const tab = group.tabs[index];
+  if (tab && (tab.kind !== "browser" || (tab.projectId ?? cloudScope) !== scope)) return groups;
+  const detached = { ...group.detached };
+  if (op === "detached") {
+    if (tab?.kind !== "browser") return groups;
+    detached[id] = {
+      index,
+      left: group.tabs[index - 1]?.id,
+      right: group.tabs[index + 1]?.id,
+      paired: group.active === id ? group.split : group.split === id ? group.active : undefined,
+      privateMode: tab.privateMode || event.privateMode,
+      title: event.title || tab.title,
+    };
+    return { ...groups, [scope]: { ...removeTools(group, [id]), detached } };
+  }
+  const slot = detached[id];
+  delete detached[id];
+  const next = { ...group };
+  if (Object.keys(detached).length) next.detached = detached;
+  else delete next.detached;
+  if (op === "closed") return slot ? { ...groups, [scope]: next } : groups;
+  if (Object.entries(groups).some(([key, other]) =>
+    key !== scope && (other.detached?.[id] || other.tabs.some((item) => item.id === id)),
+  )) return groups;
+  const tabs = group.tabs.slice();
+  const existing = tab?.kind === "browser" ? tab : undefined;
+  const title = event.title || slot?.title || existing?.title;
+  const page: BrowserTab = {
+    kind: "browser",
+    id,
+    restoreId: id,
+    ...(scope !== cloudScope && { projectId: scope }),
+    ...((event.privateMode || slot?.privateMode || existing?.privateMode) && { privateMode: true }),
+    ...(title && { title }),
+  };
+  if (existing) {
+    tabs[index] = page;
+    return { ...groups, [scope]: selectTool({ ...next, tabs }, id) };
+  }
+  const right = tabs.findIndex((item) => item.id === slot?.right);
+  const left = tabs.findIndex((item) => item.id === slot?.left);
+  const at = right >= 0 ? right : left >= 0 ? left + 1 : slot?.index ?? tabs.length;
+  tabs.splice(at, 0, page);
+  const split = group.split ?? (slot?.paired === group.active ? slot.paired : undefined);
+  return { ...groups, [scope]: { ...next, tabs, active: id, open: true, split } };
+}
+
+// The page may finish loading after a project, account or chat switch. Only
+// the original active tab may consume this one-shot menu hint.
+export function dockMenuIntent(
+  request: DockMenuRequest,
+  target: { userId: number; chatKey: string; scope: string; group: ToolGroup },
+) {
+  const { group, scope } = target;
+  if (!group.open || group.active !== request.pageId ||
+      request.userId !== target.userId || request.chatKey !== target.chatKey ||
+      request.projectId !== scope) return;
+  const page = group.tabs.find((item) => item.id === request.pageId);
+  if (page?.kind !== "browser" || (page.projectId ?? cloudScope) !== scope) return;
+  if (page.privateMode && request.intent !== "quote") return;
+  return request.intent;
 }
 
 export function restoreGroups(snapshot: LocalSnapshot): ToolGroups {

@@ -5,7 +5,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { cleanBaseline, turnBaseline } from '../../../../src/main/filesystem/turn-baseline'
+import { cleanBaseline, commandBaseline, commandCandidates, turnBaseline } from '../../../../src/main/filesystem/turn-baseline'
 import { access, localToolsAvailable, openProject } from '../../../../src/main/projects/access'
 
 const executable = [
@@ -81,6 +81,10 @@ mac('excludes flagged, converted, sensitive and omitted dirty paths from any cle
   expect(baseline?.size).toBe(64)
   expect(baseline?.get('staged')?.text).toBe('prioritize tracked')
   expect(baseline?.has('both')).toBe(false)
+  write('new-9', 'rewritten untracked')
+  expect(baseline?.has('new-9')).toBe(false)
+  expect(await commandBaseline(project, 'new-9', signal, baseline)).toBeUndefined()
+  expect(await commandBaseline(project, 'both', signal, baseline)).toBeUndefined()
   for (const path of ['.env', 'skipped', 'assumed', 'both', 'converted', '../clean name', 'unknown']) {
     expect(await cleanBaseline(project, path, signal, baseline)).toBeUndefined()
   }
@@ -90,4 +94,68 @@ mac('excludes flagged, converted, sensitive and omitted dirty paths from any cle
   const cancelled = turnBaseline(project, controller.signal)
   controller.abort()
   expect(await cleanBaseline(project, 'clean name', signal, await cancelled)).toBeUndefined()
+})
+
+mac('recovers only turn-start working bytes for commands, including formerly dirty and removed files', async () => {
+  const { project, signal, file, write, git } = await setup()
+  write('both', 'staged')
+  git('add', 'both')
+  write('both', 'my unfinished edit')
+  write('staged', 'pending working edit')
+  write('draft.txt', 'new in my working tree')
+  const index = readFileSync(file('.git/index'))
+  const baseline = await turnBaseline(project, signal)
+  write('clean name', 'script output')
+  write('both', 'finished')
+  write('staged', 'original\n')
+  unlinkSync(file('deleted'))
+  unlinkSync(file('draft.txt'))
+  write('新增 文档.md', 'created')
+
+  const candidates = await commandCandidates(project, signal, baseline)
+  expect(candidates.sort()).toEqual(['both', 'clean name', 'deleted', 'draft.txt', 'staged', '新增 文档.md'])
+  const before = (path: string) => commandBaseline(project, path, signal, baseline)
+  expect((await before('both'))?.text).toBe('my unfinished edit')
+  expect((await before('staged'))?.text).toBe('pending working edit')
+  expect((await before('draft.txt'))?.text).toBe('new in my working tree')
+  expect(await before('clean name')).toMatchObject({ mode: 0o644, version: 'index', text: 'original\n' })
+  expect((await before('deleted'))?.text).toBe('original\n')
+  expect(await before('新增 文档.md')).toBeNull()
+  expect(readFileSync(file('.git/index'))).toEqual(index)
+  git('add', 'both')
+  expect(await commandCandidates(project, signal, baseline)).toEqual([])
+  expect(await before('both')).toBeUndefined()
+  expect(await before('clean name')).toBeUndefined()
+  expect(await before('新增 文档.md')).toBeUndefined()
+})
+
+mac('does not infer command preimages from ignored, unsafe or unverified entries', async () => {
+  const { project, signal, file, write, git } = await setup()
+  git('update-index', '--assume-unchanged', 'assumed')
+  git('update-index', '--skip-worktree', 'skipped')
+  write('.gitignore', 'ignored\noriginally-ignored\n')
+  write('originally-ignored', 'pre-existing')
+  write('binary', 'binary\x00bytes')
+  symlinkSync(file('clean name'), file('alias'))
+  git('add', 'alias', 'binary')
+  git('update-ref', 'HEAD', git('commit-tree', git('write-tree'), '-m', 'links'))
+  const baseline = await turnBaseline(project, signal)
+  unlinkSync(file('alias'))
+  unlinkSync(file('binary'))
+  write('ignored', 'script')
+  write('auth.json', 'sensitive')
+  write('.gitignore', 'ignored\n')
+  write('originally-ignored', 'edited')
+  symlinkSync(file('clean name'), file('link'))
+  const candidates = await commandCandidates(project, signal, baseline)
+  expect(candidates).not.toContain('ignored')
+  expect(candidates).not.toContain('auth.json')
+  for (const path of ['alias', 'binary', 'ignored', 'originally-ignored', 'link', 'auth.json', '.env', '../both',
+    'skipped', 'assumed', 'converted', 'never-existed']) {
+    expect(await commandBaseline(project, path, signal, baseline), path).toBeUndefined()
+  }
+  expect(await commandBaseline(project, 'clean name', AbortSignal.abort(), baseline)).toBeUndefined()
+  expect(await commandCandidates(project, AbortSignal.abort(), baseline)).toEqual([])
+  expect(await commandCandidates(project, signal, new Map(baseline))).toEqual([])
+  expect(await commandBaseline(project, 'both', signal, new Map(baseline))).toBeUndefined()
 })

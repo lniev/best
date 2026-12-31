@@ -22,6 +22,7 @@ import styles from "./chat-links.module.css";
 
 type Host = {
   bridge: LocalAgentBridge;
+  project?: { id: string };
   active: boolean;
   blocked: boolean;
   onWeb(url: string): void;
@@ -82,7 +83,10 @@ export function WebLinkMenu({
     try {
       if (key === "tab") onWeb(address);
       else if (key === "copy") await navigator.clipboard.writeText(address);
-      else await bridge.browser({ op: "openLink", action: key, url: address });
+      else await bridge.browser({
+        op: "openLink", action: key, url: address,
+        ...(key === "window" && { projectId: host.project?.id ?? "cloud" }),
+      });
     } catch {
       setError(
         key === "copy"

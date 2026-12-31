@@ -299,7 +299,7 @@ export function teachingHint(
   const adaptiveNote =
     depth === 'adaptive' && effectiveLevel === undefined && mode === 'basics' ? '本次先从基础讲，再补标准步骤。' : ''
   return (
-    '\n\n[Best 教学提示] ' + modeText[mode] + adaptiveNote + prerequisiteLine +
+    '\n\n[Everon 教学提示] ' + modeText[mode] + adaptiveNote + prerequisiteLine +
     '\n只给策略和当前问题本身有的短词，不输出新知识点名称或明细、完整历史、标识、用户资料或学习作答。' +
     '生成 lesson 时补充可选的 basics 和 advanced 两个字段（各 48 到 150 字内：basics 用生活案例与适用边界，advanced 强调代价与权衡）。' +
     '当用户主动选择基础时不要给出过难推导；进阶时强调权衡。' +
@@ -317,7 +317,7 @@ export function developerHint(overview: GuideOverview, serverName: string): stri
   const newFirst =
     overview.settings.auto === 'new' ? '本轮优先讲新概念，已掌握的可省略。' : ''
   return (
-    '\n\n[Best 开发后导读] 用户已启用开发后自动导读。当且仅当你确实完成代码修改和必要验证后，在最终回复前调用一次 mcp__' + tool + '__code_guide 提交简短导读。' + newFirst +
+    '\n\n[Everon 开发后导读] 用户已启用开发后自动导读。当且仅当你确实完成代码修改和必要验证后，在最终回复前调用一次 mcp__' + tool + '__code_guide 提交简短导读。' + newFirst +
     '本轮没有任何真实代码变更时不要调用；' +
     '用户只询问原理、要求讲解/反向教学或只想看看/了解实现（不要求改代码）时，不要调用；' +
     '不得新增任务，不得为此额外修改文件。' +

@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Git 改动面板 · Demo</title>
+<style>
+  :root {
+    --surface-sidebar: rgba(17, 17, 18, 0.72);
+    --surface-elevated: #1f1f21;
+    --surface-hover: rgba(255, 255, 255, 0.06);
+    --surface-active: rgba(255, 255, 255, 0.13);
+    --surface-control: rgba(255, 255, 255, 0.04);
+    --text-primary: #ececec;
+    --text-secondary: #a3a3a3;
+    --text-muted: #8a8a8a;
+    --border-default: rgba(255, 255, 255, 0.10);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --success: #70d6ac;
+    --danger: #ff9993;
+    --warning: #f7be71;
+    --info: #94baff;
+    --focus: #94baff;
+    --radius-inline: 4px;
+    --radius-row: 6px;
+    --radius-control: 8px;
+    --radius-panel: 12px;
+    --shadow-popover: 0 3px 12px rgba(0, 0, 0, 0.2), 0 8px 24px rgba(0, 0, 0, 0.25);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+  }
+
+  body {
+    color: var(--text-primary);
+    background:
+      radial-gradient(560px 420px at 10% 58%, rgba(170, 100, 40, 0.34), transparent 68%),
+      radial-gradient(520px 520px at 86% 12%, rgba(40, 86, 104, 0.24), transparent 70%),
+      #060606;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  .file-row:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  /* 模拟桌面自带的毛玻璃侧栏；嵌入 Everon 后由宿主提供背景。 */
+  .panel {
+    position: relative;
+    width: 360px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-sidebar);
+    backdrop-filter: blur(30px) saturate(120%);
+    -webkit-backdrop-filter: blur(30px) saturate(120%);
+    border-right: 1px solid var(--border-default);
+    font-size: 13px;
+    user-select: none;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 52px;
+    padding: 0 12px;
+    flex: none;
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .project-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 164px;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-control);
+    background: var(--surface-control);
+    color: var(--text-primary);
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .project-btn:hover,
+  .project-btn[aria-expanded="true"] {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .project-btn .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .project-btn svg {
+    flex: none;
+    color: var(--text-secondary);
+  }
+
+  .file-count {
+    flex: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .spacer { flex: 1; }
+
+  .segmented {
+    display: inline-flex;
+    flex: none;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-control);
+    background: var(--surface-control);
+  }
+
+  .segmented button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--radius-row);
+    color: var(--text-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .segmented button:hover {
+    color: var(--text-primary);
+  }
+
+  .segmented button[aria-pressed="true"] {
+    background: var(--surface-active);
+    color: var(--text-primary);
+  }
+
+  .segmented svg { flex: none; }
+
+  /* 项目下拉菜单 */
+  .menu {
+    position: absolute;
+    top: 46px;
+    left: 10px;
+    z-index: 10;
+    min-width: 232px;
+    max-width: 300px;
+    padding: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-panel);
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .menu[hidden] { display: none; }
+
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: var(--radius-row);
+    color: var(--text-primary);
+    text-align: left;
+  }
+
+  .menu-item:hover { background: var(--surface-hover); }
+
+  .menu-item svg {
+    flex: none;
+    color: var(--text-secondary);
+  }
+
+  .menu-item .menu-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .menu-item .menu-count {
+    flex: none;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .menu-item[aria-current="true"] .menu-check { color: var(--text-primary); }
+  .menu-item:not([aria-current="true"]) .menu-check { visibility: hidden; }
+
+  /* 内容区 */
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 8px 8px 16px;
+  }
+
+  .empty {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+
+  .empty-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #b9b9b9;
+  }
+
+  .empty p { margin: 0; }
+
+  /* 分组 */
+  .group + .group { margin-top: 10px; }
+
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: var(--radius-row);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .group-head:hover { background: var(--surface-hover); }
+
+  .group-head svg {
+    flex: none;
+    transition: transform 0.12s ease;
+  }
+
+  .group-head[aria-expanded="false"] svg { transform: rotate(-90deg); }
+
+  .group-head .group-name { color: var(--text-secondary); }
+
+  .group-head .group-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+  .group-head .stage-all {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-row);
+    color: var(--text-muted);
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease;
+  }
+
+  .group-head:hover .stage-all,
+  .group-head:focus-within .stage-all { opacity: 1; }
+  .group-head .stage-all:hover { background: var(--surface-active); color: var(--text-primary); }
+
+  /* 文件行 */
+  .file-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 34px;
+    padding: 4px 6px 4px 8px;
+    border-radius: var(--radius-row);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .file-row:hover { background: var(--surface-hover); }
+  .file-row[aria-expanded="true"] { background: var(--surface-hover); }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 15px;
+    height: 15px;
+    border-radius: var(--radius-inline);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .badge.modified { color: var(--warning); background: rgba(247, 190, 113, 0.14); }
+  .badge.added { color: var(--success); background: rgba(112, 214, 172, 0.14); }
+  .badge.deleted { color: var(--danger); background: rgba(255, 153, 147, 0.14); }
+  .badge.renamed { color: var(--info); background: rgba(148, 186, 255, 0.14); }
+  .badge.untracked { color: #b5b5b5; background: rgba(255, 255, 255, 0.10); }
+  .badge.conflict { color: var(--danger); background: rgba(255, 153, 147, 0.18); }
+
+  .path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+
+  .path .dir { color: var(--text-muted); }
+  .path .base { color: var(--text-primary); }
+
+  .stats {
+    flex: none;
+    display: inline-flex;
+    gap: 5px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .stats .add { color: var(--success); }
+  .stats .del { color: var(--danger); }
+
+  .row-action {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-row);
+    color: var(--text-secondary);
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+  }
+
+  .file-row:hover .row-action,
+  .file-row:focus-within .row-action { opacity: 1; }
+  .row-action:hover { background: var(--surface-active); color: var(--text-primary); }
+
+  .children { padding-left: 0; }
+
+  /* 文件展开后的差异预览 */
+  .diff {
+    margin: 2px 4px 8px 30px;
+    padding: 8px 0;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-control);
+    background: rgba(0, 0, 0, 0.24);
+    font: 11.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace;
+    overflow: hidden;
+    user-select: text;
+  }
+
+  .diff-line {
+    padding: 0 10px;
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-secondary);
+  }
+
+  .diff-line.add { color: var(--success); background: rgba(112, 214, 172, 0.08); }
+  .diff-line.del { color: var(--danger); background: rgba(255, 153, 147, 0.08); }
+  .diff-line.hunk { color: var(--text-muted); }
+
+  /* 树形视图 */
+  .folder-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding-right: 8px;
+    border-radius: var(--radius-row);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    width: 100%;
+    text-align: left;
+  }
+
+  .folder-row:hover { background: var(--surface-hover); }
+
+  .folder-row .chevron {
+    flex: none;
+    color: var(--text-muted);
+    transition: transform 0.12s ease;
+  }
+
+  .folder-row[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+
+  .folder-row svg.folder {
+    flex: none;
+    color: var(--text-secondary);
+  }
+
+  .folder-row .folder-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+  }
+
+  .folder-row .folder-count {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tree .file-row {
+    padding-left: 6px;
+  }
+
+  .hint {
+    position: fixed;
+    right: 16px;
+    bottom: 14px;
+    color: rgba(255, 255, 255, 0.42);
+    font-size: 12px;
+    text-align: right;
+    line-height: 1.6;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<aside class="panel" id="panel" aria-label="Git 改动">
+  <div class="toolbar">
+    <button class="project-btn" id="projectBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="切换项目">
+      <!-- folder -->
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+      </svg>
+      <span class="name" id="projectName"></span>
+      <!-- chevron-down -->
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
+    </button>
+    <span class="file-count" id="fileCount"></span>
+    <span class="spacer"></span>
+    <div class="segmented" role="group" aria-label="展示方式">
+      <button type="button" data-view="list" aria-pressed="true" title="列表">
+        <!-- list -->
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+          <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+        </svg>
+        列表
+      </button>
+      <button type="button" data-view="tree" aria-pressed="false" title="树形">
+        <!-- list-tree -->
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/>
+          <path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>
+        </svg>
+        树形
+      </button>
+    </div>
+  </div>
+
+  <div class="menu" id="projectMenu" role="menu" hidden></div>
+  <div class="body" id="body"></div>
+</aside>
+
+<div class="hint">
+  演示：点击左上角切换项目 · 右侧切换 列表 / 树形<br />
+  点击文件展开差异 · 悬停行可暂存 / 取消暂存
+</div>
+
+<script>
+  const statusMeta = {
+    modified: { letter: "M", label: "修改" },
+    added: { letter: "A", label: "新增" },
+    deleted: { letter: "D", label: "删除" },
+    renamed: { letter: "R", label: "重命名" },
+    untracked: { letter: "U", label: "未跟踪" },
+    conflict: { letter: "!", label: "冲突" },
+  };
+
+  const groups = [
+    { key: "staged", label: "已暂存" },
+    { key: "unstaged", label: "未暂存" },
+    { key: "untracked", label: "未跟踪" },
+  ];
+
+  // 示例数据：第一个项目保持截图中的空工作区状态。
+  const projects = [
+    { id: "ldata-dc-admin", name: "ldata-dc-admin", files: [] },
+    {
+      id: "best",
+      name: "best",
+      files: [
+        { path: "desktop/src/renderer/src/review/changes.tsx", status: "modified", stage: "staged", additions: 42, deletions: 18,
+          diff: ["@@ -1,3 +1,4 @@", " import { useMemo } from \"react\";", "+import { ChangeList } from \"./change-list\";", "-import { ToolToolbar } from \"@best/workspace/tool-panel\";", " import styles from \"./review.module.css\";"] },
+        { path: "desktop/src/renderer/src/review/file-tree.tsx", status: "modified", stage: "staged", additions: 6, deletions: 2 },
+        { path: "desktop/src/renderer/src/review/old-panel.tsx", status: "deleted", stage: "staged", deletions: 54 },
+        { path: "packages/workspace/src/chat/_components/chat-activity.tsx", status: "modified", stage: "unstaged", additions: 12, deletions: 4 },
+        { path: "desktop/src/renderer/src/review/review.module.css", status: "modified", stage: "unstaged", additions: 25, deletions: 3 },
+        { path: "desktop/src/main/git/status.ts", status: "renamed", stage: "staged", previousPath: "desktop/src/main/git/changes.ts", additions: 3, deletions: 1 },
+        { path: "docs/design/git-changes-panel-demo.html", status: "untracked", stage: "untracked", untracked: true },
+      ],
+    },
+    {
+      id: "everon-web",
+      name: "everon-web",
+      files: [
+        { path: "src/pages/Home.tsx", status: "modified", stage: "staged", additions: 8, deletions: 3 },
+        { path: "src/pages/Login.tsx", status: "modified", stage: "staged", additions: 2, deletions: 0 },
+        { path: "src/components/ui/Button.tsx", status: "added", stage: "staged", additions: 36, deletions: 0 },
+        { path: "src/components/ui/Input.tsx", status: "added", stage: "staged", additions: 28, deletions: 0 },
+        { path: "src/styles/global.css", status: "modified", stage: "unstaged", additions: 14, deletions: 9 },
+        { path: "README.md", status: "modified", stage: "unstaged", additions: 4, deletions: 1 },
+        { path: "src/config/routes.ts", status: "conflict", stage: "unstaged", additions: 5, deletions: 5 },
+      ],
+    },
+  ];
+
+  const state = {
+    projectId: "ldata-dc-admin",
+    view: "list",
+    menuOpen: false,
+    collapsedGroups: new Set(),
+    collapsedFolders: new Set(),
+    expandedFiles: new Set(),
+  };
+
+  const panel = document.getElementById("panel");
+  const bodyEl = document.getElementById("body");
+  const projectBtn = document.getElementById("projectBtn");
+  const projectName = document.getElementById("projectName");
+  const fileCount = document.getElementById("fileCount");
+  const projectMenu = document.getElementById("projectMenu");
+
+  const icon = {
+    check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    chevron: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    folder: '<svg class="folder" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+    plus: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
+    minus: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    menuFolder: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+    menuCheck: '<svg class="menu-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  };
+
+  function currentProject() {
+    return projects.find((item) => item.id === state.projectId);
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[ch]));
+  }
+
+  function splitPath(path) {
+    const index = path.lastIndexOf("/");
+    return index < 0
+      ? { dir: "", base: path }
+      : { dir: path.slice(0, index + 1), base: path.slice(index + 1) };
+  }
+
+  function statsHtml(file) {
+    if (file.status === "untracked" || file.status === "renamed" && file.additions == null) return "";
+    const parts = [];
+    if (file.additions != null) parts.push(`<span class="add">+${file.additions}</span>`);
+    if (file.deletions != null) parts.push(`<span class="del">-${file.deletions}</span>`);
+    return `<span class="stats">${parts.join("")}</span>`;
+  }
+
+  function stageAction(file, label) {
+    return `<button class="row-action" type="button" data-action="stage" data-path="${escapeHtml(file.path)}" title="${label}" aria-label="${label} ${escapeHtml(file.path)}">${file.stage === "staged" ? icon.minus : icon.plus}</button>`;
+  }
+
+  function stageLabel(file) {
+    return file.stage === "staged" ? "取消暂存" : "暂存文件";
+  }
+
+  function diffHtml(file) {
+    const lines = file.diff ?? ["@@ 示例差异 @@", "- 旧的实现", "+ 新的实现", " 未变化的上下文行"];
+    return `<div class="diff">${lines.map((line) => {
+      const kind = line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "";
+      return `<div class="diff-line ${kind}">${escapeHtml(line)}</div>`;
+    }).join("")}</div>`;
+  }
+
+  function fileRowHtml(file, depth = 0, tree = false) {
+    const meta = statusMeta[file.status];
+    const { dir, base } = splitPath(file.path);
+    const expanded = state.expandedFiles.has(file.path);
+    const indent = tree ? ` style="padding-left:${10 + depth * 14}px"` : "";
+    const pathHtml = tree
+      ? `<span class="path"><span class="base">${escapeHtml(base)}</span></span>`
+      : `<span class="path" title="${escapeHtml(file.path)}"><span class="dir">${escapeHtml(dir)}</span><span class="base">${escapeHtml(base)}</span></span>`;
+    return `
+      <div class="file" data-file-wrap="${escapeHtml(file.path)}">
+        <div class="file-row" role="button" tabindex="0" data-action="toggle-file" data-path="${escapeHtml(file.path)}" aria-expanded="${expanded}"${indent}>
+          <span class="badge ${file.status}" title="${meta.label}">${meta.letter}</span>
+          ${pathHtml}
+          ${statsHtml(file)}
+          ${stageAction(file, stageLabel(file))}
+        </div>
+        ${expanded ? diffHtml(file) : ""}
+      </div>`;
+  }
+
+  function buildTree(files) {
+    const root = { folders: new Map(), files: [] };
+    for (const file of files) {
+      const segments = file.path.split("/");
+      let node = root;
+      for (const segment of segments.slice(0, -1)) {
+        if (!node.folders.has(segment)) node.folders.set(segment, { folders: new Map(), files: [] });
+        node = node.folders.get(segment);
+      }
+      node.files.push(file);
+    }
+    return root;
+  }
+
+  function countFiles(node) {
+    let total = node.files.length;
+    for (const child of node.folders.values()) total += countFiles(child);
+    return total;
+  }
+
+  function treeHtml(node, prefix, depth) {
+    const rows = [];
+    const folders = [...node.folders.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const files = [...node.files].sort((a, b) => a.path.localeCompare(b.path));
+    for (const [rawName, rawChild] of folders) {
+      // 只有一个子目录且没有文件时合并成一行，避免路径过深。
+      let name = rawName;
+      let child = rawChild;
+      while (!child.files.length && child.folders.size === 1) {
+        const [nextName, nextChild] = child.folders.entries().next().value;
+        name += "/" + nextName;
+        child = nextChild;
+      }
+      const folderPath = prefix ? prefix + "/" + rawName : rawName;
+      const collapsed = state.collapsedFolders.has(folderPath);
+      rows.push(`
+        <button class="folder-row" type="button" data-action="toggle-folder" data-folder="${escapeHtml(folderPath)}" aria-expanded="${!collapsed}" style="padding-left:${8 + depth * 14}px">
+          <span class="chevron">${icon.chevron}</span>
+          ${icon.folder}
+          <span class="folder-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+          <span class="folder-count">${countFiles(child)}</span>
+        </button>`);
+      if (!collapsed) rows.push(treeHtml(child, folderPath, depth + 1));
+    }
+    for (const file of files) rows.push(fileRowHtml(file, depth, true));
+    return rows.join("");
+  }
+
+  function renderToolbar() {
+    const project = currentProject();
+    projectName.textContent = project.name;
+    projectName.title = project.name;
+    fileCount.textContent = `${project.files.length} 个文件`;
+    panel.querySelectorAll(".segmented button").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
+    });
+    projectBtn.setAttribute("aria-expanded", String(state.menuOpen));
+  }
+
+  function renderMenu() {
+    projectMenu.hidden = !state.menuOpen;
+    if (!state.menuOpen) return;
+    projectMenu.innerHTML = projects.map((project) => `
+      <button class="menu-item" type="button" role="menuitemradio" aria-checked="${project.id === state.projectId}" aria-current="${project.id === state.projectId}" data-action="project" data-id="${project.id}">
+        ${icon.menuFolder}
+        <span class="menu-name">${escapeHtml(project.name)}</span>
+        <span class="menu-count">${project.files.length} 个文件</span>
+        ${icon.menuCheck}
+      </button>`).join("");
+  }
+
+  function renderBody() {
+    const project = currentProject();
+    if (!project.files.length) {
+      bodyEl.innerHTML = `
+        <div class="empty" role="status">
+          <div class="empty-icon">${icon.check}</div>
+          <p>工作区干净，无改动</p>
+        </div>`;
+      return;
+    }
+    const isTree = state.view === "tree";
+    const sections = groups.flatMap((group) => {
+      const files = project.files.filter((file) => file.stage === group.key);
+      if (!files.length) return [];
+      const collapsed = state.collapsedGroups.has(group.key);
+      const canStageAll = group.key !== "staged";
+      const head = `
+        <button class="group-head" type="button" data-action="toggle-group" data-group="${group.key}" aria-expanded="${!collapsed}">
+          ${icon.chevron}
+          <span class="group-name">${group.label}</span>
+          <span class="group-count">${files.length}</span>
+          ${canStageAll ? `<span class="stage-all" role="button" tabindex="0" data-action="stage-all" data-group="${group.key}" title="暂存全部" aria-label="暂存全部 ${group.label}">${icon.plus}</span>` : ""}
+        </button>`;
+      const content = collapsed
+        ? ""
+        : isTree
+          ? `<div class="tree">${treeHtml(buildTree(files), "", 0)}</div>`
+          : files.map((file) => fileRowHtml(file)).join("");
+      return [`<section class="group" aria-label="${group.label}">${head}${content}</section>`];
+    });
+    bodyEl.innerHTML = sections.join("");
+  }
+
+  function render() {
+    renderToolbar();
+    renderMenu();
+    renderBody();
+  }
+
+  function toggleStage(file) {
+    if (file.stage === "staged") {
+      file.stage = file.untracked ? "untracked" : "unstaged";
+    } else {
+      file.stage = "staged";
+    }
+  }
+
+  projectBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    state.menuOpen = !state.menuOpen;
+    render();
+  });
+
+  panel.querySelector(".segmented").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-view]");
+    if (!button) return;
+    state.view = button.dataset.view;
+    render();
+  });
+
+  bodyEl.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-action]");
+    if (!target) return;
+    const action = target.dataset.action;
+    if (action === "toggle-group") {
+      const key = target.dataset.group;
+      state.collapsedGroups.has(key) ? state.collapsedGroups.delete(key) : state.collapsedGroups.add(key);
+      render();
+      return;
+    }
+    if (action === "stage-all") {
+      event.stopPropagation();
+      const project = currentProject();
+      const key = target.dataset.group;
+      project.files.forEach((file) => {
+        if (file.stage === key) file.stage = "staged";
+      });
+      render();
+      return;
+    }
+    if (action === "toggle-folder") {
+      const folder = target.dataset.folder;
+      state.collapsedFolders.has(folder) ? state.collapsedFolders.delete(folder) : state.collapsedFolders.add(folder);
+      render();
+      return;
+    }
+    if (action === "toggle-file") {
+      const path = target.dataset.path;
+      state.expandedFiles.has(path) ? state.expandedFiles.delete(path) : state.expandedFiles.add(path);
+      render();
+      return;
+    }
+    if (action === "stage") {
+      event.stopPropagation();
+      const project = currentProject();
+      const file = project.files.find((item) => item.path === target.dataset.path);
+      if (file) toggleStage(file);
+      render();
+    }
+  });
+
+  bodyEl.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches(".file-row, .stage-all")) {
+      event.preventDefault();
+      event.target.click();
+    }
+  });
+
+  projectMenu.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-action='project']");
+    if (!item) return;
+    state.projectId = item.dataset.id;
+    state.menuOpen = false;
+    state.collapsedGroups.clear();
+    state.collapsedFolders.clear();
+    state.expandedFiles.clear();
+    render();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (state.menuOpen && !panel.contains(event.target)) {
+      state.menuOpen = false;
+      render();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.menuOpen) {
+      state.menuOpen = false;
+      render();
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>

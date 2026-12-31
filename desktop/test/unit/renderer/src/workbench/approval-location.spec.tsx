@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { LocalTask, LocalSnapshot } from "@best/desktop-sdk";
 import { approvalLocation } from "../../../../../src/renderer/src/workbench/approval-location";
+import { TaskTurn } from "../../../../../src/renderer/src/agent/transcript";
 import {
   LiveApproval,
   TaskApproval,
@@ -92,6 +93,44 @@ it("targets just the owning composer, offering a route back when the side tab is
       false,
     ),
   ).toBeUndefined();
+});
+
+it("renders a live question only in its owning composer without permission buttons", () => {
+  const row = { ...task, agentId: "claude" as const };
+  const approval = {
+    ...request, title: "请回答问题", source: "Claude Code", detail: "", remember: undefined,
+    questions: [{
+      question: "保留哪些功能？", header: "范围", multiSelect: false,
+      options: [{ label: "全部", description: "保留现有功能" }, { label: "精简", description: "" }],
+    }],
+  };
+  const history = renderToStaticMarkup(
+    <LiveApproval.Provider value={approval}>
+      <TaskTurn
+        task={{ ...row, events: [{
+          seq: 1, kind: "progress", text: "向你提问",
+          activity: { id: "q1", action: "tool", state: "running" },
+        }] }}
+        agentName="Claude Code" modelName="默认" busy={false} disabled={false}
+        authorized send={vi.fn()} onPreview={vi.fn()}
+      />
+    </LiveApproval.Provider>,
+  );
+  expect(history).toContain("等待回答");
+  expect(history).not.toMatch(/等待确认|data-question-id|data-approval-choice/);
+  for (const current of [main, { ...main, conversationId: row.conversationId }]) {
+    const location = approvalLocation({ ...snapshot, tasks: [row], approval }, current, tools, false)!;
+    const cards = [location.main, !location.main && !!location.side].map(owns =>
+      renderToStaticMarkup(
+        <LiveApproval.Provider value={owns ? location.request : undefined}>
+          <TaskApproval task={row} disabled={false} send={vi.fn()} />
+        </LiveApproval.Provider>,
+      )).join("");
+    expect(cards.match(/data-approval-card="question"/g)).toHaveLength(1);
+    expect(cards).toContain("保留哪些功能？");
+    expect(cards).toContain('data-question-action="submit"');
+    expect(cards).not.toMatch(/data-approval-choice|仅本次允许|拒绝|<pre/);
+  }
 });
 
 it("binds each choice to a live ID and suppresses session access when the request is one-time only", () => {

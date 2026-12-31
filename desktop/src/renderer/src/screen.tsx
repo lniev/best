@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getLocalAgent, type LocalAgentBridge } from "@best/desktop-sdk";
 import { ChatScreen, LocalWorkspace, type LocalMcpBridge, type WorkspaceRouter } from "@best/workspace";
 import { FeedbackState } from "@best/workspace/feedback";
@@ -13,6 +13,7 @@ import {
   type LocalViewPreference,
 } from "@best/workspace/session";
 import { LocalAgentPanel } from "./agent/panel";
+import { historyBusy, historyRetryDelay } from "./agent/history-retry";
 import { desktopPluginHost } from "./plugin-host";
 import { BackendPlugins } from "./backend-plugins/panel";
 import { createRouter, getSearch, readRoute } from "./router";
@@ -20,7 +21,7 @@ import { LOCAL_PROFILE_ID } from "../../shared/local-profile";
 import styles from "./local-login.module.css";
 
 // Electron partitions storage by backend. Keep only this display preference
-// here; conversation and project selection live in Main's account database.
+// here; local projects and Agent history live in Main's device database.
 const localView: LocalViewPreference = {
   read(userId) {
     try {
@@ -144,7 +145,9 @@ function DeviceScreen({
   cloudConfigured: boolean;
   hash: string;
 }) {
-  const [state, setState] = useState<"opening" | "ready" | "failed">("opening");
+  const [state, setState] = useState<"opening" | "ready" | "busy" | "failed">("opening");
+  const ready = state === "ready";
+  const retry = useRef<() => void>(undefined);
   const route = readRoute(hash);
   const loginRoute = route.login;
   const [login, showLogin] = useState<string | null>(loginRoute ? route.search : null);
@@ -167,14 +170,42 @@ function DeviceScreen({
   }, [hash, router]);
 
   useEffect(() => {
-    if (state !== "opening" || loginRoute) return;
+    if (ready || loginRoute || login !== null) return;
     let live = true;
-    void agent.openLocal!().then(
-      ok => { if (live) setState(ok ? "ready" : "failed"); },
-      () => { if (live) setState("failed"); },
-    );
-    return () => { live = false; };
-  }, [agent, state, loginRoute]);
+    let running = false;
+    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function open() {
+      if (!live || running) return;
+      clearTimeout(timer);
+      timer = undefined;
+      running = true;
+      try {
+        const ok = await agent.openLocal!();
+        if (live) setState(ok === true ? "ready" : "failed");
+      } catch (error) {
+        if (!live) return;
+        if (historyBusy(error)) {
+          setState("busy");
+          timer = setTimeout(open, historyRetryDelay(attempts++));
+        } else setState("failed");
+      } finally {
+        running = false;
+      }
+    }
+    function onFocus() {
+      if (timer !== undefined) void open();
+    }
+    retry.current = open;
+    window.addEventListener("focus", onFocus);
+    void open();
+    return () => {
+      live = false;
+      window.removeEventListener("focus", onFocus);
+      clearTimeout(timer);
+      retry.current = undefined;
+    };
+  }, [agent, ready, loginRoute, login]);
 
   return (
     <WorkspaceProvider clients={clients} extensionSlots={slots}>
@@ -183,12 +214,17 @@ function DeviceScreen({
       ) : (
         <div className={styles.status}>
           <FeedbackState
-            tone={state === "opening" ? "loading" : "error"}
-            title={state === "opening" ? "正在打开本机工作台…" : "暂时无法打开本机工作台"}
-            description={state === "opening" ? undefined : "请检查本机数据目录的访问权限和应用版本，然后重试。"}
+            tone={state === "opening" ? "loading" : state === "busy" ? "warning" : "error"}
+            title={state === "opening" ? "正在打开本机工作台…" :
+              state === "busy" ? "另一个 Everon 正在使用本机历史" : "暂时无法打开本机工作台"}
+            description={state === "opening" ? undefined : state === "busy"
+              ? "请退出另一个 Everon，本窗口会自动重试。"
+              : "请检查本机数据目录的访问权限和应用版本，然后重试。"}
             actions={state !== "opening" && (
               <>
-                <Button type="button" onClick={() => setState("opening")}>重试</Button>
+                <Button type="button" onClick={() => retry.current?.()}>
+                  {state === "busy" ? "立即重试" : "重试"}
+                </Button>
                 {cloudConfigured && <Button type="button" variant="outline" onClick={requestLogin}>登录 Everon</Button>}
               </>
             )}

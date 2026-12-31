@@ -13,6 +13,9 @@
     "build:web": "pnpm --filter web run build",
     "design:check": "pnpm --filter @best/workspace run design:check",
     "lint": "pnpm -r run lint",
+    "test:desktop": "pnpm --filter desktop... --if-present run build && pnpm run test:desktop:run",
+    "test:desktop:run": "node --test --test-concurrency=1 --test-reporter=spec \"test/desktop/specs/*.e2e.mjs\"",
+    "test:desktop:scenario": "node test/desktop/run-scenario.mjs",
     "test": "pnpm -r run test"
   },
   "keywords": [],
@@ -25,5 +28,9 @@
       "onFail": "download"
     }
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "zod": "4.6.7"
+  }
 }

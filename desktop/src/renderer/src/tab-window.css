@@ -1,0 +1,127 @@
+@import "@best/workspace/theme.css";
+
+:root {
+  --active: var(--ev-progress);
+  --accent: var(--ev-link);
+  --ok: var(--ev-success);
+  font: var(--ev-type-control);
+  font-weight: 400;
+  color: var(--ev-text-primary);
+  background: var(--ev-surface-canvas);
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+}
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+/* This entry doesn't load Tailwind. Only reset unstyled native controls. */
+:is(button, input, select, textarea):not([data-slot]) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+button {
+  -webkit-app-region: no-drag;
+}
+button:not([data-slot]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ev-control-gap);
+  cursor: pointer;
+  user-select: none;
+}
+button:disabled { cursor: default; }
+button:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: calc(-1 * var(--ev-focus-width));
+}
+button svg {
+  flex: none;
+  stroke-width: 1.7;
+}
+[hidden] { display: none !important; }
+.tab-window-bar,
+.tab-window-list,
+.tab-window-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.tab-window-bar {
+  /* Keep in sync with the native strip and macOS traffic-light region. */
+  height: 42px;
+  flex: none;
+  gap: var(--ev-space-1);
+  padding-inline: var(--ev-space-2);
+  -webkit-app-region: drag;
+  background: var(--ev-surface-sidebar);
+  border-bottom: 1px solid var(--ev-border-default);
+  user-select: none;
+}
+.tab-window-bar[data-mac="true"] { padding-inline-start: 84px; }
+.tab-window-list {
+  height: 100%;
+  min-width: 64px;
+  -webkit-app-region: no-drag;
+}
+.tab-window-tab {
+  flex: 0 1 clamp(150px, 26vw, 240px);
+  min-width: min(100px, 100%);
+  height: var(--ev-button-height);
+  padding-inline-end: var(--ev-space-1);
+  border-radius: var(--ev-radius-control);
+  color: var(--ev-text-secondary);
+}
+.tab-window-tab:hover { background: var(--ev-surface-hover); }
+.tab-window-bar .tab-window-tab[data-selected="true"] {
+  background: var(--ev-surface-selected);
+  color: var(--ev-text-primary);
+}
+.tab-window-bar .tab-window-tab button[role="tab"] {
+  justify-content: flex-start;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding-inline: var(--ev-space-2) var(--ev-space-1);
+  gap: var(--ev-space-1);
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+.tab-window-tab[data-dragging="true"] {
+  color: var(--ev-link);
+}
+.tab-window-bar .tab-window-tab[data-dragging="true"] button[role="tab"] { cursor: grabbing; }
+.tab-window-tab bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-window-tab .tab-window-close {
+  border-radius: var(--ev-radius-row);
+}
+.tab-window-bar > .tab-window-dock { margin-inline-start: auto; }
+@media (max-width: 560px) {
+  .tab-window-dock span { display: none; }
+  .tab-window-bar > .tab-window-dock {
+    padding: 0;
+    width: var(--ev-icon-button-size);
+  }
+}

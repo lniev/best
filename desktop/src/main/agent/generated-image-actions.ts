@@ -105,7 +105,7 @@ export function createGeneratedImageActions(owner: BrowserWindow) {
       const choice = await dialog.showSaveDialog(owner, {
         title: project ? '保存图片到项目' : '下载图片',
         buttonLabel: project ? '保存' : '下载',
-        defaultPath: join(folder, 'Best-' + imageId.slice(0, 8) + '.' + extensions[0]),
+        defaultPath: join(folder, 'Everon-' + imageId.slice(0, 8) + '.' + extensions[0]),
         filters: [{ name: '图片', extensions }],
       })
       check()

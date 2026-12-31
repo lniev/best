@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { Check, ChevronsUpDown, Settings2 } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, Settings2 } from "lucide-react";
 import { Button } from "@best/ui/button";
 import { Popover } from "@best/ui/popover";
 import type { DesktopAgentId } from "@best/contracts";
@@ -79,7 +79,7 @@ export function AgentChooser({
       >
         {current && renderIcon?.(current, 16)}
         <span>{label}</span>
-        <ChevronsUpDown aria-hidden />
+        {intent === "new" ? <ChevronDown aria-hidden /> : <ChevronsUpDown aria-hidden />}
       </Popover.Trigger>
       <Popover.Content
         aria-label="选择 Agent"
@@ -116,7 +116,7 @@ export function AgentChooser({
             <label className={css.project}>
               项目
               <ManagementSelect aria-label="新对话所属项目" value={target} onChange={e => select(e.currentTarget.value)}>
-                {!projectId && <option value="">无项目</option>}
+                <option value="">无项目</option>
                 {!valid && <option value={target} disabled>项目不可用，请重选</option>}
                 {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
               </ManagementSelect>

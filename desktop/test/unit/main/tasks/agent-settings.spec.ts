@@ -3,13 +3,15 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as settled } from 'node:timers/promises'
-import { localSnapshotSchema } from '@best/contracts'
+import { localSnapshotSchema, type LocalAgentInfo } from '@best/contracts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AgentSignInRequired } from '../../../../src/main/agent/errors'
 import type { HostAdapter, HostTurn } from '../../../../src/main/agent/registry'
 import { openPersistence } from '../../../../src/main/storage/persistence'
 import type { RefreshEngines } from '../../../../src/main/tasks/agent-settings'
 import { AgentManager } from '../../../../src/main/tasks/manager'
+import { refreshingLabels } from '../../../../src/renderer/src/agent/model-labels'
+import { resolveSelection } from '../../../../src/renderer/src/agent/selection'
 
 const local = it.runIf(typeof process.getuid === 'function')
 const profiles: string[] = []
@@ -48,7 +50,7 @@ function fixture() {
   const inputs = { codex: 'a'.repeat(64), claude: 'b'.repeat(64), kimi: 'c'.repeat(64) }
   const extra: HostAdapter[] = []
   function addPreset(id: 'kimi' | 'claude') {
-    const list = vi.fn(async () => [{ id: id + '-model', name: id }])
+    const list = vi.fn(async (): Promise<LocalAgentInfo['models']> => [{ id: id + '-model', name: id }])
     extra.push({
       info: {
         id,
@@ -521,6 +523,103 @@ local('keeps a failed first read retryable by hand and isolates accounts without
   expect(other.projects).toEqual([])
   expect(other.agents[0].models.map((item) => item.id)).toEqual(['default', 'first', 'second'])
   expect(models).toHaveBeenCalledTimes(3)
+})
+
+local('does not report a running Kimi model as removed while rechecking the catalog', async () => {
+  const { open, inputs, addPreset, run } = fixture()
+  const kimi = addPreset('kimi')
+  const model = { id: 'kimi-k3.2-flash', name: 'K3.2 Flash' }
+  kimi.mockResolvedValue([model])
+  const task = Promise.withResolvers<void>()
+  const refresh = Promise.withResolvers<typeof model[]>()
+  run.mockImplementation(async turn => {
+    turn.bind('kimi-handle')
+    await task.promise
+  })
+  const one = open()
+  await one.ready()
+  const projectId = (await one.send({ op: 'pick' })).projects[0].id
+  const command = { ...start, agentId: 'kimi', modelId: model.id, projectId, taskId: randomUUID() } as const
+  const { activeConversationId: conversationId } = await one.send(command)
+  const selection = { projectId, conversationId }
+  try {
+    const initial = await one.snapshot()
+    const before = resolveSelection(initial, selection)
+    expect(before.running?.modelId).toBe(model.id)
+    expect(before.model?.name).toBe(model.name)
+    kimi.mockReturnValueOnce(refresh.promise)
+    inputs.kimi = 'f'.repeat(64)
+    one.manager.checkModelInputs()
+    const pending = await one.snapshot()
+    const labels = refreshingLabels(initial, pending)
+    const checking = resolveSelection(pending, selection, labels)
+    expect(checking.running?.modelId).toBe(model.id)
+    expect(checking.agent?.modelsRefreshing).toBe(true)
+    expect(checking.models.map(item => item.id)).toEqual(['default'])
+    expect(checking.model).toBeUndefined()
+    expect(checking.displayName).toBe(model.name)
+    expect(checking.unavailable).toBeUndefined()
+    await expect(one.send({ ...command, taskId: randomUUID(), conversationId, queue: true }))
+      .rejects.toThrow('模型不可用')
+    refresh.resolve([model])
+    const updated = await one.snapshot()
+    expect(refreshingLabels(pending, updated, labels)).toBeUndefined()
+    const restored = resolveSelection(updated, selection)
+    expect(restored.agent?.modelsRefreshing).toBeUndefined()
+    expect(restored.model?.name).toBe(model.name)
+    expect(restored.unavailable).toBeUndefined()
+    expect(run).toHaveBeenCalledOnce()
+  } finally {
+    refresh.resolve([model])
+    task.resolve()
+  }
+})
+
+local('rechecks a changed Kimi catalog even when the change was noticed by an effort probe', async () => {
+  modelClock()
+  const { open, inputs, addPreset } = fixture()
+  const kimi = addPreset('kimi')
+  const one = open()
+  const before = await one.snapshot()
+  expect(before.agents[2].modelsLoaded).toBe(true)
+  inputs.kimi = 'e'.repeat(64)
+  kimi.mockResolvedValueOnce([{ id: 'different', name: 'Other' }])
+  await expect(one.send({ op: 'models', agentId: 'kimi', forModel: 'kimi-model', automatic: true }))
+    .rejects.toThrow('模型目录已变化')
+  await vi.advanceTimersByTimeAsync(1)
+  const current = (await one.snapshot()).agents[2]
+  expect(kimi).toHaveBeenCalledTimes(2)
+  expect(current.modelsRefreshing).toBeUndefined()
+  expect(current.models.map(model => model.id)).toEqual(['default', 'different'])
+})
+
+local('ends Kimi verification on a failed reload and reports removal only after a valid listing', async () => {
+  const { open, inputs, addPreset } = fixture()
+  const kimi = addPreset('kimi')
+  const one = open()
+  await one.ready()
+  const projectId = (await one.send({ op: 'pick' })).projects[0].id
+  const { activeConversationId: conversationId } = await one.send({
+    ...start, agentId: 'kimi', modelId: 'kimi-model', projectId, taskId: randomUUID(),
+  })
+  const selection = { projectId, conversationId }
+  const refresh = Promise.withResolvers<Awaited<ReturnType<typeof kimi>>>()
+  kimi.mockReturnValueOnce(refresh.promise)
+  inputs.kimi = 'e'.repeat(64)
+  one.manager.checkModelInputs()
+  const checking = await one.snapshot()
+  expect(resolveSelection(checking, selection).unavailable).toBeUndefined()
+  refresh.reject(new Error('offline'))
+  const failed = await one.snapshot()
+  expect(failed.revision).toBeGreaterThan(checking.revision)
+  expect(resolveSelection(failed, selection)).toMatchObject({
+    model: undefined, unavailable: '暂时无法核验模型，请刷新模型列表。',
+  })
+  kimi.mockResolvedValueOnce([{ id: 'different', name: 'Other' }])
+  const verified = await one.send({ op: 'models', agentId: 'kimi' })
+  expect(resolveSelection(verified, selection)).toMatchObject({
+    model: undefined, unavailable: '原模型不可用，请选择其他可用模型。',
+  })
 })
 
 local('invalidates only changed inputs and rejects late listings and mismatched disk records', async () => {

@@ -142,9 +142,11 @@ export class PageHarness {
     check()
     if (!data || data.length > 6 * 1024 * 1024) throw new BrowserError('截图过大，请缩小区域。')
     const bytes = Buffer.from(data, 'base64')
+    // Explicitly saved screenshots remain deliverables even with a history copy.
+    const prefix = a.save === true ? 'best-screenshot-' : 'best-page-'
     const path =
       !this.turn.remote && a.save !== false
-        ? await save(this.turn, check, 'best-page-' + randomUUID() + '.png', bytes)
+        ? await save(this.turn, check, prefix + randomUUID() + '.png', bytes)
         : undefined
     if (!this.turn.remote) {
       try {

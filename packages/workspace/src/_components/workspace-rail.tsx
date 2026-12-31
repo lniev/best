@@ -33,20 +33,21 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 // The host resolves chat routing, sign-in and pending approvals. Moving focus
 // must never navigate away from a running task or open a login prompt.
 export function WorkspaceRail({
-  ref, label = "工作区", current, pending, guest, inert, navigate, children,
+  ref, label = "工作区", current, pending, guest, desktop, inert, navigate, children,
 }: {
   ref?: Ref<HTMLElement>;
   label?: string;
   current?: RailView;
   pending?: boolean;
   guest?: boolean;
+  desktop?: boolean;
   inert?: boolean;
   navigate(view: RailView): void;
   children?: ReactNode;
 }) {
   return (
     <nav ref={ref} aria-label={label} className={styles.rail} inert={inert}>
-      <div className={styles.brand} role="img" aria-label="Everon"><EveronMark /></div>
+      {!desktop && <div className={styles.brand} role="img" aria-label="Everon"><EveronMark /></div>}
       <div role="group" aria-label="工作区导航" className={styles.destinations} onKeyDown={moveFocus}>
         {destinations.map(({ id, label, icon }) => (
           <NavigationButton

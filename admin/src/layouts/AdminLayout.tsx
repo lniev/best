@@ -38,8 +38,8 @@ export default function AdminLayout({ userId, username }: { userId: number; user
   return (
     <div className={collapsed ? 'admin collapsed' : 'admin'}>
       <div className="brand">
-        <span className="brand-mark" aria-hidden="true">B</span>
-        <span className="brand-name">Best</span>
+        <img className="brand-mark" src="/everon-symbol.svg" alt="" width="36" height="36" />
+        <span className="brand-name">Everon</span>
       </div>
       <header className="topbar">
         <Button

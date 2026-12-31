@@ -1,9 +1,11 @@
 // Adapted from Orca primary-state-write-worker.ts and streamed-text-checkpoint-gate.ts (c) 2026 Lovecast Inc., MIT, desktop/third-party/orca-LICENSE.txt
 import { parentPort } from 'node:worker_threads'
+import { HistoryBusyError } from '../agent/errors'
 import type { Ack, Reply, Request, Row } from './history-protocol'
-import { openPersistence, type Persistence, type StoredState } from './persistence'
+import type { StoredState } from './persistence'
+import { openWorkspaceHistory } from './device-projects'
 
-let store: Persistence | undefined
+let store: ReturnType<typeof openWorkspaceHistory> | undefined
 let baseline: StoredState | undefined
 let failed = false
 
@@ -34,7 +36,7 @@ function applyStreaming(tasks?: readonly Row[]) {
     current.set(row.id, { ...row, changes: row.changes.map((change) => ({ ...change, canUndo: false })) })
   }
   const next: StoredState = { ...baseline, tasks: [...current.values()] }
-  store.save(next)
+  store.checkpoint(next)
   baseline = next
 }
 
@@ -97,7 +99,7 @@ async function handleControl(req: Extract<Request, { type: 'control' }>): Promis
     if (failed) throw new Error('failed')
     if (command.op === 'open') {
       if (store) throw new Error('open')
-      const opened = openPersistence(command.root, command.api, command.userId)
+      const opened = openWorkspaceHistory(command.root, command.api, command.userId, command.sessionsHome)
       store = opened
       baseline = opened.load()
       reply = { ok: true, state: baseline, directory: store.directory }
@@ -135,14 +137,16 @@ async function handleControl(req: Extract<Request, { type: 'control' }>): Promis
         reply = { ok: true }
       }
     }
-  } catch {
+  } catch (error) {
     fail()
-    reply = { ok: false }
+    reply = command.op === 'open' && error instanceof HistoryBusyError
+      ? { ok: false, openError: 'busy' }
+      : { ok: false }
   } finally {
     port.postMessage(reply)
     port.close()
     Atomics.store(req.status, 0, 1)
     Atomics.notify(req.status, 0)
-    if (command.op === 'close') parentPort?.close()
+    if (command.op === 'close' || failed) parentPort?.close()
   }
 }

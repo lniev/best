@@ -52,11 +52,21 @@ test("chat preview uses the real composer and distinguishes step failures from t
   assert.match(mixed, /aria-label="本轮附件"/);
   assert.match(mixed, /data-activity-trigger=""[^>]*aria-label="执行过程，已完成 1 步，1 步失败"/);
   assert.match(mixed, /aria-label="复制回复"/);
-  const running = render("running");
-  assert.equal(running.match(/aria-label="停止生成"/g)?.length, 1);
-  assert.match(running, /data-activity-trigger=.*data-reply-progress=""[^>]*>.*处理中…/s);
+  for (const [state, icon] of [
+    ["reading", "file-text"], ["searching", "search"], ["running", "terminal"],
+  ] as const) {
+    const running = render(state);
+    assert.equal(running.match(/aria-label="停止生成"/g)?.length, 1);
+    assert.equal(running.match(/data-tool-motion=""/g)?.length, 1);
+    assert.match(running, new RegExp("lucide-" + icon));
+    assert.doesNotMatch(running, /data-reply-progress|data-everon-spinner/);
+  }
+  const processing = render("processing");
+  assert.equal(processing.match(/data-everon-spinner="" aria-hidden="true"/g)?.length, 1);
+  assert.match(processing, /data-reply-progress=""[^>]*>.*处理中…/s);
+  assert.doesNotMatch(processing, /data-tool-motion/);
   for (const state of ["partial", "approval", "completed", "stopped", "failed"] as const)
-    assert.doesNotMatch(render(state), /data-reply-progress/);
+    assert.doesNotMatch(render(state), /data-reply-progress|data-everon-spinner|data-tool-motion/);
   const approval = render("approval");
   assert.match(approval, /允许本次/);
   assert.doesNotMatch(approval, /data-chat-composer|<textarea/);

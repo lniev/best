@@ -11,6 +11,7 @@ import {
 } from "react";
 import { PanelRight } from "lucide-react";
 import { IconButton } from "@best/ui/button";
+import { DesktopCaption } from "../../_components/desktop-caption";
 import { ConversationHeading, ConversationSidebar } from "./conversation-sidebar";
 import type { CloudAttachment } from "@best/contracts";
 import type { ChatViewProps } from "../_lib/chat-view";
@@ -51,7 +52,6 @@ export function ChatView({
   spaceOpen: boolean;
   closeSpace: () => void;
   desktopBar?: Readonly<{
-    brand: React.ReactNode;
     active: boolean;
   }>;
 }) {
@@ -195,9 +195,6 @@ export function ChatView({
     if (desktopBar) {
       setShowResults(false);
       setCollapsed(!compact);
-      requestAnimationFrame(() =>
-        (compact ? closeButton : openButton).current?.focus(),
-      );
     } else if (mobile) {
       if (drawer.current?.open) drawer.current.close();
       else drawer.current?.showModal();
@@ -237,11 +234,12 @@ export function ChatView({
     <ConversationSidebar
       hidden={!useDrawer && compact}
       density={useDrawer ? "comfortable" : "compact"}
-      caption={desktopBar && (agentSlots?.picker ?? desktopBar.brand)}
+      picker={agentSlots?.picker}
       collapseRef={closeButton}
-      onCollapse={toggleSidebar}
+      onCollapse={desktop ? undefined : toggleSidebar}
       onNew={newChat}
       newTitle={agentSlots?.newLabel}
+      newDisabled={agentSlots?.newDisabled}
       temporary={temp}
       temporaryDisabled={cloudBusy}
       onTemporary={openTemporary}
@@ -272,11 +270,12 @@ export function ChatView({
     <ConversationHeading
       title={temp ? "临时聊天" : title}
       newTitle={agentSlots?.newLabel}
+      newDisabled={agentSlots?.newDisabled}
       compact={compact}
       drawer={useDrawer}
       headingRef={heading}
       openRef={openButton}
-      onExpand={toggleSidebar}
+      onExpand={desktop ? undefined : toggleSidebar}
       onNew={newChat}
       onExitTemporary={temp ? () => setTemporary(false) : undefined}
     />
@@ -349,6 +348,7 @@ export function ChatView({
       data-unified={!!agentSlots || undefined}
       style={{ "--history-width": sidebarSize.width + "px" } as CSSProperties}
     >
+      {desktop && <DesktopCaption sidebar={{ collapsed: compact, toggle: toggleSidebar }} />}
       {useDrawer ? (
         <dialog
           ref={drawer}
@@ -397,7 +397,7 @@ export function ChatView({
             userId={props.userId}
             projects={agentSlots?.resourceProjects}
             desktop={desktop}
-            compact={compact}
+            compact={!desktop && compact}
             toggleSidebar={toggleSidebar}
             close={closeSpace}
             openLibrary={toggleLibrary}

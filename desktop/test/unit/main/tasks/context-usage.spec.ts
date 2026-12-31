@@ -83,6 +83,16 @@ it('diffs Kimi session counters only across adjacent confirmed turns on the same
   expect(second.usage?.tokensPerSecond).toBeUndefined()
 })
 
+it('starts a fresh compaction cycle after a conversation moves to another directory', () => {
+  const old = { ...task(), relocated: true as const, usage: { used: 95, window: 100 } }
+  expect(needsCompaction(old, [old])).toBe(false)
+  const previous = { ...old, id: randomUUID(), compact: true }
+  const next = { ...task(), usage: { used: 90, window: 100 } }
+  expect(needsCompaction(next, [old, previous, next])).toBe(true)
+  const current = { ...task(), compact: true }
+  expect(needsCompaction(next, [old, previous, current, next])).toBe(false)
+})
+
 it('retains a Kimi completion carrying token counts after the event budget fills', () => {
   const row = { ...task(), agentId: 'kimi' as const }
   const journal = new TaskJournal()
@@ -99,6 +109,8 @@ it('retains a compaction boundary after the log fills and ignores another high r
   const row = task()
   const journal = new TaskJournal()
   for (let n = 0; n < 3; n++) journal.append(row, 'output', 'x'.repeat(65536))
+  expect(journal.append(row, 'answer', 'after output')).toMatchObject({ event: { text: 'after output' } })
+  journal.append(row, 'answer', 'x'.repeat(65536))
   expect(journal.append(row, 'answer', 'truncated')).toBeUndefined()
   expect(journal.append(row, 'compact', '上下文已压缩')).toBeDefined()
   expect(journal.append(row, 'compact', '上下文已压缩')).toBeUndefined()

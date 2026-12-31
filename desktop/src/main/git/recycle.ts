@@ -84,7 +84,7 @@ export async function recycleWorktree(
   return guarded(async () => {
     requireTool(localToolsAvailable, '回收工作树需要 macOS 11 或更高版本')
     const grant = access(project)
-    requireTool(grant.worktree, '仅能回收由 Best 创建的独立工作树')
+    requireTool(grant.worktree, '仅能回收由 Everon 创建的独立工作树')
     const git = openRepository(grant, signal)
     requireTool(git && git.git !== git.common, '不能回收主仓库')
     const before = await preflight(git, project.root)
@@ -95,7 +95,7 @@ export async function recycleWorktree(
         '保留分支 ' + before.branch,
         '当前提交 ' + before.commit,
         '',
-        '将永久删除以上工作树目录、Git 工作树登记及 Best 中该项目的 ' +
+        '将永久删除以上工作树目录、Git 工作树登记及 Everon 中该项目的 ' +
           count +
           ' 条本机任务记录（含会话和变更预览）。',
         '主仓库、Git 分支和提交、第三方 Agent 自身历史均保留。无法撤销。',

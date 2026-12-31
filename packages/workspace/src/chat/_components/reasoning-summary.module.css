@@ -75,11 +75,5 @@
   box-shadow: 0 0 0 3px var(--ev-surface-canvas);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .group[data-status="running"] .trigger > svg:first-child {
-    animation: thinking 1.8s infinite ease-in-out;
-  }
   .arrow { transition: transform var(--ev-motion-fast) var(--ev-ease); }
-}
-@keyframes thinking {
-  50% { opacity: .42 }
 }

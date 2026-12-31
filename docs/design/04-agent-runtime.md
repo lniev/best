@@ -86,7 +86,7 @@ sequenceDiagram
 2. [工具策略](../../server/src/modules/agent/runtime/tool-policy.ts)保留 `task` 名称。主图通过同名中间件注册本轮策略绑定，避免框架内置名称冲突。[子任务模块](../../server/src/modules/agent/runtime/framework-subagents.ts)调用 Deep Agents 的 `createSubAgentMiddleware` 原生工具执行委派，角色限定为分析和复核。不同调用 ID 可并行，沿用父轮的工具数、字节预算和取消信号。子模型的用量计入本轮合计，上下文占用和输出速度保持主模型口径。
 3. 子图使用本轮模型和独立消息上下文，只接收角色指令及委派描述，不继承父聊天记录、文件、设备、插件或递归委派能力。子图不单独建会话或写检查点。返回值供父模型汇总，子模型的增量文本不会拼进主回复。
 4. 服务端为每次委派创建独立的活动 ID。沿用 `data-activity` 发送运行和终态，公开任务与结果经过长度和敏感内容校验，未通过时只保留可公开字段。用户能查看的记录沿用 `Message.activities` 和 `Message.parts` 两个 JSONB 字段，不新增表。主图按已有检查点和任务租约机制恢复，读取历史不会再次调用子模型。
-5. Web 和桌面共用[摘要组件](../../packages/workspace/src/chat/_components/cloud-subagents.tsx)。仅列出当前会话已加载、当前账号仍有权查看的回答中的子任务。点击行查看详情，执行进度保留状态，聊天正文展示主回答。
+5. Web 和桌面主聊天、侧聊在本轮首次委派处显示[子任务状态和详情](../../packages/workspace/src/chat/_components/subagent-activity.tsx)。后续事件更新同一行，任务结果可在详情中独立复制，主回答的复制内容保持不变。[摘要组件](../../packages/workspace/src/chat/_components/cloud-subagents.tsx)汇总当前会话已加载的子任务。两处只显示当前账号和模型权限允许查看的记录。桌面项目文件访问使用设备通道，开启该通道的轮次不提供委派。
 
 ### 运行预算与长任务
 

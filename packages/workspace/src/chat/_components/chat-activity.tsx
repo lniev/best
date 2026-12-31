@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { Button } from "@best/ui/button";
-import { ChevronRight, CircleAlert, LoaderCircle, Terminal } from "lucide-react";
+import { ChevronRight, CircleAlert, ShieldQuestion, Terminal, Wrench, type LucideIcon } from "lucide-react";
 import styles from "./chat-activity.module.css";
 
 export const activityStateLabels = {
@@ -19,6 +19,7 @@ type State = keyof typeof activityStateLabels;
 type Activity = {
   state: State;
   label: string;
+  icon?: LucideIcon;
   /** A public, already localized description, e.g. a pending approval. */
   statusLabel?: string;
   awaitingApproval?: boolean;
@@ -57,6 +58,15 @@ export function ChatActivityRepeat({ states }: { states: readonly State[] }) {
     : <Outcomes labels={labels} />;
 }
 
+// Keep the animated text separate from icons, counts and outcome colors.
+export function ActivityLabel({ motion, children }: { motion: boolean; children: ReactNode }) {
+  return (
+    <bdi className={motion ? styles.shimmer : undefined} data-tool-motion={motion ? "" : undefined}>
+      {children}
+    </bdi>
+  );
+}
+
 function describe(step: Activity) {
   if (step.statusLabel) return step.statusLabel;
   switch (step.state) {
@@ -68,7 +78,7 @@ function describe(step: Activity) {
   }
 }
 
-function heading(steps: readonly Activity[]) {
+function heading(steps: readonly Activity[], waiting: boolean) {
   const active = steps.find((s) => s.awaitingApproval) ??
     steps.findLast((s) => s.state === "running") ??
     steps.find((s) => s.state === "pending");
@@ -77,16 +87,20 @@ function heading(steps: readonly Activity[]) {
     s.state === "interrupted" || s.state === "denied",
   );
   const failed = steps.every((s) => s.state === "failed");
-  const status = active?.awaitingApproval ? "pending" :
+  const approval = waiting || !!active?.awaitingApproval;
+  const status = approval ? "pending" :
     active?.state ?? problem?.state ??
     (steps.some((s) => s.state === "unknown") ? "unknown" : "completed");
   let label = "";
+  let suffix = "";
   const counts = steps.length > 1 && problem
     ? outcomes(steps.map((s) => s.state), "步")
     : undefined;
-  if (active) {
+  if (waiting && !active?.awaitingApproval) {
+    label = "等待确认";
+  } else if (active) {
     label = describe(active);
-    if (steps.length > 1 && !counts) label += ` · 共 ${steps.length} 步`;
+    if (steps.length > 1 && !counts) suffix = ` · 共 ${steps.length} 步`;
   } else if (steps.length === 1) {
     label = describe(steps[0]);
   } else if (!counts) {
@@ -94,7 +108,7 @@ function heading(steps: readonly Activity[]) {
     const actions = names.slice(0, 3).join("、") + (names.length > 3 ? "等" : "");
     label = `${status === "completed" ? "已完成 " : ""}${steps.length} 个步骤 · ${actions}`;
   }
-  return { status, label, counts, failed };
+  return { status, label, suffix, counts, failed, approval, icon: active?.icon ?? steps.at(-1)?.icon };
 }
 
 type RenderDetails = (holdOpen: () => void) => ReactNode;
@@ -109,6 +123,9 @@ type ChatActivityGroupProps = {
   defaultOpen?: boolean;
   command?: boolean;
   commandPreview?: string;
+  /** Only the group carrying the turn's current activity animates. */
+  motion?: boolean;
+  waiting?: boolean;
   /** A render function defers expensive output until first opened. */
   children: ReactNode | RenderDetails;
 };
@@ -118,16 +135,19 @@ export function ChatActivityGroup({
   defaultOpen,
   command,
   commandPreview,
+  motion = true,
+  waiting = false,
   children,
 }: ChatActivityGroupProps) {
   const [manualOpen, setManualOpen] = useState<boolean>();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const { status, label, counts, failed } = heading(steps);
+  const { status, label, suffix, counts, failed, approval, icon } = heading(steps, waiting);
+  const Icon = approval ? ShieldQuestion : failed ? CircleAlert : icon ?? (command ? Terminal : Wrench);
   const open = manualOpen ?? defaultOpen ??
     (!command && status !== "completed" && status !== "unknown");
   const preview = !open && commandPreview;
-  const title = [label, counts?.map((item) => item.text).join("，"), preview]
+  const title = [label + suffix, counts?.map((item) => item.text).join("，"), preview]
     .filter(Boolean).join("，");
 
   useLayoutEffect(() => {
@@ -153,10 +173,10 @@ export function ChatActivityGroup({
         data-activity-trigger=""
         aria-label={"执行过程，" + title}
       >
-        {status === "running" ? <LoaderCircle aria-hidden className={styles.spinner} /> :
-          failed ? <CircleAlert aria-hidden /> : command && <Terminal aria-hidden />}
+        <Icon aria-hidden />
         <span className={styles.heading}>
-          {label && <bdi>{label}</bdi>}
+          {label && <ActivityLabel motion={motion && status === "running"}>{label}</ActivityLabel>}
+          {suffix}
           {label && counts && " · "}
           {counts && <Outcomes labels={counts} />}
         </span>

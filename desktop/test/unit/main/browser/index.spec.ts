@@ -4,14 +4,22 @@ import { createSidebarBrowser } from '../../../../src/main/browser'
 import { browserBounds, browserUrl } from '../../../../src/main/browser/policy'
 
 const electron = vi.hoisted(() => ({
-  app: { getPath: () => process.env.TMPDIR ?? '/tmp' },
   BrowserWindow: { fromWebContents: vi.fn(() => null) },
   session: { fromPartition: vi.fn() },
   WebContentsView: vi.fn(),
 }))
 vi.mock('electron', () => electron)
+const tabWindow = vi.hoisted(() => vi.fn<typeof import('../../../../src/main/browser/tab-window').createTabWindow>())
+vi.mock('../../../../src/main/browser/tab-window', () => ({ createTabWindow: tabWindow }))
+const browsers = vi.hoisted(() => ({ open: vi.fn(async () => {}), remember: vi.fn() }))
+vi.mock('../../../../src/main/browser/external-browsers', () => ({
+  availableBrowsers: () => [{ id: 'default', name: '系统默认浏览器' }, { id: 'chrome', name: 'Google Chrome' }],
+  openInBrowser: browsers.open,
+}))
 vi.mock('../../../../src/main/browser/profile', () => ({
   createBrowserProfile: () => ({
+    preferredBrowser: () => 'chrome',
+    rememberBrowser: browsers.remember,
     attach: () => () => {},
     command: vi.fn(async () => ({})),
     ready: vi.fn(async () => {}),
@@ -55,6 +63,7 @@ it('scales CSS bounds once and preserves the rail, tabs and address bar when max
   const full = { x: 0, y: 0, width: 1600, height: 900 }
   expect(browserBounds(full, [1200, 700], 1)).toEqual({ x: 52, y: 87, width: 1148, height: 613 })
   expect(browserBounds(full, [640, 500], 1)).toEqual({ x: 52, y: 87, width: 588, height: 413 })
+  expect(browserBounds(full, [640, 500], 1, true)).toEqual({ x: 0, y: 81, width: 640, height: 419 })
   expect(browserBounds(bounds, [600, 480], 1)).toBeUndefined()
 })
 
@@ -85,10 +94,10 @@ function guest(privateSession?: ReturnType<typeof session>) {
     focus: vi.fn(), isFocused: () => true,
     getZoomFactor: () => zoomFactor,
     setZoomFactor: vi.fn((value: number) => { zoomFactor = value }),
-    reload: vi.fn(), reloadIgnoringCache: vi.fn(),
+    reload: vi.fn(), reloadIgnoringCache: vi.fn(), findInPage: vi.fn(() => 7), openDevTools: vi.fn(),
     executeJavaScriptInIsolatedWorld: vi.fn(async () => '公共说明'),
     navigationHistory: { canGoBack: () => false, canGoForward: () => false },
-    getURL: () => '',
+    getURL: (): string => '',
   })
   let visible = false
   const view = {
@@ -101,6 +110,7 @@ function guest(privateSession?: ReturnType<typeof session>) {
 
 function host() {
   const owner = Object.assign(new EventEmitter(), {
+    show: vi.fn(), focus: vi.fn(), restore: vi.fn(),
     webContents: { isDestroyed: () => false, getZoomFactor: () => 1 },
     contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
     isDestroyed: () => false, getContentSize: () => [960, 600],
@@ -330,5 +340,292 @@ it('delivers a one-shot cover frame only for the still-visible committed page', 
   capture.mockClear()
   expect((await request(cover)).coverFrame).toBeUndefined()
   expect(capture).not.toHaveBeenCalled()
+  dispose()
+})
+
+it('opens only the visible current page and remembers the origin without its path or query', async () => {
+  const { request, dispose } = host()
+  const pageId = crypto.randomUUID()
+  const { wc } = guest()
+  const address = url + 'preview?q=1'
+  Object.assign(wc, { getURL: () => address })
+  await request({ op: 'navigate', pageId, url: address })
+  await request({ ...bounds, pageId })
+  wc.emit('did-navigate', {}, address)
+  wc.emit('did-stop-loading')
+  const list = await request({ op: 'browserChoices', pageId })
+  expect(list.browserChoices).toMatchObject({ origin: 'http://localhost:3000', preferred: 'chrome' })
+  const open = { op: 'openInBrowser', pageId, expectedUrl: address, browser: 'chrome', remember: true } as const
+  await expect(request({ ...open, expectedUrl: url + 'other' })).rejects.toThrow('网页')
+  await request(open)
+  expect(browsers.open).toHaveBeenCalledExactlyOnceWith('chrome', address)
+  expect(browsers.remember).toHaveBeenCalledExactlyOnceWith('http://localhost:3000', 'chrome')
+  await request({ op: 'hide', pageId })
+  await expect(request(open)).rejects.toThrow('网页')
+  expect(browsers.open).toHaveBeenCalledOnce()
+  dispose()
+})
+
+
+it('refuses stale or private cookie targets before opening a file or accessing a source', async () => {
+  const { request, dispose } = host()
+  const pageId = crypto.randomUUID()
+  const file = {
+    op: 'cookieImportFile', pageId, operationId: crypto.randomUUID(),
+    profileId: 'default', scope: { kind: 'page', site: 'other.test' },
+  } as const
+  try {
+    await expect(request(file)).resolves.toMatchObject({ errorCode: 'blocked' })
+    const { wc } = guest()
+    Object.assign(wc, { getURL: () => url })
+    await request({ op: 'navigate', pageId, url })
+    wc.emit('did-navigate', {}, url)
+    wc.emit('did-stop-loading')
+    await expect(request(file)).resolves.toMatchObject({ errorCode: 'blocked' })
+    await expect(request({ ...file, scope: { kind: 'all' }, profileId: 'stale' }))
+      .resolves.toMatchObject({ errorCode: 'blocked' })
+    await request({ op: 'dispose', pageId })
+    guest()
+    await request({ op: 'navigate', pageId, url, privateMode: true })
+    await expect(request({ ...file, scope: { kind: 'all' } })).resolves.toMatchObject({ errorCode: 'blocked' })
+    await expect(request({ op: 'cookieImportStatus', pageId })).resolves.toMatchObject({ errorCode: 'blocked' })
+    await expect(request({ op: 'cookieRefresh', pageId })).resolves.toMatchObject({ errorCode: 'blocked' })
+  } finally {
+    dispose()
+  }
+})
+
+const floatingBounds = { x: 0, y: 86, width: 726, height: 491 }
+function floatingShell() {
+  const contentView = { addChildView: vi.fn(), removeChildView: vi.fn() }
+  const shell = {
+    window: { contentView, getContentSize: () => [726, 577],
+      webContents: { isDestroyed: () => false, getZoomFactor: () => 1, focus: vi.fn() }, focus: vi.fn(),
+      isDestroyed: () => false, isVisible: () => true,
+      isFocused: () => true, isMinimized: () => false } as unknown as Electron.BrowserWindow,
+    show: vi.fn(), destroy: vi.fn(), update: vi.fn(), tabsChanged: vi.fn(),
+  }
+  tabWindow.mockReturnValueOnce(shell)
+  return { shell, contentView }
+}
+
+it.each([false, true])('moves one live guest in and out without a second navigation (private=%s)', async privateMode => {
+  const { request, owner, getVisibleGuest, report, dispose } = host()
+  const { view, wc } = guest()
+  const { shell, contentView } = floatingShell()
+  const pageId = crypto.randomUUID()
+  const projectId = crypto.randomUUID()
+  const scope = { ...bounds, pageId, projectId }
+  await request({ op: 'navigate', url, pageId, ...(privateMode && { privateMode: true as const }) })
+  await request(scope)
+  await vi.waitFor(() => expect(wc.loadURL).toHaveBeenCalledOnce())
+  wc.getURL = () => url
+  wc.emit('did-navigate', {}, url)
+  wc.emit('did-stop-loading')
+  if (!privateMode) expect(getVisibleGuest(pageId)).toBe(wc)
+  const detach = { op: 'detachTab' as const, pageId, projectId }
+  expect((await request({ ...detach, projectId: crypto.randomUUID() })).error).toBeTruthy()
+  // The drag mask already hid this page before the actual drop.
+  await request({ op: 'hide', pageId })
+  expect((await request(detach)).error).toBeUndefined()
+  const callbacks = tabWindow.mock.lastCall![1]
+  await callbacks.command({ op: 'bounds', pageId, ...floatingBounds })
+  expect(shell.show).toHaveBeenCalledOnce()
+  expect(report).toHaveBeenCalledWith(expect.objectContaining({
+    tabWindow: expect.objectContaining({ pageId, projectId, op: 'detached' }),
+  }))
+  expect(owner.contentView.removeChildView).toHaveBeenCalledWith(view)
+  expect(contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view)
+  expect(getVisibleGuest(pageId)).toBeUndefined()
+  expect((await request(detach)).error).toBeTruthy()
+  await request({ op: 'dispose', pageId })
+  await request({ op: 'close', pageId })
+  await request({ op: 'navigate', pageId, url: url + 'not-requested' })
+  await request({ ...scope, projectId: crypto.randomUUID() })
+  owner.emit('resize')
+  expect(view.setBounds).toHaveBeenLastCalledWith(floatingBounds)
+  expect(view.getVisible()).toBe(true)
+  expect(wc.close).not.toHaveBeenCalled()
+  wc.emit('page-title-updated', {}, 'same state')
+  expect(shell.update).toHaveBeenCalledWith(expect.objectContaining({ title: 'same state' }))
+  callbacks.dragging(true, pageId)
+  callbacks.dragging(false, pageId)
+  callbacks.action('dock', pageId)
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
+    tabWindow: { pageId, projectId, op: 'dock', title: 'same state', ...(privateMode && { privateMode: true }) },
+  }))
+  expect(contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(view)
+  expect(owner.contentView.addChildView).toHaveBeenLastCalledWith(view)
+  expect(view.getVisible()).toBe(false)
+  expect(shell.destroy).toHaveBeenCalledOnce()
+  await request({ op: 'dispose', pageId })
+  await request({ op: 'state', pageId, restoreId: pageId })
+  await request(scope)
+  callbacks.closeAll()
+  expect(view.getVisible()).toBe(true)
+  expect(wc.loadURL).toHaveBeenCalledExactlyOnceWith(url)
+  expect(wc.close).not.toHaveBeenCalled()
+  if (!privateMode) expect(getVisibleGuest(pageId)).toBe(wc)
+  await request({ op: 'dispose', pageId })
+  dispose()
+  expect(wc.close).toHaveBeenCalledOnce()
+})
+
+it.each([false, true])('can move a blank browser tab before its first navigation (private=%s)', async privateMode => {
+  const { request, dispose } = host()
+  const { shell, contentView } = floatingShell()
+  const pageId = crypto.randomUUID()
+  const projectId = crypto.randomUUID()
+  await request({ op: 'state', pageId, privateMode })
+  await request({ ...bounds, pageId, projectId })
+  expect((await request({ op: 'detachTab', pageId, projectId, fromDrag: true })).error).toBeUndefined()
+  const tabs = tabWindow.mock.lastCall![1]
+  expect(tabs.state().activeId).toBe(pageId)
+  expect(contentView.addChildView).not.toHaveBeenCalled()
+  const { view, wc } = guest()
+  await tabs.command({ op: 'navigate', pageId, url, privateMode })
+  await tabs.command({ ...floatingBounds, op: 'bounds', pageId })
+  await vi.waitFor(() => expect(wc.loadURL).toHaveBeenCalledExactlyOnceWith(url))
+  expect(contentView.addChildView).toHaveBeenCalledWith(view)
+  expect(view.getVisible()).toBe(true)
+  tabs.closeAll()
+  expect(shell.destroy).toHaveBeenCalledOnce()
+  dispose()
+})
+
+it('rolls back failed attachment, closes only the detached tab and disposes remaining windows with the owner', async () => {
+  const { request, owner, removeProject, dispose } = host()
+  const projectId = crypto.randomUUID()
+  for (const action of ['fail', 'close', 'project', 'owner']) {
+    const pageId = crypto.randomUUID()
+    const { wc, view } = guest()
+    const { shell, contentView } = floatingShell()
+    await request({ ...bounds, projectId, pageId })
+    await request({ op: 'navigate', url, pageId })
+    if (action === 'fail') contentView.addChildView.mockImplementationOnce(() => { throw new Error('attach') })
+    const result = await request({ op: 'detachTab', pageId, projectId, fromDrag: true })
+    if (action === 'fail') {
+      expect(result.error).toBeTruthy()
+      expect(view.getVisible()).toBe(true)
+      expect(owner.contentView.addChildView).toHaveBeenLastCalledWith(view)
+      expect(wc.close).not.toHaveBeenCalled()
+      await request({ op: 'dispose', pageId })
+    } else {
+      expect(result.error).toBeUndefined()
+      if (action === 'close') tabWindow.mock.lastCall![1].closeAll()
+      if (action === 'project') removeProject(projectId)
+      if (action === 'owner') owner.emit('closed')
+    }
+    expect(shell.destroy).toHaveBeenCalledOnce()
+    expect(wc.close).toHaveBeenCalledOnce()
+  }
+  dispose()
+})
+
+it('opens links in a full browser, scopes actions to its active tab and returns pages independently', async () => {
+  const { request, report, owner, getVisibleGuest, dispose } = host()
+  const projectId = crypto.randomUUID()
+  const { shell, contentView } = floatingShell()
+  const first = guest()
+  await request({ op: 'openLink', action: 'window', url, projectId })
+  const tabs = tabWindow.mock.lastCall![1]
+  const pageId = tabs.state().activeId
+  const show = () => tabs.command({ op: 'bounds', pageId: tabs.state().activeId, ...floatingBounds })
+  await show()
+  await vi.waitFor(() => expect(first.wc.loadURL).toHaveBeenCalledExactlyOnceWith(url))
+  expect(contentView.addChildView).toHaveBeenCalledWith(first.view)
+  first.wc.getURL = () => url
+  first.wc.emit('did-navigate', {}, url)
+  first.wc.emit('did-stop-loading')
+  expect(getVisibleGuest(pageId)).toBeUndefined()
+  expect(await tabs.command({ op: 'bookmark', pageId })).toHaveProperty('library')
+  await tabs.command({ op: 'zoom', pageId, direction: 'in' })
+  expect(first.wc.setZoomFactor).toHaveBeenCalledWith(1.1)
+  await tabs.command({ op: 'find', pageId, query: 'demo', next: false, forward: true })
+  expect(first.wc.findInPage).toHaveBeenCalledWith('demo', { forward: true, findNext: true })
+  await tabs.command({ op: 'devTools', pageId })
+  expect(first.wc.openDevTools).toHaveBeenCalledWith({ mode: 'detach' })
+  await expect(tabs.command({ op: 'browserPasswords', pageId })).rejects.toThrow()
+  await expect(tabs.command({ op: 'shareBrowser', pageId, enabled: true })).rejects.toThrow()
+  await expect(tabs.command({ op: 'state', pageId, restoreId: crypto.randomUUID() })).rejects.toThrow()
+  await expect(tabs.command({ op: 'bounds', pageId, ...floatingBounds, projectId: crypto.randomUUID() })).rejects.toThrow()
+  tabs.action('settings', pageId)
+  expect(report).toHaveBeenCalledWith(expect.objectContaining({
+    tabWindow: expect.objectContaining({ op: 'settings', pageId, projectId }),
+  }))
+
+  const second = guest()
+  first.wc.emit('before-mouse-event', { preventDefault: vi.fn() }, { type: 'mouseDown' })
+  const popup = first.wc.setWindowOpenHandler.mock.calls[0][0]
+  expect(popup({ url: url + 'child', frameName: '_blank' })).toEqual({ action: 'deny' })
+  await vi.waitFor(() => expect(second.wc.loadURL).toHaveBeenCalledExactlyOnceWith(url + 'child'))
+  const child = tabs.state().activeId
+  expect(child).not.toBe(pageId)
+  expect(first.view.getVisible()).toBe(false)
+  expect(first.wc.close).not.toHaveBeenCalled()
+  await expect(tabs.command({ op: 'reload', pageId })).rejects.toThrow()
+  await show()
+  expect(second.view.getVisible()).toBe(true)
+  second.wc.emit('before-input-event', { preventDefault: vi.fn() }, { type: 'keyDown', code: 'Tab', control: true })
+  expect(tabs.state().activeId).toBe(pageId)
+  await show()
+  expect(first.view.getVisible()).toBe(true)
+  expect(second.view.getVisible()).toBe(false)
+  expect(first.wc.loadURL).toHaveBeenCalledOnce()
+  tabs.action('review', pageId)
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({
+    tabWindow: expect.objectContaining({ op: 'dock', pageId, projectId, intent: 'review' }),
+  }))
+  expect(owner.contentView.addChildView).toHaveBeenCalledWith(first.view)
+  expect(tabs.state().activeId).toBe(child)
+  expect(shell.destroy).not.toHaveBeenCalled()
+  tabs.closeAll()
+  expect(second.wc.close).toHaveBeenCalledOnce()
+  expect(first.wc.close).not.toHaveBeenCalled()
+  expect(shell.destroy).toHaveBeenCalledOnce()
+  dispose()
+})
+
+it('keeps private tabs out of the library and reopen stack, including shortcuts inside the guest', async () => {
+  const { request, dispose } = host()
+  const { shell } = floatingShell()
+  const { wc } = guest()
+  await request({ op: 'openLink', action: 'window', url })
+  const tabs = tabWindow.mock.lastCall![1]
+  const first = tabs.state().activeId
+  const key = (code: string, shift = false) => wc.emit('before-input-event', { preventDefault: vi.fn() }, {
+    type: 'keyDown', code, shift, meta: process.platform === 'darwin', control: process.platform !== 'darwin',
+  })
+  await tabs.command({ op: 'bounds', pageId: first, ...floatingBounds })
+  key('KeyF')
+  expect(shell.update).toHaveBeenCalledWith(expect.objectContaining({ pageId: first, shortcut: 'find' }))
+  key('KeyN', true)
+  const pageId = tabs.state().activeId
+  expect(tabs.state().tabs[1]).toMatchObject({ id: pageId, privateMode: true })
+  const privateTab = guest()
+  await tabs.command({ op: 'navigate', pageId, url: url + 'private', privateMode: true })
+  for (const op of ['library', 'bookmark', 'clearHistory', 'extensions', 'cookieImportStatus'] as const)
+    await expect(tabs.command({ op, pageId })).rejects.toThrow()
+  tabs.action('share', pageId)
+  expect(tabs.state().activeId).toBe(pageId)
+  tabs.action('close', pageId)
+  expect(privateTab.wc.close).toHaveBeenCalledOnce()
+  expect(tabs.state()).toMatchObject({ activeId: first, canReopen: false })
+  await tabs.command({ op: 'bounds', pageId: first, ...floatingBounds })
+  key('KeyT')
+  const next = tabs.state().activeId
+  guest()
+  await tabs.command({ op: 'navigate', pageId: next, url: url + 'new' })
+  tabs.action('close', next)
+  expect(tabs.state().canReopen).toBe(true)
+  const restored = guest()
+  tabs.action('reopen')
+  expect(tabs.state().canReopen).toBe(false)
+  expect(tabs.state().activeId).not.toBe(next)
+  await vi.waitFor(() => expect(restored.wc.loadURL).toHaveBeenCalledExactlyOnceWith(url + 'new'))
+  tabs.dockAll()
+  expect(wc.close).not.toHaveBeenCalled()
+  expect(restored.wc.close).not.toHaveBeenCalled()
+  expect(shell.destroy).toHaveBeenCalledOnce()
   dispose()
 })

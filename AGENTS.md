@@ -24,14 +24,23 @@
 
 ## 测试归属与目录布局
 
-- 测试按应用/包归集，统一放在各自根目录的 `test/` 下；不设跨包共享测试目录，也不把测试放进 `src/` 等业务源码目录。
+- 应用和包的测试放在各自的 `test/` 下，不设跨包共享测试目录，不把测试放进 `src/`。仓库根目录的 `test/desktop/` 专用于真实 Electron 窗口验收，桌面端单测仍放在 `desktop/test/`。
 - 项目自有单测放在 `<app-or-package>/test/unit/`，目录结构镜像 `src/`：去掉 `src/` 前缀，保留其余相对路径。例如：
   - `server/src/modules/auth/password.service.ts` → `server/test/unit/modules/auth/password.service.spec.ts`
   - `server/src/common/pipes/request-validation.pipe.ts` → `server/test/unit/common/pipes/request-validation.pipe.spec.ts`
 - 测试命名遵循该应用/包已有后缀：`server` 单测用 `*.spec.ts`，E2E 用 `*.e2e-spec.ts`。
-- 既有 `test/` 下的 E2E 测试、夹具和支撑文件保持原位，例如 `server/test/*.e2e-spec.ts` 与 `server/test/validation.fixture.ts`，不要迁入 `test/unit/`。新增 E2E 放在所属应用/包的 `test/` 下并沿用该命名约定；夹具和支撑文件也归 `test/`，不要放进业务源码。
+- 既有 `test/` 下的 E2E 测试、夹具和支撑文件保持原位，例如 `server/test/*.e2e-spec.ts` 与 `server/test/validation.fixture.ts`，不要迁入 `test/unit/`。新增应用或包级 E2E 放在所属应用/包的 `test/` 下并沿用该命名约定。夹具和支撑文件也归 `test/`，不要放进业务源码。
 - 测试配置可按工具要求留在应用/包的根目录，例如 `server/vitest.config.ts` 和 `server/vitest.config.e2e.ts`。
 - 依赖方向只能是 `test/` → `src/`：测试可以引用业务源码，但 `src/` 业务代码不得导入 `test/` 下的测试、夹具或支撑文件；测试专用文件不得夹在业务源码中。
+
+## 桌面自动化验收
+
+- 功能开发或修复后需要实测桌面端时，先读[使用说明和示例](test/README.md)，优先复用 `test/desktop/`。先查已有用例能否覆盖本次需求，缺少的交互和断言按需补齐。只跑无关用例不能算本次验收通过。
+- 模拟 Agent 时优先复用 `test/desktop/scenarios/` 下的 JSON。已有最新构建时用 `pnpm test:desktop:scenario <场景文件.json>` 直接运行。通过 `turns` 配置主侧聊天、分片、审批、文件编辑、用量、压缩和异常。需要自定义交互时用 `support/desktop.mjs` 的 `desktopTest` 加载 `{ scenario }` 或内联 `{ turns }`，复用 `support/chat.mjs`。使用临时项目和示例数据，避免接入个人配置、凭据或真实工作目录。
+- 从仓库根目录运行 `pnpm test:desktop` 构建并串行执行全部桌面回归。已有与当前代码一致的构建时，用 `pnpm test:desktop:run` 快速复跑，或用 `node --test test/desktop/specs/turn-changes.e2e.mjs` 单跑指定文件。根目录的 `pnpm test` 不包含这套验收。
+- **临时验收**在 `test/desktop/artifacts/` 下新建独立目录，将脚本放在该目录内，从 `../../support/` 导入工具，用 `node --test <脚本路径>` 单独运行。无论成功或失败，都要清理本次临时脚本、夹具和进程，确认临时项目及用户目录已释放。只保留排障或交付所需的截图和日志，不提交产物，不清空其他任务的目录。
+- **核心回归**保留在 `test/desktop/specs/*.e2e.mjs`，覆盖关键流程、易回归行为和已修复的重要缺陷。长期使用的 JSON 放入 `test/desktop/scenarios/` 并在 `specs/scenarios.e2e.mjs` 注册。优先扩展已有用例，重复使用的操作和模拟能力分别归入 `support/` 和 `fixtures/`。保留的用例应能独立复跑。
+- 在真实窗口操作并核对结果，涉及文件写入或撤销时核对磁盘内容。原生审批期间保持窗口在前台，失焦时先查报错和截图，不自动重放写操作。交付时区分真实操作、模拟范围和未验证项。要求真实 Agent 或服务联调时，另做对应实测。
 
 ## 新建与移动测试
 

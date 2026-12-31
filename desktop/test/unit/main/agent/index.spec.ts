@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as settle } from 'node:timers/promises'
@@ -10,22 +10,27 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createAgents } from '../../../../src/main/agent'
 import type { HostTurn } from '../../../../src/main/agent/registry'
 import { localOrigin } from '../../../../src/main/config'
-import { LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
+import { HISTORY_BUSY, LOCAL_PROFILE_ID } from '../../../../src/shared/local-profile'
+import { openPersistence } from '../../../../src/main/storage/persistence'
+import { openHistoryClient } from '../../../../src/main/storage/history-client'
 import { LOCAL_PROFILE_SCOPE } from '../../../../src/main/storage/private-profile'
 import { fixture } from '../local-host/host.fixture'
 
 const fake = vi.hoisted(() => ({
   copy: vi.fn<(text: string) => Promise<void>>(),
   getPath: vi.fn(),
+  commandLine: vi.fn(),
+  cursor: vi.fn(),
   choose: vi.fn(),
   plugins: vi.fn(),
   run: vi.fn<(turn: HostTurn) => Promise<void>>(),
   browser: vi.fn(),
 }))
 vi.mock('electron', async () => ({
+  screen: { getCursorScreenPoint: fake.cursor },
   clipboard: { writeText: fake.copy },
   powerMonitor: new (await import('node:events')).EventEmitter(),
-  app: { getPath: fake.getPath },
+  app: { getPath: fake.getPath, get commandLine() { return fake.commandLine() } },
   dialog: { showOpenDialog: fake.choose },
   shell: {},
   nativeImage: {},
@@ -42,11 +47,15 @@ vi.mock('../../../../src/main/agent/registry', () => ({
     run: fake.run,
   })),
 }))
-// Exercise the real account store in an isolated temporary profile. The
+// Exercise the real workspace store in an isolated temporary profile. The
 // packaged worker lifecycle has separate coverage in history-client.spec.ts.
-vi.mock('../../../../src/main/storage/history-client', async () => ({
-  openHistoryClient: (await import('../../../../src/main/storage/persistence')).openPersistence,
-}))
+vi.mock('../../../../src/main/storage/history-client', async () => {
+  const { openWorkspaceHistory } = await import('../../../../src/main/storage/device-projects')
+  return {
+    openHistoryClient: vi.fn<typeof openHistoryClient>((root, api, userId, _workerPath, sessionsHome) =>
+      openWorkspaceHistory(root, api, userId, sessionsHome)),
+  }
+})
 
 const roots: string[] = []
 const agents: ReturnType<typeof createAgents>[] = []
@@ -66,9 +75,10 @@ function harness(withApi = false) {
     return directory
   }
   const home = temporary()
+  const profile = temporary()
   vi.stubEnv('HOME', home)
   vi.stubEnv('USERPROFILE', home)
-  fake.getPath.mockReturnValue(temporary())
+  fake.getPath.mockReturnValue(profile)
   fake.choose.mockResolvedValue({ canceled: false, filePaths: [temporary()] })
   fake.run.mockImplementation(async turn => {
     turn.bind(turn.task.id)
@@ -89,7 +99,8 @@ function harness(withApi = false) {
     ipc: { handle: (name: string, fn: (...args: unknown[]) => Promise<unknown>) => handlers.set(name, fn) },
   })
   const owner = Object.assign(new EventEmitter(), {
-    webContents: wc, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false,
+    getBounds: () => ({ x: 10, y: 20, width: 1000, height: 700 }),
+    webContents: wc, isDestroyed: () => false, isVisible: (): boolean => true, isMinimized: (): boolean => false,
     isFocused: vi.fn(() => true),
   })
   host.attach(owner as unknown as Electron.BrowserWindow)
@@ -106,8 +117,102 @@ function harness(withApi = false) {
     host.observe(async () => response)(api + '/api/auth/' + path, {
       method: 'POST', redirect: 'error', signal,
     })
-  return { open, snapshot, command, sign, call, handlers, event, owner, frame, host, api, auth, home }
+  return { open, snapshot, command, sign, call, handlers, event, owner, frame, host, api, auth, temporary, home, profile }
 }
+
+it('accepts a focused browser tab release over a split pane but never a menu, hidden or minimized drag', async () => {
+  const { open, call, owner } = harness()
+  expect(await open()).toBe(true)
+  const cmd = { op: 'detachTab', pageId: randomUUID(), fromDrag: true }
+  fake.cursor.mockReturnValue({ x: 860, y: 370 })
+  expect(await call('workbench:browser', cmd, true)).toHaveProperty('error')
+  expect(await call('workbench:browser', { ...cmd, x: -10, y: -10 })).toHaveProperty('error')
+  vi.spyOn(owner, 'isVisible').mockReturnValueOnce(false)
+  expect(await call('workbench:browser', cmd)).toHaveProperty('error')
+  vi.spyOn(owner, 'isMinimized').mockReturnValueOnce(true)
+  expect(await call('workbench:browser', cmd)).toHaveProperty('error')
+  expect(fake.browser).not.toHaveBeenCalled()
+  expect(await call('workbench:browser', cmd)).toHaveProperty('result')
+  expect(fake.browser.mock.results[0].value.request).toHaveBeenCalledExactlyOnceWith(cmd)
+})
+
+it('checks native coordinates for browser tear-off without relaxing foreground checks for other actions', async () => {
+  const { open, call, owner } = harness()
+  expect(await open()).toBe(true)
+  const cmd = { op: 'detachTab', pageId: randomUUID(), fromDrag: true }
+  owner.isFocused.mockReturnValue(false)
+  fake.cursor.mockReturnValue({ x: 860, y: 370 })
+  expect(await call('workbench:browser', cmd)).toHaveProperty('error')
+  expect(fake.browser).not.toHaveBeenCalled()
+  fake.cursor.mockReturnValue({ x: -75, y: 100 })
+  expect(await call('workbench:browser', cmd, true)).toHaveProperty('error')
+  vi.spyOn(owner, 'isMinimized').mockReturnValueOnce(true)
+  expect(await call('workbench:browser', cmd)).toHaveProperty('error')
+  expect(await call('workbench:browser', cmd)).toHaveProperty('result')
+  expect(await call('workbench:browser', { op: 'detachTab', pageId: cmd.pageId })).toHaveProperty('error')
+  expect(await call('workbench:browser', { op: 'reload', pageId: cmd.pageId })).toHaveProperty('error')
+  expect(fake.browser.mock.results[0].value.request).toHaveBeenCalledExactlyOnceWith(cmd)
+})
+
+it.runIf(typeof process.getuid === 'function')('reports a held local database and opens on retry without invalidating login', async () => {
+  const { profile, host, api, auth, open, snapshot } = harness(true)
+  const old = openPersistence(profile, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID)
+  const login = Promise.withResolvers<Response>()
+  const result = host.observe(async () => login.promise)(api + '/api/auth/login', {
+    method: 'POST', redirect: 'error',
+  })
+  try {
+    expect(await open()).toBe(HISTORY_BUSY)
+    await expect(snapshot()).rejects.toThrow()
+    login.resolve(Response.json(auth))
+    expect((await result).ok).toBe(true)
+    await expect(snapshot()).rejects.toThrow('另一个 Everon')
+  } finally {
+    old.close()
+  }
+  expect((await snapshot()).userId).toBe(7)
+  expect(fake.run).not.toHaveBeenCalled()
+})
+
+it.runIf(typeof process.getuid === 'function')('opens the guest profile after an older instance lets go', async () => {
+  const { profile, open, snapshot } = harness()
+  const old = openPersistence(profile, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID)
+  try {
+    expect(await open()).toBe(HISTORY_BUSY)
+    expect(await open()).toBe(HISTORY_BUSY)
+  } finally {
+    old.close()
+  }
+  expect(await open()).toBe(true)
+  expect((await snapshot()).userId).toBe(LOCAL_PROFILE_ID)
+  expect(fake.run).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['default profile', false],
+  ['custom --user-data-dir', true],
+  ['missing command line API', undefined],
+] as const)('selects the session directory for a %s across login', async (_, custom) => {
+  const { open, snapshot, sign, api, home, profile } = harness(true)
+  if (custom !== undefined)
+    fake.commandLine.mockReturnValue({ hasSwitch: (name: string) => name === 'user-data-dir' && custom })
+  expect(await open()).toBe(true)
+  await snapshot()
+  await sign('login')
+  await snapshot()
+  const persistent = process.platform !== 'win32'
+  expect(existsSync(join(home, '.everon'))).toBe(persistent && custom === false)
+  expect(existsSync(join(profile, '.everon'))).toBe(persistent && custom !== false)
+  if (!persistent) {
+    expect(openHistoryClient).not.toHaveBeenCalled()
+    return
+  }
+  const path = join(custom === false ? home : profile, '.everon')
+  expect(vi.mocked(openHistoryClient).mock.calls).toEqual([
+    [profile, LOCAL_PROFILE_SCOPE, LOCAL_PROFILE_ID, undefined, path],
+    [profile, api, 7, undefined, path],
+  ])
+})
 
 it('copies exact text for guest and signed-in users only after native success', async () => {
   const { open, sign, call } = harness(true)
@@ -173,10 +278,10 @@ it('opens the device profile only from a trusted main frame and keeps cloud-only
   expect(fake.browser.mock.results[0]!.value.request).toHaveBeenCalledWith(changed)
   for (const channel of ['agent:backend-plugins', 'computer-use:request', 'best-automation:request',
     'best-resources:request', 'best-cloud-files:save', 'workbench:project-files']) {
-    expect(await call(channel, userId, {})).toMatchObject({ error: '请先登录 Best' })
+    expect(await call(channel, userId, {})).toMatchObject({ error: '请先登录 Everon' })
   }
   expect(await call('workbench:browser', { op: 'shareBrowser', enabled: true, pageId: randomUUID() }))
-    .toMatchObject({ error: '请先登录 Best' })
+    .toMatchObject({ error: '请先登录 Everon' })
   expect(fake.plugins).not.toHaveBeenCalled()
   owner.isFocused.mockReturnValue(false)
   await expect(command({ op: 'pick' })).rejects.toThrow()
@@ -198,6 +303,98 @@ it.each(['codex', 'kimi'])('runs an authorized %s turn without any API and revok
   expect(fake.plugins).not.toHaveBeenCalled()
 })
 
+it('resumes the same local thread across logout and login but keeps directory grants separate', async () => {
+  const { open, snapshot, sign, command, temporary } = harness(true)
+  const nativeId = randomUUID()
+  fake.run.mockImplementation(async turn => {
+    turn.bind(nativeId)
+    turn.emit('answer', '回复' + turn.task.prompt)
+  })
+  expect((await sign('login')).ok).toBe(true)
+  const projectId = (await command({ op: 'pick' })).activeProjectId
+  expect(projectId).toBeDefined()
+  const start = { op: 'start', agentId: 'codex', modelId: 'default', permission: 'read-only', projectId }
+  const account = { ...start, taskId: randomUUID(), prompt: '账号任务' }
+  await command(account)
+  await settle()
+  const original = await snapshot()
+  const conversationId = original.activeConversationId
+  expect(conversationId).toBeDefined()
+  expect(original).toMatchObject({
+    userId: 7, projects: [{ id: projectId, authorized: true }],
+    tasks: [{ id: account.taskId, projectId, conversationId, status: 'completed' }],
+  })
+  expect(original.tasks[0].events).toContainEqual(expect.objectContaining({ kind: 'answer', text: '回复账号任务' }))
+
+  await sign('logout')
+  expect(await open()).toBe(true)
+  const guest = { ...start, conversationId, taskId: randomUUID(), prompt: '访客续聊' }
+  const locked = { userId: LOCAL_PROFILE_ID, projects: [{ id: projectId, authorized: false }], tasks: original.tasks }
+  expect(await snapshot()).toMatchObject(locked)
+  await expect(command(guest)).rejects.toThrow('重新授权')
+  fake.choose.mockResolvedValueOnce({ canceled: false, filePaths: [temporary()] })
+  await expect(command({ op: 'grant', projectId })).rejects.toThrow('不匹配')
+  expect(await snapshot()).toMatchObject(locked)
+  expect(await command({ op: 'grant', projectId })).toMatchObject({
+    activeProjectId: projectId, projects: [{ id: projectId, authorized: true }], tasks: original.tasks,
+  })
+  expect(fake.run).toHaveBeenCalledOnce()
+  await command(guest)
+  await settle()
+  expect(fake.run.mock.calls[1][0].nativeId).toBe(nativeId)
+  const { tasks } = await snapshot()
+  expect(tasks).toMatchObject([...original.tasks, { id: guest.taskId, projectId, conversationId, status: 'completed' }])
+  expect(tasks[1].events).toContainEqual(expect.objectContaining({ kind: 'answer', text: '回复访客续聊' }))
+  expect((await command({ op: 'revoke', projectId })).projects).toMatchObject([{ id: projectId, authorized: false }])
+
+  expect((await sign('login')).ok).toBe(true)
+  const remembered = process.platform !== 'win32'
+  expect(await snapshot()).toMatchObject({ userId: 7, projects: [{ id: projectId, authorized: remembered }], tasks })
+  expect(fake.run).toHaveBeenCalledTimes(2)
+  if (!remembered) await command({ op: 'grant', projectId })
+  const follow = { ...start, conversationId, taskId: randomUUID(), prompt: '账号续聊' }
+  await command(follow)
+  await settle()
+  expect(fake.run.mock.calls.map(([turn]) => turn.nativeId)).toEqual([undefined, nativeId, nativeId])
+  expect((await snapshot()).tasks).toMatchObject([...tasks, { id: follow.taskId, conversationId, status: 'completed' }])
+
+  await sign('logout')
+  expect(await open()).toBe(true)
+  expect(await snapshot()).toMatchObject({
+    ...locked, tasks: [...tasks, { id: follow.taskId, conversationId, status: 'completed' }],
+  })
+  expect(fake.run).toHaveBeenCalledTimes(3)
+})
+
+it('keeps running and queued prompts as interrupted history without replaying them after logout', async () => {
+  const { open, snapshot, sign, command } = harness(true)
+  fake.run.mockImplementation(async turn => {
+    turn.bind(randomUUID())
+    await new Promise<void>(resolve => turn.signal.addEventListener('abort', () => resolve(), { once: true }))
+  })
+  await sign('login')
+  const projectId = (await command({ op: 'pick' })).activeProjectId
+  const start = { op: 'start', agentId: 'codex', modelId: 'default', permission: 'read-only', projectId }
+  const first = { ...start, taskId: randomUUID(), prompt: '运行中' }
+  const conversationId = (await command(first)).activeConversationId
+  await settle()
+  const queued = { ...start, conversationId, taskId: randomUUID(), queue: true, prompt: '等待发送' }
+  expect((await command(queued)).tasks).toMatchObject([{ status: 'running' }, { status: 'queued' }])
+  await sign('logout')
+  expect(await open()).toBe(true)
+  const tasks = [
+    { id: first.taskId, conversationId, prompt: first.prompt, status: 'interrupted' },
+    { id: queued.taskId, conversationId, prompt: queued.prompt, status: 'interrupted' },
+  ]
+  expect(await snapshot()).toMatchObject({ userId: LOCAL_PROFILE_ID, tasks })
+  expect(fake.run.mock.calls[0][0].signal.aborted).toBe(true)
+  await command({ op: 'grant', projectId })
+  await sign('login')
+  expect(await snapshot()).toMatchObject({ userId: 7, tasks })
+  await settle()
+  expect(fake.run).toHaveBeenCalledOnce()
+})
+
 it('keeps a running local task through failed sign-in, then isolates login, refresh failure and local recovery', async () => {
   const { open, snapshot, sign, command } = harness(true)
   fake.run.mockImplementation(async turn => {
@@ -205,8 +402,9 @@ it('keeps a running local task through failed sign-in, then isolates login, refr
   })
   expect(await open()).toBe(true)
   const projectId = (await command({ op: 'pick' })).activeProjectId
+  const taskId = randomUUID()
   await command({ op: 'start', agentId: 'kimi', modelId: 'default', permission: 'read-only',
-    taskId: randomUUID(), projectId, prompt: '运行' })
+    taskId, projectId, prompt: '运行' })
   await settle()
   const turn = fake.run.mock.calls[0][0]
   await sign('login', new Response(null, { status: 401 }))
@@ -217,7 +415,11 @@ it('keeps a running local task through failed sign-in, then isolates login, refr
   expect((await sign('login')).ok).toBe(true)
   expect(await open()).toBe(false)
   expect(turn.signal.aborted).toBe(true)
-  expect(await snapshot()).toMatchObject({ userId: 7, tasks: [], projects: [] })
+  const tasks = [{ id: taskId, projectId, status: 'interrupted' }]
+  expect(await snapshot()).toMatchObject({
+    userId: 7, tasks,
+    projects: [{ id: projectId, authorized: false }],
+  })
   expect(fake.plugins).toHaveBeenCalledOnce()
   const token = fake.plugins.mock.calls[0][1]
   expect(token()).toBeTruthy()
@@ -225,9 +427,7 @@ it('keeps a running local task through failed sign-in, then isolates login, refr
   expect(() => token()).toThrow()
   await expect(snapshot()).rejects.toThrow()
   expect(await open()).toBe(true)
-  const restored = await snapshot()
-  expect(restored.userId).toBe(LOCAL_PROFILE_ID)
-  if (process.platform !== 'win32') expect(restored.tasks[0].projectId).toBe(projectId)
+  expect(await snapshot()).toMatchObject({ userId: LOCAL_PROFILE_ID, tasks })
   expect(fake.run).toHaveBeenCalledOnce()
 })
 

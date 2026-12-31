@@ -217,7 +217,7 @@ export const localAttachmentNameSchema = z
 const name = localAttachmentNameSchema;
 const excerpt = z.string().min(1).max(32768);
 export const localContextSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('file'), path: relative }),
+  z.strictObject({ kind: z.literal('file'), path: relative, folderId: id.optional() }),
   z.strictObject({ kind: z.literal('directory'), path: relative }),
   z.strictObject({
     kind: z.literal('selection'),
@@ -311,6 +311,13 @@ export type LocalBranch = z.infer<typeof localBranchSchema>;
 
 export const localProjectSchema = z.strictObject({
   id,
+  // id identifies the working directory. A workspace groups one or more
+  // directories without making a directory grant transferable.
+  workspaceId: id.optional(),
+  workspaceName: z.string().min(1).optional(),
+  position: z.int().nonnegative().optional(),
+  folderPosition: z.int().nonnegative().optional(),
+  projectless: z.literal(true).optional(),
   name: z.string().min(1),
   alias: z.string().min(1).max(60).optional(),
   favorite: z.boolean(),
@@ -340,6 +347,43 @@ export const localActionSchema = z.discriminatedUnion('kind', [
 ]);
 export type LocalAction = z.infer<typeof localActionSchema>;
 
+// Claude keys answers by the original question text. Preserve that text and
+// the original labels, even when the UI renders a localized recommendation.
+const questionText = (max: number) => z.string().max(max).refine(value =>
+  !!value.trim() && !/[\p{Bidi_Control}\0]/u.test(value),
+);
+const localQuestionSchema = z.strictObject({
+  question: questionText(4000),
+  header: z.string().max(120),
+  options: z.array(z.strictObject({
+    label: questionText(500),
+    description: z.string().max(4000),
+    preview: z.string().max(16000).optional(),
+  })).min(2).max(4).refine(options =>
+    new Set(options.map(option => option.label.trim())).size === options.length,
+  ),
+  multiSelect: z.boolean(),
+});
+export const localQuestionsSchema = z.array(localQuestionSchema).min(1).max(4).refine(questions =>
+  new Set(questions.map(item => item.question.trim())).size === questions.length,
+);
+export type LocalQuestion = z.infer<typeof localQuestionSchema>;
+
+// Only indexes and free text cross back to the host, never a replacement
+// question, tool input or permission scope.
+const optionIndex = z.int().min(0).max(3);
+const answerText = z.string().trim().min(1).max(2000);
+const localQuestionAnswerSchema = z.strictObject({
+  selected: z.array(optionIndex).max(4).refine(ids => new Set(ids).size === ids.length),
+  text: answerText.optional(),
+  notes: z.array(z.strictObject({ index: optionIndex, text: answerText })).min(1).max(4).optional(),
+}).refine(({ selected, text, notes = [] }) =>
+  (selected.length > 0 || !!text) && notes.every(note => selected.includes(note.index)) &&
+  new Set(notes.map(note => note.index)).size === notes.length,
+);
+export type LocalQuestionAnswer = z.infer<typeof localQuestionAnswerSchema>;
+export const localQuestionAnswersSchema = z.array(localQuestionAnswerSchema).min(1).max(4);
+
 export const localCommandSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('snapshot') }),
   z.strictObject({ op: z.literal('refreshKimiUsage'), taskId: id }),
@@ -356,6 +400,20 @@ export const localCommandSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('defaultAgent'), agentId: defaultAgentId }),
   z.strictObject({ op: z.literal('defaultModel'), agentId, modelId }),
   z.strictObject({ op: z.literal('pick'), agentId: agentId.optional() }),
+  z.strictObject({ op: z.literal('newProjectless') }),
+  z.strictObject({ op: z.literal('addProjectFolder'), projectId: id, folderId: id.optional() }),
+  z.strictObject({ op: z.literal('setPrimaryFolder'), projectId: id }),
+  z.strictObject({ op: z.literal('detachProjectFolder'), projectId: id }),
+  z.strictObject({
+    op: z.literal('renameWorkspace'),
+    projectId: id,
+    name: z.string().trim().max(60).regex(/^[^\p{Cc}\p{Cf}\p{Cs}]*$/u),
+  }),
+  z.strictObject({
+    op: z.literal('reorderProjects'),
+    workspaceIds: z.array(id).min(1).max(100).refine(ids => new Set(ids).size === ids.length),
+  }),
+  z.strictObject({ op: z.literal('moveConversation'), conversationId: id, projectId: id.nullable() }),
   z.strictObject({ op: z.literal('grant'), projectId: id }),
   z.strictObject({
     op: z.literal('select'),
@@ -451,6 +509,11 @@ export const localCommandSchema = z.discriminatedUnion('op', [
     approvalId: id,
     choice: z.enum(['deny', 'once', 'session', 'project']),
     network: z.literal(true).optional(),
+  }),
+  z.strictObject({
+    op: z.literal('answerQuestions'),
+    approvalId: id,
+    answers: localQuestionAnswersSchema.nullable(),
   }),
   z.strictObject({ op: z.literal('undo'), taskId: id, changeId: id }),
   z.strictObject({ op: z.literal('undoTurn'), taskId: id }),
@@ -572,7 +635,10 @@ export const localSnapshotSchema = z.strictObject({
       remember: z.string().optional(),
       persist: z.string().optional(),
       allowNetwork: z.literal(true).optional(),
+      questions: localQuestionsSchema.optional(),
     })
+    .refine(view => !view.questions || (view.detail === '' && view.remember === undefined &&
+      view.persist === undefined && view.allowNetwork === undefined))
     .optional(),
 });
 export type LocalSnapshot = z.infer<typeof localSnapshotSchema>;

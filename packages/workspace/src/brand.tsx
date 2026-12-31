@@ -1,10 +1,23 @@
+import styles from "./brand.module.css";
+
 // Geometry from assets/brand/everon-symbol.svg. Only the arrow follows the theme.
-function Horizon() {
+function Horizon({ rising = false }: { rising?: boolean }) {
+  const sun = <path d="M48 145A68 68 0 0 1 184 145Z" fill="#C93D32" />;
   return (
     <>
-      <path d="M48 145A68 68 0 0 1 184 145Z" fill="#C93D32" />
+      {rising ? <g className={styles.horizon}>{sun}</g> : sun}
       <path d="M25 140H197V128L226 151L197 174V162H25Z" fill="currentColor" />
     </>
+  );
+}
+
+// The adjoining status text announces the action. Keep the mark decorative.
+export function EveronSpinner() {
+  return (
+    <svg className={styles.spinner} data-everon-spinner="" aria-hidden="true"
+      viewBox="16 16 216 216" width="16" height="16">
+      <Horizon rising />
+    </svg>
   );
 }
 

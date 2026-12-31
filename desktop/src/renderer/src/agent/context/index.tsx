@@ -11,10 +11,12 @@ import {
   usePicker,
   type PickerOptions,
 } from "@best/workspace/context";
+import { linkedFolders, sameReference } from "./attachments";
 
 type Props = PickerOptions & {
   bridge: LocalAgentBridge;
   project?: LocalProject;
+  projects?: readonly LocalProject[];
   items: LocalContext[];
   change(items: LocalContext[]): void;
   images: boolean;
@@ -35,12 +37,7 @@ export function usePromptContext(props: Props) {
     });
   function add(item: LocalContext) {
     if (disabled) return false;
-    if (
-      (item.kind === "file" || item.kind === "directory") &&
-      items.some(
-        (entry) => entry.kind === item.kind && entry.path === item.path,
-      )
-    ) {
+    if (items.some(entry => sameReference(entry, item))) {
       warn("已引用 " + label(item));
       return true;
     }
@@ -55,6 +52,11 @@ export function usePromptContext(props: Props) {
     return true;
   }
   const picker = usePicker({ ...props, disabled }, projectId, add);
+  const linked = linkedFolders(project, props.projects);
+  function remove(index: number) {
+    change(items.filter((_, i) => i !== index));
+    warn("");
+  }
 
   return {
     add,
@@ -72,11 +74,9 @@ export function usePromptContext(props: Props) {
             bridge={bridge}
             projectId={project.id}
             items={items}
+            linkedFolders={linked}
             disabled={disabled}
-            remove={(index) => {
-              change(items.filter((_, i) => i !== index));
-              warn("");
-            }}
+            remove={remove}
           />
         )}
         {beforeInput}

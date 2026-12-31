@@ -76,7 +76,7 @@ export class OutputSpeed {
       return
     }
     if (!activity || activity.action === 'summary' || activity.action === 'dispatch') return
-    if (activity.action === 'model-wait') {
+    if (activity.action === 'background' || activity.action === 'model-wait') {
       this.boundary()
       return
     }

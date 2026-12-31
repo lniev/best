@@ -6,6 +6,10 @@ const { join } = require("node:path");
 // Never collect native build trees.
 module.exports = {
   extends: "./electron-builder.yml",
+  // Both native verifiers pin /Library/Best/Best.app/Contents/MacOS/Best.
+  // Keep that physical name for the sealed distribution only.
+  productName: "Best",
+  mac: { extendInfo: { CFBundleDisplayName: "Everon" } },
   directories: { output: "release-reader" },
   asar: true,
   files: [

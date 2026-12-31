@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
+import type { SDKPartialAssistantMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentActivity, AgentTurn } from '@best/agent-core'
 import { AgentError, ensure } from '../errors'
 import { isClaudeEffort, listedClaudeModels } from '../inventory/models'
@@ -13,6 +14,9 @@ import {
   isComputerUseServer,
 } from './computer-use'
 import { claudeInput } from './input'
+import { commandHints, maxCommandChars } from './command-input'
+import { askClaudeQuestions } from './claude-questions'
+import { claudeSteering } from './claude-steering'
 import { claudeUsage } from './claude-usage'
 import { launch, programEnv, readOnlyLauncher, type Program } from './process'
 import { approveClaude } from './tool-permission'
@@ -107,9 +111,10 @@ export async function claudeModels(program: Program, root: string, signal: Abort
 }
 
 function claudeTool(name: string): [AgentActivity['action'], string] {
+  if (name === 'AskUserQuestion') return ['tool', '向你提问']
   if (isCuaName(name, undefined))
     return ['tool', computerToolLabel(name.split('__').at(-1) ?? '') ?? '电脑操作']
-  if (name === 'Bash') return ['command', '执行命令']
+  if (name === 'Bash' || name === 'PowerShell') return ['command', '执行命令']
   if (name === 'Read') return ['read', '读取文件']
   if (name === 'LS') return ['list', '列出文件']
   if (name === 'Glob') return ['search', '查找文件']
@@ -121,7 +126,7 @@ function claudeTool(name: string): [AgentActivity['action'], string] {
   return ['tool', '使用工具 · ' + name]
 }
 
-type ClaudeToolCall = { title: string; activity: AgentActivity; name: string; path?: string }
+type ClaudeToolCall = { title: string; activity: AgentActivity; name: string; path?: string; hasCommand?: boolean }
 
 function finishEdit(turn: AgentTurn, call: ClaudeToolCall, result: unknown) {
   if (!turn.fileEdit || call.activity.action !== 'edit') return
@@ -179,6 +184,7 @@ function claudeTools(turn: AgentTurn) {
     turn.emit(action === 'command' ? 'command' : action === 'edit' ? 'file' : 'progress', activity.subagent ? '子智能体' : title, activity)
   }
   return {
+    running: () => Array.from(calls.values()).some(call => call.activity.state === 'running'),
     start(key: string, name: string, input: unknown) {
       if (!key || !name) return
       let call = calls.get(key)
@@ -199,6 +205,11 @@ function claudeTools(turn: AgentTurn) {
       }
       if (call.name !== name || call.activity.state !== 'running') return
       const { action } = call.activity
+      if (action === 'command' && turn.command && !call.hasCommand) {
+        const hints = commandHints(input)
+        if (first || hints.command) turn.command({ id: call.activity.id, phase: 'start', ...hints })
+        call.hasCommand = !!hints.command
+      }
       const fields = readRecord(input)
       const path = name === 'Read' || action === 'edit'
         ? readFirstString(fields, ['file_path', 'path', 'notebook_path'])
@@ -224,10 +235,47 @@ function claudeTools(turn: AgentTurn) {
         if (images.length) recordStructuredImages(turn, images)
       }
       call.activity = { ...call.activity, state }
+      if (call.activity.action === 'command')
+        turn.command?.({ id: call.activity.id, phase: state === 'completed' ? 'done' : state })
       if (call.activity.subagent) call.activity.subagent = { ...call.activity.subagent, stage: 'update' }
       finishEdit(turn, call, result)
       report(call.title, call.activity)
     },
+  }
+}
+
+// A command can finish before the full assistant message reaches the SDK.
+// Keep command blocks separate across subagents and parse each at most once.
+function streamedCommands(tools: ReturnType<typeof claudeTools>) {
+  const blocks = new Map<string, { id: string; name: string; json: string }>()
+  return ({ event, parent_tool_use_id }: SDKPartialAssistantMessage) => {
+    if (!('index' in event)) return
+    const key = (parent_tool_use_id ?? '') + ':' + event.index
+    if (event.type === 'content_block_start') {
+      blocks.delete(key)
+      const block = event.content_block
+      if (block.type === 'tool_use' && claudeTool(block.name)[0] === 'command' && blocks.size < 8)
+        blocks.set(key, { id: block.id, name: block.name, json: '' })
+      return
+    }
+    const block = blocks.get(key)
+    if (!block) return
+    if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
+      if (block.json.length + event.delta.partial_json.length <= maxCommandChars)
+        block.json += event.delta.partial_json
+      else blocks.delete(key)
+    } else if (event.type === 'content_block_stop') {
+      blocks.delete(key)
+      if (!block.json) return
+      let input: unknown
+      try {
+        input = JSON.parse(block.json)
+      } catch {
+        // The complete tool input or permission request may follow.
+        return
+      }
+      tools.start(block.id, block.name, input)
+    }
   }
 }
 
@@ -237,6 +285,7 @@ export async function runClaude(program: Program, turn: AgentTurn) {
     ensure(isClaudeEffort(effort) && turn.model?.efforts?.includes(effort), '当前 Claude 模型不支持该思考强度')
   if (fast) ensure(turn.model?.supportsFast, '当前 Claude 模型不支持 Fast')
   const protect = turn.task.permission === 'read-only' ? readOnlyLauncher(turn.root) : undefined
+  const canAsk = !!turn.askUser && !turn.task.compact
   const { query } = await import('@anthropic-ai/claude-agent-sdk')
   await turn.filesReady
   turn.active()
@@ -246,6 +295,8 @@ export async function runClaude(program: Program, turn: AgentTurn) {
   turn.signal.addEventListener('abort', cancel, { once: true })
   let received = false
   const tools = claudeTools(turn)
+  const commands = turn.command && streamedCommands(tools)
+  const live = turn.onSteer && !turn.task.compact ? claudeSteering(turn, tools.running) : undefined
   const usage = turn.usage && claudeUsage()
   const model = turn.task.modelId === 'default' ? undefined : turn.task.modelId
   // Orca claude-structured-options.ts (MIT, desktop/third-party/orca-LICENSE.txt).
@@ -274,10 +325,12 @@ export async function runClaude(program: Program, turn: AgentTurn) {
   )
   try {
     let retained = false
+    const input = claudeInput(turn, ready?.promise)
     const execution = query({
-      prompt: claudeInput(turn, ready?.promise),
+      prompt: live ? live.input(input) : input,
       options: {
         abortController,
+        ...(live && { extraArgs: { 'replay-user-messages': null } }),
         ...(turn.prediction && { promptSuggestions: true }),
         cwd: turn.root,
         pathToClaudeCodeExecutable: program.file,
@@ -295,9 +348,11 @@ export async function runClaude(program: Program, turn: AgentTurn) {
         // Orca claude-structured-permission-options.ts (MIT). Select a mode
         // explicitly to override the user's default. Best answers consent
         // callbacks even for full access, without a permanent CLI grant.
-        permissionMode: protect ? 'dontAsk' : 'default',
+        // dontAsk rejects AskUserQuestion before canUseTool. In read-only
+        // turns keep the sandbox and reject all other prompts below.
+        permissionMode: protect && !canAsk ? 'dontAsk' : 'default',
         ...(protect && {
-          tools: ['Read', 'Glob', 'Grep'],
+          tools: ['Read', 'Glob', 'Grep', ...(canAsk ? ['AskUserQuestion'] : [])],
           spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
             const start = protect(command, args)
             return spawn(start.file, start.args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'ignore'] })
@@ -316,7 +371,18 @@ export async function runClaude(program: Program, turn: AgentTurn) {
         ...(Object.keys(mcpServers).length > 0 && { mcpServers }),
         includePartialMessages: true,
         canUseTool: async (name, input, options) => {
-          if (!options.signal.aborted && claudeTool(name)[0] === 'edit')
+          // Only Claude's native tool may collect an answer. Never route it
+          // through a remembered grant, full access, or an MCP namesake.
+          if (name === 'AskUserQuestion' || name.endsWith('__AskUserQuestion')) {
+            const result = name === 'AskUserQuestion' && options.mcpServer === undefined
+              ? await askClaudeQuestions(turn, input, options.signal)
+              : { behavior: 'deny' as const, message: '仅支持 Claude Code 内置提问。' }
+            if (result.behavior === 'deny') tools.finish(options.toolUseID, 'cancelled')
+            return result
+          }
+          if (protect) return { behavior: 'deny', message: '只读模式不允许此操作。' }
+          const action = claudeTool(name)[0]
+          if (!options.signal.aborted && (action === 'edit' || (commands && !options.mcpServer && action === 'command')))
             tools.start(options.toolUseID, name, input)
           const mcpSource = (options as { mcpServer?: unknown }).mcpServer
           const sourceObject = typeof mcpSource === 'object' && mcpSource !== null
@@ -401,7 +467,7 @@ export async function runClaude(program: Program, turn: AgentTurn) {
       }
       const iterator = execution[Symbol.asyncIterator]()
       while (true) {
-        const next = await iterator.next()
+        const next = await (live ? live.read(iterator) : iterator.next())
         if (next.done) break
         const message = next.value
         turn.active()
@@ -410,10 +476,11 @@ export async function runClaude(program: Program, turn: AgentTurn) {
           throw new AgentError('Claude Code 返回了不同的会话，已停止。请核对原账户及项目')
         }
         if (message.type === 'system' && message.subtype === 'init') turn.bind(message.session_id)
+        live?.observe(message)
         usage?.observe(message)
         if (message.type === 'system' && message.subtype === 'compact_boundary')
           turn.emit('compact', '上下文已压缩')
-        if (message.type === 'stream_event') {
+        if (message.type === 'stream_event' && !('isReplay' in message && message.isReplay)) {
           const event = message.event
           if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
             turn.emit('answer', event.delta.text)
@@ -421,6 +488,7 @@ export async function runClaude(program: Program, turn: AgentTurn) {
           } else if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
             tools.start(event.content_block.id, event.content_block.name, event.content_block.input)
           }
+          commands?.(message)
         }
         if (message.type === 'assistant' && !('isReplay' in message && message.isReplay)) {
           for (const block of message.message.content)
@@ -438,6 +506,10 @@ export async function runClaude(program: Program, turn: AgentTurn) {
               tools.finish(block.tool_use_id, block.is_error ? 'failed' : 'completed', result, block.content)
         }
         if (message.type === 'result') {
+          if (live?.continues(message)) {
+            received = false
+            continue
+          }
           ensure(
             message.subtype === 'success' && !message.is_error,
             'Claude Code 未完成任务，请检查本机登录与权限',
@@ -466,6 +538,7 @@ export async function runClaude(program: Program, turn: AgentTurn) {
       throw new Error('missing result')
     } finally {
       ready?.resolve(false)
+      live?.close()
       if (!retained) execution.close()
     }
   } catch (error) {
@@ -473,6 +546,7 @@ export async function runClaude(program: Program, turn: AgentTurn) {
     if (!turn.nativeId || error instanceof AgentError) throw error
     throw new AgentError('无法继续原 Claude Code 会话，请核对原账户、项目和本轮执行结果')
   } finally {
+    live?.close()
     turn.signal.removeEventListener('abort', cancel)
   }
 }

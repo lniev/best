@@ -5,7 +5,7 @@ import type {
   ChatActivityEntry,
   ChatMessage,
 } from "@best/contracts";
-import { answerBlocks } from "../../../../src/chat/_lib/activity-groups";
+import { answerBlocks, currentActivityGroup } from "../../../../src/chat/_lib/activity-groups";
 import type { Confirmation } from "../../../../src/chat/_lib/chat-approvals";
 
 const id = () => crypto.randomUUID();
@@ -107,6 +107,18 @@ test("only adjacent validated activities group, preserving exact text and stable
   assert.deepEqual(result.steps[1].activity, done.part.data);
   assert.equal("durationMs" in result, false);
   assert.equal(second.part.data.status, "running");
+});
+
+test("a newer queued group does not steal progress from a running tool across text", () => {
+  const first = entry(calendar);
+  const second = entry({ ...read, status: "running" }, 1);
+  const pending = entry({ ...calendar, status: "pending" }, 2);
+  const row = { ...message, content: "甲乙", activities: [first, second, pending] };
+  assert.equal(currentActivityGroup(answerBlocks(row))?.id, second.part.id);
+  const done = entry(read, 1, second.part.id);
+  assert.equal(currentActivityGroup(answerBlocks({ ...row, activities: [first, done, pending] }))?.id, first.part.id);
+  assert.equal(currentActivityGroup(answerBlocks({ ...row, activities: [done, pending] }))?.id, pending.part.id);
+  assert.equal(currentActivityGroup(answerBlocks({ ...row, activities: [done] })), undefined);
 });
 
 test("only known roles and exact public labels get specific verbs", () => {
@@ -269,6 +281,7 @@ test("release requires a current, unique, matching remote event across the entir
     card,
   );
   assert.deepEqual(separated[0], active[0]);
+  assert.equal(currentActivityGroup(separated), separated[0]);
   assert.deepEqual(separated[1], { type: "text", text: "中" });
   assert.doesNotMatch(JSON.stringify(separated[2]), /已收到结果|确认|发送/);
   for (const activityId of [undefined, id()])

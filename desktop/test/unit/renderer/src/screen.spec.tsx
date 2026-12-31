@@ -21,7 +21,7 @@ vi.mock("../../../../src/renderer/src/agent/panel", () => ({ LocalAgentPanel: vi
 vi.mock("../../../../src/renderer/src/plugin-host", () => ({ desktopPluginHost: {} }));
 vi.mock("../../../../src/renderer/src/backend-plugins/panel", () => ({ BackendPlugins: vi.fn() }));
 
-it.each(["fresh", "unreachable"])("opens the local workspace when the session is %s and isolates sign-in", async (mode) => {
+function setup(startAnonymous: boolean) {
   vi.clearAllMocks();
   const location = new URL("https://best.invalid/");
   const openLocal = vi.fn(async () => true);
@@ -60,7 +60,7 @@ it.each(["fresh", "unreachable"])("opens the local workspace when the session is
     };
     return Response.json({ code: 0, data, message: "ok", requestId: "fixture" });
   });
-  const clients = createWorkspaceClients({ startAnonymous: mode === "fresh" });
+  const clients = createWorkspaceClients({ startAnonymous });
   const root = createRoot(node("div") as unknown as HTMLElement);
   onTestFinished(async () => {
     root.unmount();
@@ -68,13 +68,50 @@ it.each(["fresh", "unreachable"])("opens the local workspace when the session is
     clients.query.clear();
     await setImmediate();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
   const unmount = vi.fn();
   vi.mocked(LocalWorkspace).mockImplementation(function LocalProbe() {
     useEffect(() => () => { unmount(); }, []);
     return <></>;
   });
-  flushSync(() => root.render(<DesktopScreen clients={clients} />));
+  const render = () => flushSync(() => root.render(<DesktopScreen clients={clients} />));
+  return { clients, render, openLocal, requests, shown, unmount };
+}
+
+it("waits on a busy history database, retries on focus and stops after opening", async () => {
+  const { render, openLocal, requests } = setup(true);
+  vi.useFakeTimers();
+  openLocal.mockRejectedValueOnce(new Error("EVERON_HISTORY_BUSY"))
+    .mockRejectedValueOnce(new Error("Error: EVERON_HISTORY_BUSY"));
+  render();
+  await vi.advanceTimersByTimeAsync(1499);
+  expect(openLocal).toHaveBeenCalledTimes(1);
+  expect(LocalWorkspace).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(openLocal).toHaveBeenCalledTimes(2);
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(30_000);
+  await setImmediate();
+  expect(openLocal).toHaveBeenCalledTimes(3);
+  expect(LocalWorkspace).toHaveBeenCalled();
+  expect(requests).toEqual([]);
+});
+
+it("does not retry a non-lock failure automatically", async () => {
+  const { render, openLocal } = setup(true);
+  vi.useFakeTimers();
+  openLocal.mockResolvedValueOnce(false);
+  render();
+  await vi.advanceTimersByTimeAsync(30_000);
+  window.dispatchEvent(new Event("focus"));
+  expect(openLocal).toHaveBeenCalledOnce();
+  expect(LocalWorkspace).not.toHaveBeenCalled();
+});
+
+it.each(["fresh", "unreachable"])("opens the local workspace when the session is %s and isolates sign-in", async (mode) => {
+  const { clients, render, openLocal, requests, shown, unmount } = setup(mode === "fresh");
+  render();
   await vi.waitFor(() => expect(LocalWorkspace).toHaveBeenCalled());
   const props = vi.mocked(LocalWorkspace).mock.lastCall![0];
   expect(props.userId).toBe(LOCAL_PROFILE_ID);

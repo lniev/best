@@ -57,7 +57,7 @@
 | [density.css](packages/ui/src/tokens/density.css) | 紧凑、标准、宽松 | 组件或容器 |
 | [motion.css](packages/ui/src/tokens/motion.css) | 过渡节奏、减少动态效果 | 需要运动反馈的控件 |
 | [UI 主题入口](packages/ui/src/theme.css) | 纯 CSS 令牌与主题作用域 | `@best/ui/theme.css` |
-| [工作台主题入口](packages/workspace/src/theme.css) | 直接加载共享 UI 主题，不再定义旧别名 | `@best/workspace/theme.css`，可供独立工具窗口使用 |
+| [工作台主题入口](packages/workspace/src/theme.css) | 直接加载共享 UI 主题，不再定义旧别名 | `@best/workspace/theme.css`，也供独立工具窗口使用 |
 | [工作台样式入口](packages/workspace/src/styles.css) | 共享主题、Tailwind v4 语义工具类及深色变体 | Web 和 Electron 主窗口 |
 
 Web 的 [globals.css](web/src/app/globals.css) 与桌面 [styles.css](desktop/src/renderer/src/styles.css) 先加载 Tailwind，再加载 `@best/workspace/styles.css`。禁止各自复制一套调色板。基础组件放在 `packages/ui`，聊天业务、任务状态、审批语义和预览放在 `packages/workspace`，宿主能力与窗口适配留在 `desktop`。仅当组件确有独立变化需求时才增加组件专用令牌。
@@ -127,6 +127,7 @@ Web 和桌面端的界面只使用 **400、500、600**。先选文字角色，�
 - 间距以 4px 为基线，使用 `--ev-space-1/2/3/4/5/6/8/10` 对应 4、8、12、16、20、24、32、40px。边框、光学校正与原生窗口几何可例外。
 - `--ev-radius-*` 依次提供行内 4、列表项 6、控件 8、面板 12、对话框 16 和圆形。避免覆盖整套 Tailwind 默认半径。
 - 阴影采用 `--ev-shadow-popover` 或 `--ev-shadow-dialog`，只在层叠关系需要时使用。控件反馈使用 120ms，面板过渡 180ms。使用动效令牌并遵守减少动态效果设置。等待与执行中的文字提示始终可见。
+- 同一轮只显示一个主要进度动效。等待模型回复时，[EveronSpinner](packages/workspace/src/brand.tsx) 的箭头保持水平，朱砂红的太阳每 1.8 秒升落一次。有思考摘要时，日出移到「正在思考」标题。执行命令、读取文件、搜索和子智能体工作时，流光从左向右扫过当前组的状态文字，周期为 2.2 秒。工具图标、步骤总数、失败提示和明细保持静止。等待审批使用静态盾牌。开启系统「减少动态效果」或强制配色时，执行文字保持静态可读。可在「设计规范 → 聊天」切换执行状态预览。
 
 ## 4. 共用基础组件
 
@@ -178,7 +179,7 @@ Web 和桌面端的界面只使用 **400、500、600**。先选文字角色，�
 | 输入 | [ChatInput、ChatTextArea](packages/workspace/src/chat/_components/chat-input.tsx) | 单行起步，随内容增高，超过上限只滚动文本区域。输入法选词优先，再处理命令、引用与补全，最后处理发送。长按 Enter 不重复提交。编辑消息时维持原有细边框，文本插入点指示焦点，输入框外层不叠加高亮描边。工具栏按钮和其他表单保留键盘焦点提示。浮层通过 `[data-chat-composer]` 找到当前输入框。 |
 | 工具栏 | [云端工具](packages/workspace/src/chat/_components/cloud-context/index.tsx)、[本机工具](desktop/src/renderer/src/agent/composer-tools.tsx) | 左侧「＋」收纳附件与可用工具，右侧保留用量、模型和发送。项目引用、预约和本机权限按入口能力提供。空草稿可停止，继续输入时由会话决定补充或排队。 |
 | 待发送 | [ChatQueue](packages/workspace/src/chat/_components/chat-queue.tsx) | 输入框上方按顺序显示，长文本截断并保留全文提示。移除按消息 ID 执行。后台任务、已送达的补充指令和历史回复不进入草稿队列。 |
-| 消息 | [message-view](packages/workspace/src/chat/_components/message-view.tsx)、[MessageParts](packages/workspace/src/chat/_components/message-parts.tsx) | 问题靠右，附件紧随问题。回复元信息、正文和操作分层。正文 15/25，辅助信息 12/18，代码 13/21。长代码和表格在块内横滚，纵向滚轮留给消息列表。审批后任务恢复执行，回复末尾继续显示进度。步骤全部结束也保留任务进度，直到本轮结束或再次等待确认。 |
+| 消息 | [message-view](packages/workspace/src/chat/_components/message-view.tsx)、[MessageParts](packages/workspace/src/chat/_components/message-parts.tsx) | 问题靠右，附件紧随问题。回复元信息、正文和操作分层。正文 15/25，辅助信息 12/18，代码 13/21。长代码和表格在块内横滚，纵向滚轮留给消息列表。文字持续输出时隐藏「处理中…」。停顿 1.2 秒且仍在生成时，若没有其他进度提示，再显示日出。工具结束后仍在等待回复时恢复日出，审批中或本轮结束后收起。 |
 | 执行过程 | [ChatActivityGroup、ChatActivityList](packages/workspace/src/chat/_components/chat-activity.tsx) | 先按调用计数，再聚合重复操作。点击或按 Enter、空格展开。普通步骤组执行时展开，成功后可自动收起，尊重用户手动展开或收起。收起前把详情中的焦点移回触发器。命令、审批和推理摘要沿用各自的内容与权限边界。 |
 
 验收时至少检查一次主侧并排、一次窄栏和一次临时聊天。使用部分失败、空内容、长中文、长代码、带附件及执行中继续输入的例子。确认只有失败的计数与明细标红，审批、停止、移出队列均不会意外提交表单。
@@ -208,13 +209,19 @@ Web 和桌面端的界面只使用 **400、500、600**。先选文字角色，�
 
 工作区入口、当前会话和工具标签各自有选中状态。切换工具标签保留会话和草稿。选中、焦点、悬停要能分别辨认，等待审批的标记只跟随对应入口。
 
+桌面工作台共用 [DesktopCaption](packages/workspace/src/_components/desktop-caption.tsx)。顶栏至少 44px 高，按系统窗口按钮的实际位置留出空间。导航分隔线从顶栏下方开始。聊天和资料空间的侧栏开关固定在原生窗口按钮旁，展开时显示 Everon 完整字标，收起时只保留图形。字标和空白处可拖动窗口，开关可点击，工具最大化时也能展开侧栏。Web 保留导航栏顶部图标。
+
+桌面「新对话」左侧用当前 Agent 在当前项目新建，右侧可先选项目和 Agent。当前选择不可用时回到选择器。分段按钮内部宽度小于 212px 时，左侧只显示图标，保留可访问名称和悬停提示。
+
+聊天两侧只保留 1px 中性分隔线。悬停和拖动时用调整宽度的光标提示，键盘聚焦时在分隔线中部显示短灰色手柄。主聊天和侧边聊天使用原生滚动条和透明轨道，避免滚动时在面板边缘出现第二条竖线。
+
 | 区域 | 复用入口 | 实现与验收 |
 | --- | --- | --- |
 | 左侧导航 | [WorkspaceRail](packages/workspace/src/_components/workspace-rail.tsx) | 从上到下依次为会话、今日工作台、资料空间、插件，账号入口在底部。上下方向键和 Home、End 移动焦点，Enter 或空格进入。未登录时由宿主处理登录提示。 |
 | 对话侧栏 | [ConversationSidebar、SidebarSearch、ConversationHeading](packages/workspace/src/chat/_components/conversation-sidebar.tsx) | 新对话、临时聊天、搜索和列表按相同顺序组织。搜索框支持输入法，Esc 优先清空搜索。桌面项目查询保留在本机，主动选择「搜索云端消息正文」才将该查询发给云端。 |
 | 项目与会话 | [SidebarHeading、SidebarRow](packages/workspace/src/_components/sidebar-list.tsx) | 紧凑行高 28px，触控抽屉使用宽松密度。项目下普通会话缩进 16px，折叠箭头使用这段留白。一级分支再缩进 16px，窄栏分支可缩至 8px。项目名 500，会话名始终 400。通过底色、文字颜色和当前页语义标出选中项，折叠项目可标出包含当前会话。长标题截断，全文保留在标题提示中。行选择与更多按钮并列，悬停或键盘聚焦时显示操作。保留右键、Shift+F10、Esc 还焦和虚拟列表定位。 |
 | 左侧分隔条 | [SidebarDivider](packages/workspace/src/chat/_components/sidebar-divider.tsx) | 常驻栏默认 252px，范围 188–400px，按实际右栏宽度给主区预留空间。支持拖动、左右键微调、Home 和 End 到两端、双击复位。抽屉模式不显示分隔条。 |
-| 右侧工具栏 | [ToolToolbar、ToolTabs、ToolTabButton](packages/workspace/src/_components/tool-panel.tsx) | 标签区可以横滚，收起、关闭等必要操作保留。方向键和 Home、End 切换标签。窗口缩放后当前项保持可见，普通滚动不抢回位置。桌面工具区不足 520px 时，无痕页、分屏、最大化等入口收进「更多工具操作」。 |
+| 右侧工具栏 | [ToolToolbar、ToolTabs、ToolTabButton](packages/workspace/src/_components/tool-panel.tsx) | 标签区可以横滚，方向键和 Home、End 切换标签。窗口缩放后当前项保持可见，普通滚动不抢回位置。桌面分栏时「展开面板」固定在「收起工具区」左侧，展开后隐藏主聊天，原位点击「恢复面板」回到原分栏比例。工作区不足 680px 时工具区自动占满宽度，收起即可返回聊天。工具区不足 520px 时，无痕页和分屏收进「更多工具操作」。 |
 | 右侧面板 | [InspectorHeader](packages/workspace/src/chat/_components/inspector-header.tsx)、[ToolPanel、PanelFacts、PanelSteps](packages/workspace/src/_components/tool-panel.tsx) | 摘要、执行进度共用布局。Web 工作区内部宽度小于 980px 时以抽屉显示，收起再打开保留标签选择。桌面按项目能力提供文件、变更、浏览器等工具，各自负责实际内容和授权。 |
 
 ### 设置与扩展管理
@@ -258,7 +265,7 @@ Web 和桌面端共用 [开发工具组件](packages/workspace/src/_components/t
 | [代码编辑器](packages/workspace/src/_components/tools/editor.tsx) | 工具栏显示路径、查找、换行和可用的保存操作。底栏显示只读、未保存或已同步，以及位置和编码信息。编辑器、只读源码和代码导读共用 CodeMirror 语言识别与 `--ev-code-*` 语法颜色。磁盘冲突时保留草稿，放弃前先确认。 |
 | [Diff 审阅](packages/workspace/src/_components/tools/review.tsx) | 逐行和并排共用差异数据。增删行用 `--ev-diff-add`、`--ev-diff-remove`、正负号和行号区分。长行换行后仍按行对齐。无法解析时显示原文。暂存、提交、合并与冲突处理仅适用于本机仓库。 |
 | [内置终端](packages/workspace/src/_components/tools/terminal.tsx) | 终端与服务共用工具栏，显示运行状态或退出码。折叠保留进程，终止和重新启动单独提供。xterm 使用宿主解析的颜色。服务登记、日志和重启保持原授权范围。 |
-| [浏览器](packages/workspace/src/_components/tools/browser.tsx) | 地址栏优先保留导航、停止或刷新及更多操作。查找栏随可用宽度调整。宿主提供独立窗口时与侧栏共用导航组件，菜单在原生网页上方打开，Esc 关闭并返回触发项。应用主题只改变浏览器控件。 |
+| [浏览器](packages/workspace/src/_components/tools/browser.tsx) | 地址栏优先保留导航、停止或刷新及更多操作。查找栏随可用宽度调整。侧栏和独立窗口共用导航组件，菜单在原生网页上方打开，Esc 关闭并返回触发项。应用主题只改变浏览器控件。 |
 
 资料空间和云端附件使用[只读源码预览](packages/workspace/src/_components/tools/source-view.tsx)。代码按文本展示，HTML 不执行脚本，`.diff` 和 `.patch` 可切换差异与原文。共享组件不直接访问项目目录、启动 Shell 或控制原生网页。实际文件读写、Git、终端和浏览器操作由桌面适配层接入，保留已有的目录校验和审批。
 
@@ -297,9 +304,10 @@ Web 和桌面端通过同一组控件呈现从「添加附件」到「打开产�
 | 场景 | 表现和交互 |
 | --- | --- |
 | [命令审批](packages/workspace/src/_components/approval-card.tsx) | 主聊天和侧边聊天只有一个面板承接当前请求。显示命令、来源、有效期和授权范围。命令保持等宽、可复制、可换行。只列出宿主允许的选项。临时联网默认未选，拒绝时不携带联网标记。倒计时沿用请求的绝对截止时间，切换视图不会续期。 |
+| [Agent 追问](packages/workspace/src/_components/approval-card.tsx) | 在发起请求的聊天输入框上方逐题展示问题和选项。推荐项只作提示，支持单选、多选和自行填写。每个选中的选项下方都可补充回答，切换选项或返回上一步时保留草稿。最后一步只提交已选项及其补充，取消回答不会授予权限。可在「授权与反馈 → 追问」试用。 |
 | [云端工具确认](packages/workspace/src/chat/_components/chat-confirmation.tsx) | 仅在收到确认请求时显示。调用前展示参数和接收服务，发送结果前展示输出和接收模型。切换阶段后短暂禁用同意，避免连击误选。停止生成始终独立。 |
 | [电脑操作](packages/workspace/src/_components/computer-approval.tsx) | 设备选择和授权是两个动作。展示当前 Agent、目标、数据去向与可记住的范围。先聚焦拒绝，提交期间防重复，失败保留说明和决定入口。停止并接管不会自动清除已记住的授权。 |
-| [Cookie 导入](packages/workspace/src/_components/cookie-import-view.tsx) | 来源、目标、网站范围和覆盖提示应在操作前可见。区分检测中、没有匹配、检测失败、部分导入和完成。桌面入口须由宿主提供导入能力。两端规范页只显示内存示例，不读取浏览器。 |
+| [Cookie 导入](packages/workspace/src/_components/cookie-import-view.tsx) | 来源、目标、网站范围和覆盖提示应在操作前可见。区分检测中、没有匹配、检测失败、部分导入和完成。仅真实桌面入口连接既有宿主。两端规范页只显示内存示例，不读取浏览器。 |
 | [插件运行](packages/workspace/src/_components/plugin-tasks/task-panel.tsx) | 给出任务状态、进度、当前允许的操作和分页结果。关闭面板只收起界面，停止任务与清除结果是独立操作。只读查询停止等待后不承诺撤销已发出的调用。 |
 | [加载、空状态和异常](packages/workspace/src/_components/feedback.tsx) | 页面级反馈居中，面板和输入区使用紧凑布局。加载保留文字，遵循减少动态效果设置。空列表说明下一步，部分失败保留已有结果。只有业务层提供可安全重试的回调时才显示重试。 |
 

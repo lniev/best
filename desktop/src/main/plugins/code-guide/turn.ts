@@ -391,7 +391,7 @@ export function createGuideTurn(
   }
 
   function instruction(serverName: string): string {
-    let base = '\n\n[Best 桌面端] 本轮为只读代码导读。用当前 MCP 服务器 ' + serverName +
+    let base = '\n\n[Everon 桌面端] 本轮为只读代码导读。用当前 MCP 服务器 ' + serverName +
       ' 的 code_guide 工具（mcp__' + serverName + '__code_guide）提交，不写项目、不另建会话。形状：' +
       '{"title":"标题","summary":"整份导读的概要","steps":[{"title":"步骤","summary":"这一步的作用","files":[{"path":"src/x.ts","fromLine":1,"toLine":3,"notes":[{"line":2,"title":"批注标题","body":"批注内容","detail":"可选深入知识点"}]}],"lesson":{"concept":"概念","explanation":"人话解释","predict":"具体输入会输出什么","answer":"含理由的答案","challenge":"换个新条件","solution":"从哪改、如何验证","file":1,"note":1}}]}。' +
       guideSummaryHint +

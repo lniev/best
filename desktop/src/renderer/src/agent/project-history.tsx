@@ -28,7 +28,10 @@ import { Button, IconButton } from "@best/ui/button";
 import { SidebarHeading, SidebarRow } from "@best/workspace/sidebar-list";
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -41,11 +44,13 @@ import {
   Ellipsis,
   Folder,
   FolderGit2,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   GitBranch,
   GitFork,
   LockKeyhole,
+  MessageSquare,
   Plus,
   Pin,
   Settings2,
@@ -67,6 +72,14 @@ import {
   type ProjectSession,
   type Thread,
 } from "./project-groups";
+import {
+  movableThreads,
+  projectTitle,
+  reorderProjects,
+  sidebarProjects,
+  type SidebarProject,
+} from "./sidebar-projects";
+import { useSidebarDrag } from "./use-sidebar-drag";
 import { statusLabels } from "./transcript";
 
 import styles from "./project-history.module.css";
@@ -90,6 +103,9 @@ type Props = {
 };
 export type ProjectActions = {
   onAdd(): void;
+  onProjectless(): void;
+  onReorder(workspaceIds: string[]): void;
+  onMove(conversationId: string, projectId: string | null): void;
   onNew(projectId: string, agentId: DesktopAgentId): void;
   onManage(): void;
   onTerminal(projectId: string): void;
@@ -350,12 +366,82 @@ const SessionRow = memo(function SessionRow({
   );
 });
 
+function MoveMenu({
+  projects,
+  owner,
+  disabled,
+  branches,
+  popup,
+  move,
+}: {
+  projects: SidebarProject[];
+  owner: string | null;
+  disabled: boolean;
+  branches: boolean;
+  popup: RefObject<HTMLDivElement | null>;
+  move: (target: string | null) => void;
+}) {
+  return (
+    <ContextMenu.SubmenuRoot>
+      <ContextMenu.SubmenuTrigger disabled={disabled}>
+        <FolderInput />
+        移动到项目
+        <ChevronRight className={styles.arrow} />
+      </ContextMenu.SubmenuTrigger>
+      <ContextMenu.Portal container={popup}>
+        <ContextMenu.Positioner side="right" align="start" sideOffset={4} collisionPadding={8} className={styles.float}>
+          <ContextMenu.Popup className={styles.menu} aria-label="移动到项目">
+            {branches && <div className={styles.sectionLabel}>会话及分支将一起移动</div>}
+            <ContextMenu.Item disabled={disabled || owner === null} onClick={() => move(null)}>
+              <MessageSquare />
+              无项目
+              {owner === null && <Check className={styles.arrow} aria-label="当前位置" />}
+            </ContextMenu.Item>
+            {projects.map(({ root, folders }) => {
+              if (root.projectless) return null;
+              const label = projectTitle(root);
+              return (
+                <ContextMenu.Group key={root.id}>
+                  {folders.length > 1 && (
+                    <ContextMenu.GroupLabel className={styles.sectionLabel}>
+                      <bdi>{label}</bdi>
+                    </ContextMenu.GroupLabel>
+                  )}
+                  {folders.map((folder) => {
+                    const current = folder.id === owner;
+                    const name = folders.length > 1 ? folder.alias || folder.name : label;
+                    return (
+                      <ContextMenu.Item
+                        key={folder.id}
+                        title={folder.name}
+                        disabled={disabled || current || !folder.authorized}
+                        onClick={() => move(folder.id)}
+                      >
+                        {folder.isLinkedWorktree ? <GitBranch /> : <Folder />}
+                        <bdi>{name}</bdi>
+                        {current ? <Check className={styles.arrow} aria-label="当前位置" /> :
+                          !folder.authorized && <LockKeyhole className={styles.arrow} aria-label="只读" />}
+                      </ContextMenu.Item>
+                    );
+                  })}
+                </ContextMenu.Group>
+              );
+            })}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.SubmenuRoot>
+  );
+}
+
 function SessionMenu({
   target,
   item,
   actions,
   disabled,
   snapshot,
+  projects,
+  movable,
   lookup,
   popup,
   setFailure,
@@ -365,6 +451,8 @@ function SessionMenu({
   actions: ProjectActions;
   disabled: boolean;
   snapshot: LocalSnapshot;
+  projects: SidebarProject[];
+  movable: ReadonlySet<string>;
   lookup: ReturnType<typeof agentIndex>;
   popup: RefObject<HTMLDivElement | null>;
   setFailure: (key?: string) => void;
@@ -375,6 +463,7 @@ function SessionMenu({
   const session = "kind" in item ? item : undefined;
   const terminal = session?.kind === "terminal";
   const owner = "first" in item ? item.first.projectId : item.projectId;
+  const projectless = snapshot.projects.find((project) => project.id === owner)?.projectless;
   const { id: agentId, agent } = lookup(item);
   const name = agentLabel(agentId, agent?.name);
   const phase = session?.phase ?? "idle";
@@ -432,7 +521,11 @@ function SessionMenu({
             </>
           ) : (
             <>
-              {agentId !== "best-local" && (
+              {projectless ? (
+                <ContextMenu.Item disabled={disabled} onClick={actions.onProjectless}>
+                  <Plus />新建无项目会话
+                </ContextMenu.Item>
+              ) : agentId !== "best-local" && (
                 <ContextMenu.Item
                   disabled={disabled || (agentId !== "cloud" && (!agent || !canStart(agent)))}
                   onClick={() => agentId && actions.onNew(owner, agentId)}
@@ -446,13 +539,25 @@ function SessionMenu({
               </ContextMenu.Item>
               {thread && (
                 <>
-                  <ContextMenu.Item
-                    disabled={disabled}
-                    onClick={() => actions.select(owner, thread.first.conversationId, true)}
-                  >
-                    <Settings2 />
-                    项目设置
-                  </ContextMenu.Item>
+                  {!thread.branchKind && thread.first.agentId !== "best-local" && (
+                    <MoveMenu
+                      projects={projects}
+                      owner={projectless ? null : owner}
+                      disabled={disabled || !movable.has(thread.first.conversationId)}
+                      branches={branches}
+                      popup={popup}
+                      move={(id) => actions.onMove(thread.first.conversationId, id)}
+                    />
+                  )}
+                  {!projectless && (
+                    <ContextMenu.Item
+                      disabled={disabled}
+                      onClick={() => actions.select(owner, thread.first.conversationId, true)}
+                    >
+                      <Settings2 />
+                      项目设置
+                    </ContextMenu.Item>
+                  )}
                   <ContextMenu.Separator />
                   <ContextMenu.Item
                     disabled={disabled || pending}
@@ -499,6 +604,9 @@ const ConnectedList = memo(function ConnectedList(props: Props) {
   const actions = useMemo<ProjectActions>(
     () => ({
       onAdd: (...args) => dispatch((a) => a.onAdd(...args)),
+      onProjectless: () => dispatch((a) => a.onProjectless()),
+      onReorder: (...args) => dispatch((a) => a.onReorder(...args)),
+      onMove: (...args) => dispatch((a) => a.onMove(...args)),
       onNew: (...args) => dispatch((a) => a.onNew(...args)),
       onManage: (...args) => dispatch((a) => a.onManage(...args)),
       onTerminal: (...args) => dispatch((a) => a.onTerminal(...args)),
@@ -532,14 +640,22 @@ function ProjectList(
     sessions,
     activeSession,
     cloud,
-    owners,
+    owners: assigned,
     currentCloud,
     cloudBusy,
     callbacks,
     hits,
   } = props;
-  const { onAdd, onNew, onManage, onTerminal, onFavorite, select } = callbacks;
-  const listing = useMemo(() => createProjectListing(snapshot), [snapshot]);
+  const { onAdd, onNew, onManage, onTerminal, onFavorite, onProjectless, onMove, onReorder, select } = callbacks;
+  const projects = useMemo(() => sidebarProjects(snapshot.projects), [snapshot.projects]);
+  const projectless = projects.find(({ root }) => root.projectless)?.root.id;
+  const owners = useMemo(() => projectless
+    ? new Map([...assigned].filter(([, id]) => id !== projectless))
+    : assigned, [assigned, projectless]);
+  const ordered = projects.filter(({ root }) => !root.projectless);
+  const movable = useMemo(() => movableThreads(snapshot), [snapshot]);
+  const drag = useSidebarDrag(projects, movable, disabled, onReorder, onMove);
+  const listing = useMemo(() => createProjectListing(snapshot, projects), [snapshot, projects]);
   const groups = useMemo(
     () => listing(query, sessions, hits, cloud, owners),
     [listing, query, sessions, hits, cloud, owners],
@@ -559,8 +675,9 @@ function ProjectList(
   const selectedCloud = !activeSession ? currentCloud : undefined;
   const selectedId = sessions.find((s) => s.id === activeSession)?.projectId ??
     (selectedCloud ? owners.get(selectedCloud) ?? unassigned : projectId);
-  const current = snapshot.projects.find((p) => p.id === selectedId);
-  const groupId = current?.parentProjectId || selectedId;
+  const groupId = projects.find(({ folders }) =>
+    folders.some((folder) => folder.id === selectedId),
+  )?.root.id ?? selectedId;
   const groupIds = groups.map((g) => g.root.id);
   if (others.length) groupIds.push(unassigned);
   const allClosed = groupIds.length > 0 && groupIds.every((id) => closed.has(id));
@@ -757,8 +874,10 @@ function ProjectList(
         expanded,
         status,
       } = row;
-      const label = root.alias || root.name;
-      const Icon = root.isLinkedWorktree
+      const label = projectTitle(root);
+      const Icon = root.projectless
+        ? MessageSquare
+        : root.isLinkedWorktree
         ? GitBranch
         : root.kind === "worktree"
           ? FolderGit2
@@ -769,27 +888,36 @@ function ProjectList(
           <SidebarRow
             kind="project"
             label={label}
-            title={[root.name, root.authorized ? "本机" : "只读", stamp.format(root.lastOpenedAt)].join(" · ")}
+            title={root.projectless ? label :
+              [root.name, root.authorized ? "本机" : "只读", stamp.format(root.lastOpenedAt)].join(" · ")}
             expanded={hasChildren && !search ? expanded : undefined}
             disabled={disabled}
             current={selectedId === root.id &&
               !conversationId && !selectedCloud && !activeSession && !nested}
             containsCurrent={here &&
               (!expanded || (!nested && !conversationId && !selectedCloud && !activeSession))}
-            containerProps={{ onContextMenu: context(root) }}
-            onMenuKey={() => menu.open(scope + root.id)}
-            onClick={() => hasChildren && !search ? toggle(root.id) : open(root)}
+            containerProps={{
+              onContextMenu: root.projectless ? undefined : context(root),
+              ...drag.target(row.key, root, !search),
+            }}
+            {...(!search && !root.projectless && ordered.length > 1 &&
+              drag.source({ type: "project", key: row.key, id: root.id }))}
+            onMenuKey={root.projectless ? undefined : () => menu.open(scope + root.id)}
+            onClick={() =>
+              hasChildren && !search ? toggle(root.id) :
+                root.projectless && !hasChildren ? onProjectless() : open(root)
+            }
             leading={<Icon aria-hidden />}
             badges={
               <>
-                {root.favorite && <Star className={styles.star} aria-label="已收藏" />}
-                {!root.authorized && (!nested || !expanded) && (
+                {!root.projectless && root.favorite && <Star className={styles.star} aria-label="已收藏" />}
+                {!root.projectless && !root.authorized && (!nested || !expanded) && (
                   <LockKeyhole aria-label="只读" />
                 )}
                 {status && <Status status={status} />}
               </>
             }
-            actions={actions(root, label)}
+            actions={!root.projectless && actions(root, label)}
           />
         </section>
       );
@@ -802,7 +930,10 @@ function ProjectList(
         expanded,
         count,
       } = row;
-      const title = main ? "主工作树" : p.alias || p.name;
+      const singleTree = main && p.kind === "worktree" &&
+        !projects.some(({ root, folders }) => root.id === p.id &&
+          folders.some((folder) => folder.id !== p.id && !folder.isLinkedWorktree));
+      const title = singleTree ? "主工作树" : p.alias || p.name;
       const selected = selectedId === p.id;
       return (
         <div
@@ -816,12 +947,14 @@ function ProjectList(
             title={p.name}
             current={selected && !conversationId && !selectedCloud && !activeSession}
             disabled={disabled}
-            containerProps={{ onContextMenu: context(p) }}
+            containerProps={{ onContextMenu: context(p), ...drag.target(key, p) }}
             onMenuKey={main ? undefined : () => menu.open(scope + p.id)}
             onClick={() => open(p)}
-            leading={<GitBranch aria-hidden />}
+            leading={singleTree || p.isLinkedWorktree ? <GitBranch aria-hidden /> :
+              p.kind === "worktree" ? <FolderGit2 aria-hidden /> : <Folder aria-hidden />}
             badges={
               <>
+                {main && !singleTree && <small className={styles.primary}>主目录</small>}
                 {!p.authorized && <LockKeyhole aria-label="只读" />}
                 {!main && p.favorite && <Star className={styles.star} aria-label="已收藏" />}
               </>
@@ -900,7 +1033,15 @@ function ProjectList(
               {path}
             </div>
           ) : null}
-          <div className={styles.threadRow}>
+          <div
+            className={styles.threadRow}
+            {...drag.source({
+              type: "thread",
+              key: row.key,
+              id: thread.first.conversationId,
+              owner: row.project === projectless ? null : row.project,
+            })}
+          >
             {!enter && !search && thread.hasChildren && (
               <IconButton
                 type="button"
@@ -1016,6 +1157,16 @@ function ProjectList(
           )}
           <IconButton
             type="button"
+            title="新建无项目会话"
+            aria-label="新建无项目会话"
+            disabled={disabled}
+            onClick={onProjectless}
+            {...drag.target("new-projectless", null)}
+          >
+            <SquarePen aria-hidden />
+          </IconButton>
+          <IconButton
+            type="button"
             title="添加文件夹"
             aria-label="添加项目"
             disabled={disabled}
@@ -1048,7 +1199,7 @@ function ProjectList(
               render={renderRow}
               reveal={reveal}
               search={search}
-              pinned={target?.key}
+              pinned={target?.key ?? drag.pinned}
             />
           </VisibleTimes>
         </ContextMenu.Trigger>
@@ -1062,13 +1213,15 @@ function ProjectList(
             setFailure={setFailure}
             popup={popup}
             snapshot={snapshot}
+            projects={projects}
+            movable={movable}
           />
         )}
       </ContextMenu.Root>
       <div ref={popup} />
       <Menu.Root handle={create}>
         {({ payload: id }) =>
-          id && snapshot.projects.some((p) => p.id === id)
+          id && snapshot.projects.some((p) => p.id === id && !p.projectless)
             ? createMenu(id)
             : null
         }
@@ -1076,7 +1229,14 @@ function ProjectList(
       <Menu.Root handle={menu}>
         {({ payload: id }) => {
           const p = snapshot.projects.find((item) => item.id === id);
-          if (!p) return null;
+          if (!p || p.projectless) return null;
+          const index = ordered.findIndex(({ root }) => root.id === p.id);
+          const reorder = (offset: -1 | 1) => {
+            const target = ordered[index + offset];
+            if (!target || index < 0 || disabled || search) return;
+            const next = reorderProjects(ordered, p.id, target.root.id, offset === -1 ? "before" : "after");
+            if (next) onReorder(next);
+          };
           return (
             <Menu.Portal container={popup}>
               <Menu.Positioner
@@ -1108,6 +1268,17 @@ function ProjectList(
                     {p.favorite ? <StarOff /> : <Star />}
                     {p.favorite ? "取消收藏" : "收藏项目"}
                   </Menu.Item>
+                  {index >= 0 && ordered.length > 1 && (
+                    <>
+                      <Menu.Separator />
+                      <Menu.Item disabled={disabled || search || index === 0} onClick={() => reorder(-1)}>
+                        <ArrowUp />上移项目
+                      </Menu.Item>
+                      <Menu.Item disabled={disabled || search || index === ordered.length - 1} onClick={() => reorder(1)}>
+                        <ArrowDown />下移项目
+                      </Menu.Item>
+                    </>
+                  )}
                 </Menu.Popup>
               </Menu.Positioner>
             </Menu.Portal>

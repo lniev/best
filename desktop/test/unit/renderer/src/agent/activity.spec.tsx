@@ -13,6 +13,7 @@ function render(states: ExecutionStep["state"][], repeated = false) {
   return renderToStaticMarkup(
     <ActivityGroup
       steps={steps}
+      current={steps.findLast(step => step.state === "running")}
       status={states.includes("running") ? "running" : "completed"}
       active
       authorized
@@ -27,6 +28,7 @@ it("keeps the toolbar neutral and marks only the failed count for mixed command 
   expect(html).toContain('aria-label="执行过程，已完成 6 步，1 步失败，test 6"');
   expect(html).toContain('data-state="failed">1 步失败</span>');
   expect(html).toContain("lucide-terminal");
+  expect(html).not.toContain("data-everon-spinner");
   expect(html).not.toContain("lucide-circle-alert");
 });
 
@@ -44,7 +46,9 @@ it("reserves the alert for groups whose every call failed", () => {
 it("counts active, cancelled, interrupted and unknown calls separately", () => {
   const html = render(["failed", "pending", "running", "cancelled", "interrupted", undefined]);
   expect(html).toContain("1 步失败，1 步执行中，1 步等待中，1 步已取消，1 步已中断，1 步状态未知");
-  expect(html).toContain("lucide-loader-circle");
+  expect(html.match(/data-tool-motion=""/g)).toHaveLength(1);
+  expect(html).toContain("lucide-terminal");
+  expect(html).not.toContain("data-everon-spinner");
   expect(html).toContain('data-problem="false"');
   expect(html).not.toContain("已完成");
 });

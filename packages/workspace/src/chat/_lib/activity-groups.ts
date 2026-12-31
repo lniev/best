@@ -26,6 +26,22 @@ export type ActivityGroup = {
 
 export type AnswerBlock = { type: "text"; text: string } | ActivityGroup;
 
+// Parallel calls can remain live on either side of a text block. The verified
+// approval owns the turn until dismissed, even if a newer tool is running.
+export function currentActivityGroup(blocks: readonly AnswerBlock[]) {
+  let running: ActivityGroup | undefined;
+  let pending: ActivityGroup | undefined;
+  for (const block of blocks) {
+    if (block.type !== "activity-group") continue;
+    if (block.status === "running") running = block;
+    if (block.status === "pending") {
+      if (block.steps.some((step) => step.awaitingApproval)) return block;
+      pending = block;
+    }
+  }
+  return running ?? pending;
+}
+
 function action(activity: ChatActivity, snapshot?: string) {
   switch (activity.kind) {
     case "todo-list": {
@@ -50,6 +66,8 @@ function action(activity: ChatActivity, snapshot?: string) {
           ? `读取「${name}」技能`
           : `读取「${name}」技能的参考资料`;
       }
+      if (["列出会话文件", "读取会话文件", "搜索会话文件", "生成文件", "操作电脑", "操作网页"].includes(activity.name))
+        return activity.name;
       return `调用工具「${activity.name}」`;
     }
     case "mcp": {
@@ -144,7 +162,7 @@ function group(
   );
   const focus =
     steps.find((step) => step.id === confirmed) ??
-    nonSuccess.find((step) => step.activity.status === "running") ??
+    nonSuccess.findLast((step) => step.activity.status === "running") ??
     nonSuccess.find((step) => step.activity.status === "pending") ??
     nonSuccess[0] ??
     steps[steps.length - 1];

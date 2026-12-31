@@ -52,6 +52,7 @@ export type AgentChatSlots = {
   revealChat?: () => void;
   onNew(): void;
   newLabel: string;
+  newDisabled?: boolean;
 };
 
 export type LocalAgentPanelProps = {

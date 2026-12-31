@@ -1,6 +1,6 @@
-# Best
+# Everon
 
-Best 的 Web 和 Electron 桌面端共用 AI 工作台，NestJS 服务端负责账号、模型、会话和工具调用。Best Cloud 沿用服务端会话，桌面端在统一工作台下按项目接入不同 Agent。
+Everon 的 Web 和 Electron 桌面端共用 AI 工作台，NestJS 服务端负责账号、模型、会话和工具调用。Everon Cloud 沿用服务端会话，桌面端在统一工作台下按项目接入不同 Agent。
 
 [桌面安装与运行](desktop/README.md) · [桌面架构设计](docs/design/13-desktop-architecture.md) · [云端自研 Harness 方案](docs/design/14-cloud-agent-harness.md) · [全部设计文档](docs/design/README.md)
 
@@ -20,25 +20,33 @@ Web 和桌面端共用 [Everon 设计规范](DESIGN.md)。点击左下角头像�
 
 「设置 → 设计规范 → 视觉检查」可切换主题、宽度和密度，实测文字、输入边界和键盘焦点的对比度。窄窗口从下拉框选择场景。在仓库根运行 `pnpm run design:check` 检查双端共享样式及组件用法，详见[自动检查](DESIGN.md#自动检查)。
 
+## 品牌资源
+
+[独立图形](assets/brand/everon-symbol.svg) 和 [应用图标](assets/brand/everon-icon.svg) 使用朱砂暖玉配色。页面使用[共享标志组件](packages/workspace/src/brand.tsx)，深色主题下箭头和字标随前景色变化。Web 首页使用带英文标语的横版标志，小尺寸入口只展示图形。
+
+替换 SVG 原稿后，在 macOS 仓库根执行 `node desktop/scripts/build-icons.mjs` 可重新生成网页、管理后台和桌面端的静态图标。应用名称和云端服务显示为 Everon、Everon Cloud。兼容性标识、环境变量及已有用户数据目录保持不变。
+
 ## 聊天消息与搜索
 
 Web 和桌面端的主聊天、侧边聊天按消息片段展示正文、执行步骤和产物。用侧栏搜索会话、消息和文件名，点结果跳转。对话内点放大镜或使用 Cmd/Ctrl + F 查找已加载的内容，Enter 和 Shift + Enter 切换匹配片段。
 
-Best Cloud 的普通会话使用 Deep Agents 原生摘要和 LangChain 任务清单。可以在聊天里说「建一个发布清单，整理数据已完成、复核进行中、发布待处理」，也可继续说「复核已完成，开始发布」。点开「已更新任务清单」可查看当轮进度。压缩不会移除原聊天记录。
+Everon Cloud 的普通会话使用 Deep Agents 原生摘要和 LangChain 任务清单。可以在聊天里说「建一个发布清单，整理数据已完成、复核进行中、发布待处理」，也可继续说「复核已完成，开始发布」。点开「已更新任务清单」可查看当轮进度。压缩不会移除原聊天记录。
 
 云端升级需先部署 [消息存储](server/prisma/migrations/20261229010000_message_parts/migration.sql) 与 [增量摘要](server/prisma/migrations/20261229011000_conversation_summaries/migration.sql) 两项迁移，再更新服务端和客户端。旧会话按需兼容。详见[消息协议](docs/design/10-message.md)和[压缩与恢复](docs/design/05-context.md)。
 
 ## 使用桌面 Agent
 
-Web 和桌面端都可从左下角头像菜单打开 **设置**。在「通用」中切换浅色、深色或跟随系统，管理当前登录账号。在「Agent 管理」中查看和刷新 Best Cloud 的平台模型，或新建云端会话。
+在仓库根目录运行 `pnpm test:desktop`，会构建并启动隔离的 Electron 实例，验证主侧聊天、文件差异与撤销。已有最新构建时用 `pnpm test:desktop:run` 快速复跑。也可直接编辑 JSON 并运行 `pnpm test:desktop:scenario test/desktop/scenarios/conversation.json`，模拟流式回复、审批、Token 用量和压缩。详见[桌面自动化测试与异常场景](test/README.md)。
 
-桌面端的 **设置 → Agent 管理** 还可以检查本机程序、启停引擎，选择新会话的默认 Agent 和模型。Codex 与 Claude Code 支持检查版本和登录状态。应用启动并恢复登录后，Best 在后台准备已启用的预置 Agent 模型列表，无需先打开项目。主聊天、侧边聊天和管理中心共用同一份目录，切换项目或打开菜单不会重复读取。本机账号或供应商配置变化后按 Agent 更新，网络失败时保留可用选项并自动重试。点击「刷新模型」可立即更新。**会话** 页面同时展示本机项目和云端历史。点击左上角的 Agent 名称可换引擎新建对话，点击已有会话可继续使用原引擎。
+Web 和桌面端都可从左下角头像菜单打开 **设置**。在「通用」中切换浅色、深色或跟随系统，管理当前登录账号。在「Agent 管理」中查看和刷新 Everon Cloud 的平台模型，或新建云端会话。
 
-Web 和桌面的 Best Cloud，以及桌面端的 Codex、Claude Code、Kimi Code 等，可在已有会话的输入框右下角选模型。主聊天和侧边聊天都可在已有本机会话的模型菜单中切换 Agent。首次切入会带上最近已完成的问答，切回后续接对应的原生线程。正在执行、已排队和已预约的消息保留各自的 Agent 和模型。服务端需应用[按轮记录模型的迁移](server/prisma/migrations/20261225020000_add_turn_models/migration.sql)。
+桌面端的 **设置 → Agent 管理** 还可以检查本机程序、启停引擎，选择新会话的默认 Agent 和模型。Codex 与 Claude Code 支持检查版本和登录状态。应用启动并恢复登录后，Everon 在后台准备已启用的预置 Agent 模型列表，无需先打开项目。主聊天、侧边聊天和管理中心共用同一份目录，切换项目或打开菜单不会重复读取。本机账号或供应商配置变化后按 Agent 更新，网络失败时保留可用选项并自动重试。点击「刷新模型」可立即更新。**会话** 页面同时展示本机项目和云端历史。点击左上角的 Agent 名称可换引擎新建对话，点击已有会话可继续使用原引擎。
 
-桌面本机任务由第三方 Agent 执行。Best Local 已下线，旧会话仅可查看，不会转交给其他引擎。原默认项为 Best Local 时，改用检测到的首个已启用且可用的第三方 Agent。没有可用程序时等待安装或启用，保留用户手动选择的其他默认项。详见[桌面使用说明](desktop/README.md#多-agent-使用说明)。
+Web 和桌面的 Everon Cloud，以及桌面端的 Codex、Claude Code、Kimi Code 等，可在已有会话的输入框右下角选模型。主聊天和侧边聊天都可在已有本机会话的模型菜单中切换 Agent。首次切入会带上最近已完成的问答，切回后续接对应的原生线程。正在执行、已排队和已预约的消息保留各自的 Agent 和模型。服务端需应用[按轮记录模型的迁移](server/prisma/migrations/20261225020000_add_turn_models/migration.sql)。
 
-在 macOS 或 Linux 上，项目目录只需授权一次。使用同一桌面配置、服务和账号登录后，Best 自动核验原目录与工作树，核验通过即可继续原会话。在「项目设置」中撤销的授权会保持关闭。恢复历史不会执行命令或重发旧消息。详见[项目管理与重启恢复](desktop/README.md#项目管理与重启恢复)。
+桌面本机任务由第三方 Agent 执行。Everon Local 已下线，旧会话仅可查看，不会转交给其他引擎。原默认项为 Everon Local 时，改用检测到的首个已启用且可用的第三方 Agent。没有可用程序时等待安装或启用，保留用户手动选择的其他默认项。详见[桌面使用说明](desktop/README.md#多-agent-使用说明)。
+
+在 macOS 或 Linux 上，项目目录只需授权一次。使用同一桌面配置、服务和账号登录后，Everon 自动核验原目录与工作树，核验通过即可继续原会话。在「项目设置」中撤销的授权会保持关闭。恢复历史不会执行命令或重发旧消息。详见[项目管理与重启恢复](desktop/README.md#项目管理与重启恢复)。
 
 桌面左侧按项目和工作树管理会话，中间保留主聊天，右侧是工具区。左侧项目名旁的「+」可选择 Agent 或新建终端。右侧「+」或 `⌘T` 打开工具页，可搜索文件、输入网址，或选择侧边聊天、变更、终端、页面。侧边回复和网页文字只有经你点击引用后才会填入主聊天草稿。详见[项目工作区](desktop/README.md#项目工作区)。
 
@@ -46,17 +54,17 @@ Web 和桌面的 Best Cloud，以及桌面端的 Codex、Claude Code、Kimi Code
 
 ## 今日工作台
 
-Web 和桌面端左侧的日历图标打开「今日工作台」。在「我的订阅」里从六种模板开始，也可以在 Best Cloud 聊天里说「每天早上 8:30 给我推送一篇认知拓展文章，加入待办」。AI 先生成可编辑的草稿，检查执行方式、时间、资料来源和待办规则后再保存。在订阅主页点「让 AI 修改」可继续调整。
+Web 和桌面端左侧的日历图标打开「今日工作台」。在「我的订阅」里从六种模板开始，也可以在 Everon Cloud 聊天里说「每天早上 8:30 给我推送一篇认知拓展文章，加入待办」。AI 先生成可编辑的草稿，检查执行方式、时间、资料来源和待办规则后再保存。在订阅主页点「让 AI 修改」可继续调整。
 
 「待我处理」同时展示手动待办和订阅产生的事项。已生成的内容支持收藏、查看历史和带到聊天继续讨论。服务端升级需执行 `pnpm --filter server exec prisma migrate deploy` 并重启服务。设计与部署说明见[今日工作台与订阅](docs/design/22-automations.md)。
 
-## Best Cloud 长任务
+## Everon Cloud 长任务
 
 Web 和桌面共用云端聊天。在支持的模型菜单中选择思考强度。普通回答开始后，点「转入后台运行」即可离开当前页面，回到会话可查看进度或停止任务。已转后台的任务在服务重启后尝试从已确认进度继续，退出登录、撤权和用户停止仍生效。普通聊天的图片和文本附件会保存到个人[云端文件库](docs/design/15-cloud-files.md)，可在其它会话选用，支持后台重启恢复。临时聊天不入库。长对话按需生成语义摘要，原文仍可查看。部署需应用[后台任务迁移](server/prisma/migrations/20261227010000_add_cloud_turn_jobs/migration.sql)和[活动上限迁移](server/prisma/migrations/20261227000000_expand_cloud_turn_activities/migration.sql)。详见[运行策略](docs/design/04-agent-runtime.md)、[上下文窗口](docs/design/05-context.md)和[工具调度](docs/design/08-tools.md)。
 
 ## 聊天输入与上下文
 
-Web 和桌面共用聊天页面。输入 `/` 打开命令面板，输入 `@` 引用文件或目录。Web 和桌面 Best Cloud 在用户选择的文件夹内查找，桌面本机 Agent 在已授权项目内查找。云端图文消息需应用[消息附件迁移](server/prisma/migrations/20261225010000_add_message_attachment_meta/migration.sql)，普通消息按顺序引用已入库的附件，同一对话后续追问无需重新选择。Agent 可搜索、分段读取和生成文件。右侧「摘要」集中展示来源、工具调用次数和产物，回复下也可预览和下载。部署需应用[文件来源迁移](server/prisma/migrations/20261227030000_cloud_file_origins/migration.sql)。详见[云端文件工作区](docs/design/16-cloud-file-workspace.md)、 [Web 聊天](web/README.md#聊天)和[本机上下文与快捷命令](desktop/README.md#本机上下文与快捷命令)。
+Web 和桌面共用聊天页面。输入 `/` 打开命令面板，输入 `@` 引用文件或目录。Web 和桌面 Everon Cloud 在用户选择的文件夹内查找，桌面本机 Agent 在已授权项目内查找。云端图文消息需应用[消息附件迁移](server/prisma/migrations/20261225010000_add_message_attachment_meta/migration.sql)，普通消息按顺序引用已入库的附件，同一对话后续追问无需重新选择。Agent 可搜索、分段读取和生成文件。右侧「摘要」集中展示来源、工具调用次数和产物，回复下也可预览和下载。部署需应用[文件来源迁移](server/prisma/migrations/20261227030000_cloud_file_origins/migration.sql)。详见[云端文件工作区](docs/design/16-cloud-file-workspace.md)、 [Web 聊天](web/README.md#聊天)和[本机上下文与快捷命令](desktop/README.md#本机上下文与快捷命令)。
 
 ## 项目目录
 
@@ -64,6 +72,7 @@ Web 和桌面共用聊天页面。输入 `/` 打开命令面板，输入 `@` 引
 
 ```text
 best/
+├── test/desktop/                   桌面端到端验收、隔离启动器和模拟 ACP
 ├── desktop/                        Electron 桌面应用
 │   ├── native/                     平台原生组件
 │   │   └── computer-use/runtime/    内置电脑操作入口、上游引导代码和依赖锁
@@ -120,7 +129,7 @@ best/
 │   ├── contracts/                  共享类型、业务码和 Zod 校验
 │   ├── auth-client/                登录、续期与身份隔离
 │   ├── api-client/                 请求、响应解包与生成客户端
-│   ├── workspace/                  Web 与桌面共用的工作台、设置与 Best Cloud 入口
+│   ├── workspace/                  Web 与桌面共用的工作台、设置与 Everon Cloud 入口
 │   │   └── src/chat/_components/
 │   │       ├── cloud-context/       共用命令面板、文件联想、附件读取与预览
 │   │       ├── cloud-computer-picker.tsx  选择本条消息可操作的 Mac
@@ -148,12 +157,12 @@ best/
 | --- | --- | --- |
 | 1 | `contracts`、`agent-core` 与 `desktop-sdk` 统一命令、事件和适配器接口 | 页面只传项目引用，工具和审批事件有真实来源 |
 | 2 | 主进程 Agent Manager 注册引擎、检测可执行程序、管理生命周期 | 缺少程序时明确提示，拒绝跨账号访问 |
-| 3 | Best Cloud 复用现有工作台和服务端传输 | 支持恢复云端历史、选择平台模型和停止生成 |
+| 3 | Everon Cloud 复用现有工作台和服务端传输 | 支持恢复云端历史、选择平台模型和停止生成 |
 | 4 | Codex App Server 通过标准输入输出通信 | 初始化、创建和续接线程、进度、审批、取消 |
 | 5 | 项目授权、会话列表、任务事件和审阅 | 切换面板不打断任务，换引擎新开会话 |
 | 6 | ACP 接入兼容的 Agent | 协商能力并处理会话更新与权限请求 |
 | 7 | Claude Code 接入官方 Agent SDK | 复用本机登录，处理工具许可与续接 |
-| 8 | 兼容旧版 Best Local 数据 | 历史只读，原默认项迁至首个可用第三方 Agent，不重发旧任务 |
+| 8 | 兼容旧版 Everon Local 数据 | 历史只读，原默认项迁至首个可用第三方 Agent，不重发旧任务 |
 | 9 | 多 Agent 协作与自动化 | 清楚展示交接内容、执行目标和调度状态，继续执行前复核授权 |
 | 10 | 本机 SQLite、项目管理与重启恢复 | 两个独立进程读取同一份历史，原目录通过核验后直接续接原 Codex 线程 |
 | 11 | Agent 管理与统一聊天 | 账号偏好可恢复，现有会话保留原引擎，可按轮选择模型，本机搜索不会发到云端 |
@@ -168,7 +177,7 @@ best/
 | 20 | 独立工作树回收 | 拒绝回收有本地文件或任务的工作树，保留分支和提交 |
 | 21 | 文件、图片、选区与执行过程 | 浏览和选择项目文件，核对图文请求和选区行号，展开查看命令与差异 |
 | 22 | 命令、权限、用量与队列 | 输入 / 打开二级命令，排队与补充分开，按实际引擎能力展示设置 |
-| 23 | Web 和桌面 Best Cloud | 同一输入组件与命令面板，按用户选择的本机文件构造云端请求，取消后不重发 |
+| 23 | Web 和桌面 Everon Cloud | 同一输入组件与命令面板，按用户选择的本机文件构造云端请求，取消后不重发 |
 | 24 | 同一会话内切换模型 | Web 和桌面可按轮选择，保留历史与原生会话，核对排队、切回默认和重启恢复 |
 | 25 | 项目列表与聊天右侧栏 | 工作树按仓库分组，双端显示会话信息与进度，桌面保留文件、变更和底部终端 |
 | 26 | 记住本机项目授权 | 旧项目自动核验，重启后继续原会话，手动撤权后保持只读 |
@@ -188,9 +197,9 @@ best/
 | 40 | [浏览器扩展与 Agent 控制](docs/design/13-desktop-architecture.md#侧栏浏览器) | 安装兼容的 MV3 扩展。本机任务可直接使用当前项目的可见普通网页，无痕页保持隔离 |
 | 41 | [网页调试与修改](desktop/README.md#提出修改要求) | 发现项目服务、检查日志和请求、选取元素提交修改、对比修改前后的局部截图与样式 |
 | 42 | Kimi 图片与 MCP | 主聊天和侧边聊天支持给 Kimi Code 发送图片。已启用且本轮可用的 MCP 工具自动调用并向原模型回传结果 |
-| 43 | [电脑操作](docs/design/18-computer-use.md) | Mac 内置执行器，支持记住应用授权。Web 与桌面 Best Cloud 可为本条消息选择已连接的 Mac |
+| 43 | [电脑操作](docs/design/18-computer-use.md) | Mac 内置执行器，支持记住应用授权。Web 与桌面 Everon Cloud 可为本条消息选择已连接的 Mac |
 | 44 | [Agent 执行授权](desktop/README.md) | 完全访问按项目和 Agent 记住，新会话和侧边聊天直接沿用。单项工具授权可在权限菜单中撤销 |
-| 45 | [执行截图](docs/design/21-execution-images.md) | 本机主聊天、侧聊与 Best Cloud 按执行过程聚合图片，支持折叠、横向浏览、原图切换和重启回看 |
+| 45 | [执行截图](docs/design/21-execution-images.md) | 本机主聊天、侧聊与 Everon Cloud 按执行过程聚合图片，支持折叠、横向浏览、原图切换和重启回看 |
 | 46 | [内置视觉验收](docs/design/21-execution-images.md#内置视觉验收) | 处理界面任务时，引导 Agent 在真实页面或目标窗口核对结果。可直接描述问题，无需指定截图 |
 
 云端保留[自研 Harness 备选方案](docs/design/14-cloud-agent-harness.md)。桌面端详见[架构设计](docs/design/13-desktop-architecture.md)。后续可扩展行级暂存、远端同步、系统操作和跨平台发行。

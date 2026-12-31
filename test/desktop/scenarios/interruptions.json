@@ -1,0 +1,10 @@
+{
+  "turns": [
+    { "prompt": "模拟网络异常", "reply": "已读到部分数据。", "outcome": "network" },
+    { "prompt": "验证恢复", "reply": "连接已恢复。" },
+    { "chat": "side", "prompt": "模拟进程断开", "reply": "正在处理侧边任务。", "outcome": "disconnect" },
+    { "chat": "side", "prompt": "手动停止侧边任务", "reply": "侧边任务等待停止。", "outcome": "cancel" },
+    { "prompt": "手动停止主任务", "reply": "主任务等待停止。", "outcome": "cancel" },
+    { "chat": "side", "prompt": "再次验证侧边聊天", "reply": "侧边聊天仍可继续。" }
+  ]
+}

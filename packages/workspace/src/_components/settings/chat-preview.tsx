@@ -1,5 +1,5 @@
 import { Button, IconButton } from "@best/ui/button";
-import { Check, CircleAlert, Paperclip, X } from "lucide-react";
+import { Check, FileText, Paperclip, Search, ShieldQuestion, Terminal, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { EveronMark } from "../../brand";
 import {
@@ -13,15 +13,27 @@ import {
 import styles from "./chat-preview.module.css";
 
 export const chatStates = {
-  partial: "部分失败", running: "执行中", approval: "等待审批",
+  partial: "部分失败", processing: "处理中", reading: "读取文件", searching: "搜索",
+  running: "执行中", approval: "等待审批",
   completed: "已完成", failed: "失败", stopped: "已停止",
 };
 export type Execution = keyof typeof chatStates;
 
+export function previewTool(state: Execution) {
+  switch (state) {
+    case "reading": return { icon: FileText, label: "读取文件", name: "读取审批组件" };
+    case "searching": return { icon: Search, label: "搜索", name: "搜索侧栏宽度配置" };
+    case "running": return { icon: Terminal, label: "执行命令", name: "检查窄屏布局" };
+  }
+}
+
 const results = {
   partial: "宽屏下按钮完整可见。**窄屏检查未通过**，右侧按钮被裁切了 8 px。",
   completed: "已验证 **主聊天** 和 **侧边聊天**，在 `360 px` 宽度下仍可操作。",
-  running: "正在对比宽屏和窄屏下的按钮位置。",
+  processing: "布局检查已结束，接下来整理结果。",
+  reading: "先确认审批按钮在组件中的位置。",
+  searching: "接下来定位侧栏的宽度限制。",
+  running: "我会运行布局检查，对比宽屏和窄屏下的按钮位置。",
   stopped: "已停止检查。已完成的步骤保留在上方。",
   failed: "预览服务未响应，未能完成检查。",
   approval: "需要运行一次布局检查，才能确认按钮是否完整可见。",
@@ -42,16 +54,17 @@ export function ChatPreview({ state, change }: {
   const [queue, setQueue] = useState<Prompt[]>([]);
   const sequence = useRef(0);
   const field = useRef<HTMLTextAreaElement>(null);
-  const running = state === "running";
+  const tool = previewTool(state);
+  const running = !!tool || state === "processing";
   const waiting = state === "approval";
   const ready = !waiting && (!!draft.trim() || attached);
   const answer = results[state];
   const steps = [
-    { label: "读取文件", name: "读取布局配置", state: state === "failed" ? "failed" : "completed" },
-    { label: "检查布局", name: "检查窄屏布局", awaitingApproval: waiting,
+    { label: "读取文件", icon: FileText, name: "读取布局配置", state: state === "failed" ? "failed" : "completed" },
+    { ...(tool ?? { label: "检查布局", icon: Terminal, name: "检查窄屏布局" }), awaitingApproval: waiting,
       statusLabel: waiting ? "等待审批" : undefined,
-      state: waiting ? "pending" : running ? "running" : state === "stopped" ? "cancelled" :
-        state === "completed" ? "completed" : "failed" },
+      state: waiting ? "pending" : tool ? "running" : state === "stopped" ? "cancelled" :
+        state === "completed" || state === "processing" ? "completed" : "failed" },
   ] as const;
 
   function send() {
@@ -84,7 +97,7 @@ export function ChatPreview({ state, change }: {
         <ChatQuestion content={prompt.text} attachmentNames={prompt.attachment ? [prompt.attachment] : []} />
         <ChatReplyMeta
           agent="Everon Cloud" icon={<EveronMark />} model="示例模型"
-          status={state === "partial" ? "已完成" : chatStates[state]}
+          status={running ? "执行中" : state === "partial" ? "已完成" : chatStates[state]}
           tone={running ? "active" : waiting ? "warning" : state === "failed" ? "danger" : "muted"}
         />
         <ChatActivityGroup key={prompt.id + state} steps={steps}>
@@ -98,7 +111,7 @@ export function ChatPreview({ state, change }: {
           </ChatActivityList>
         </ChatActivityGroup>
         <ReplyBody content={answer} status={running ? "generating" : "completed"} allowLinks={false} />
-        {running && <ReplyProgress />}
+        {state === "processing" && <ReplyProgress />}
         {running ? (
           <Button variant="outline" size="sm" onClick={() => finish("completed")}>
             <Check aria-hidden />完成示例
@@ -107,7 +120,7 @@ export function ChatPreview({ state, change }: {
       </MessageColumn>
       {waiting ? (
         <div className={styles.approval}>
-          <strong><CircleAlert aria-hidden />允许运行布局检查？</strong>
+          <strong><ShieldQuestion aria-hidden />允许运行布局检查？</strong>
           <p>仅在预览中切换状态，不执行命令。</p>
           <Button variant="outline" onClick={() => finish("stopped")}>拒绝</Button>
           <Button onClick={() => change("running")}>允许本次</Button>

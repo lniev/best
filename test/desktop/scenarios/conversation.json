@@ -1,0 +1,38 @@
+{
+  "turns": [
+    {
+      "prompt": "说明主聊天的进度",
+      "reply": "我正在逐字展示简短的进度说明，随后会更新统计。",
+      "stream": { "chunkSize": 1, "intervalMs": 70 },
+      "usage": { "input": 1200, "output": 80, "cached": 600, "used": 2400, "size": 8000, "decodeMs": 1600 }
+    },
+    {
+      "chat": "side",
+      "prompt": "从侧边检查构建",
+      "approval": { "command": "pnpm build", "decision": "allow" },
+      "reply": "已收到许可。这是模拟构建的结果。",
+      "stream": { "chunkSize": 2, "intervalMs": 150 },
+      "usage": { "input": 800, "output": 40, "cached": 320, "used": 4800, "size": 8000, "decodeMs": 1000 },
+      "compact": { "mode": "manual", "after": 900 }
+    },
+    {
+      "prompt": "压缩后继续主聊天",
+      "reply": "主聊天已完成压缩。",
+      "usage": { "input": 500, "output": 20, "cached": 50, "used": 6800, "size": 8000 },
+      "compact": { "mode": "auto", "after": 1500, "messages": 4 }
+    },
+    {
+      "prompt": "查看主聊天的审批拒绝",
+      "approval": { "command": "pnpm check", "decision": "deny", "deniedReply": "已取消检查，文件未改动。" },
+      "edits": [{ "path": "src/demo.txt", "before": "原始内容", "after": "不应写入" }],
+      "reply": "检查通过。"
+    },
+    {
+      "chat": "side",
+      "prompt": "检查达到阈值后的自动压缩",
+      "reply": "侧边聊天的上下文占用已达到 90%。",
+      "usage": { "input": 600, "output": 70, "cached": 140, "used": 7200, "size": 8000 },
+      "compact": { "mode": "threshold", "after": 1600, "messages": 6 }
+    }
+  ]
+}

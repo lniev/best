@@ -41,9 +41,11 @@
 .hint,
 .note,
 .summary,
+.confirm,
 .isolation,
 .count,
-.ruleDirect {
+.ruleDirect,
+.passwordUser {
   color: var(--ev-text-secondary);
   font: var(--ev-type-caption);
 }
@@ -62,21 +64,27 @@
 .rulesHead,
 .profileRow,
 .profileName,
-.profileForm {
+.profileForm,
+.importKinds,
+.importOption,
+.passwordRow,
+.passwordActions {
   min-width: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--ev-control-gap);
 }
-.rulesHead {
+.rulesHead,
+.passwordRow {
   justify-content: space-between;
 }
 .count {
   font-variant-numeric: tabular-nums;
 }
 .ruleList,
-.profileList {
+.profileList,
+.passwordList {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -91,7 +99,8 @@
 .ruleAdd:not(:has(> input[aria-label="新规则代理地址"])) {
   grid-template-columns: minmax(0, 1.3fr) 112px auto;
 }
-.profileRow {
+.profileRow,
+.passwordRow {
   padding-block: var(--ev-space-2);
   border-bottom: 1px solid var(--ev-border-default);
 }
@@ -102,6 +111,64 @@
 .profileForm input {
   flex: 1 1 168px;
   min-width: 0;
+}
+.importKinds {
+  column-gap: var(--ev-space-4);
+}
+.importOption {
+  font: var(--ev-type-control);
+  cursor: pointer;
+}
+.importOption input {
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  accent-color: var(--ev-action-primary);
+}
+.importOption input:focus-visible {
+  outline: var(--ev-focus-width) solid var(--ev-focus);
+  outline-offset: var(--ev-focus-offset);
+}
+.warnings {
+  padding-inline-start: var(--ev-space-5);
+  list-style: disc;
+  font: var(--ev-type-caption);
+  color: var(--ev-warning);
+}
+.passwordList {
+  max-height: 320px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.passwordMeta {
+  min-width: 0;
+  flex: 1 1 180px;
+  display: grid;
+  gap: var(--ev-space-1);
+}
+.passwordValue {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--ev-space-1) var(--ev-space-2);
+  border: 1px solid var(--ev-border-default);
+  border-radius: var(--ev-radius-row);
+  background: var(--ev-surface-subtle);
+  font: var(--ev-type-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.confirm {
+  display: grid;
+  min-width: 0;
+  gap: var(--ev-space-2);
+  padding: var(--ev-space-3);
+  border-radius: var(--ev-radius-control);
+  background: var(--ev-surface-subtle);
+}
+.cookieSites {
+  max-height: 6lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 @container management (width < 650px) {
   .ruleRow,

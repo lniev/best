@@ -119,6 +119,51 @@ describe('handoffText', () => {
     expect(handoffText([a1, a2, current], current, 'A3', true)).toBe('A3')
   })
 
+  it('移动后同 Agent 首轮仅交接已完成问答，原生续接不会重播移动前的历史', () => {
+    const prior = task('保留快捷键', 'codex', {
+      relocated: true, permission: 'full-access',
+      events: [
+        { seq: 1, kind: 'command', text: 'private command' },
+        { seq: 2, kind: 'output', text: 'private output' },
+        { seq: 3, kind: 'summary', text: 'private summary' },
+        { seq: 4, kind: 'answer', text: '已修改 /Users/private/project/file.ts。' },
+        { seq: 5, kind: 'steer', text: '保留暗色' },
+        { seq: 6, kind: 'answer', text: '已处理。' },
+      ],
+    })
+    const failed = task('未完成的请求', 'codex', { relocated: true, status: 'failed' })
+    const second = task('备忘', 'kimi', { relocated: true })
+    const foreign = task('来自其他会话', 'codex', { relocated: true, conversationId: randomUUID() })
+    const wrongProject = task('来自其他项目', 'codex', { relocated: true, projectId: randomUUID() })
+    const history = [prior, failed, second, foreign, wrongProject]
+    const current = task('继续', 'codex')
+    const first = handoffText([...history, current], current, current.prompt, false)
+    expect(lines(first)).toEqual([
+      { user: '保留快捷键', answer: '已修改 [本机路径]。已处理。', supplements: ['保留暗色'] },
+      { user: '备忘', answer: '答:备忘' },
+    ])
+    expect(first).not.toMatch(/private|full-access/)
+    expect(first.endsWith('当前用户消息：\n继续')).toBe(true)
+    expect(handoffInstructions).toContain('工作目录')
+    expect(handoffText([...history, current], current, '继续', true)).toBe('继续')
+    const next = task('再继续', 'codex')
+    const other = task('补充', 'kimi')
+    const followup = handoffText([...history, current, other, next], next, next.prompt, true)
+    expect(lines(followup)).toEqual([{ user: '补充', answer: '答:补充' }])
+  })
+
+  it('移动后的同 Agent 交接沿用最近五轮和更早记忆的预算', () => {
+    const earliest = task('必须保留旧功能', 'codex', { relocated: true })
+    const recent = Array.from({ length: 5 }, (_, i) => task('最近' + i, 'codex', { relocated: true }))
+    const current = task('现在', 'codex')
+    const before = [earliest, ...recent]
+    const out = handoffText([...before, current], current, current.prompt, false)
+    expect(out).toContain('"requirements":["必须保留旧功能"]')
+    expect(lines(out).map(item => item.user)).toEqual(recent.map(item => item.prompt))
+    expect(out.length + handoffInstructions.length).toBeLessThan(16000)
+    expect(handoffText([...before, current], current, current.prompt, true)).toBe(current.prompt)
+  })
+
   it('排除其他会话、失败任务、compact、best-local 和空答案', () => {
     const a = task('A1', 'codex')
     const otherConv = task('X', 'codex', { conversationId: randomUUID() })

@@ -5,11 +5,10 @@ import { createLinkActions } from '../../../../src/main/browser/link-actions'
 type Options = Parameters<typeof createLinkActions>[0]
 const electron = vi.hoisted(() => ({
   openExternal: vi.fn(async (_url: string) => {}),
-  BrowserWindow: Object.assign(vi.fn(), { fromWebContents: vi.fn(() => null) }),
+  openWindow: vi.fn(),
   WebContentsView: vi.fn(),
 }))
 vi.mock('electron', () => ({
-  BrowserWindow: electron.BrowserWindow,
   WebContentsView: electron.WebContentsView,
   shell: { openExternal: electron.openExternal },
 }))
@@ -46,7 +45,7 @@ const create = () => {
       webContents: new EventEmitter(),
       isDestroyed: () => false,
     }) as unknown as Options['owner'],
-    appOrigin: origin,
+    appOrigin: origin, openWindow: electron.openWindow,
     ordinary: { session: new EventEmitter() as unknown as Electron.Session, owners },
     profile: { ready },
   })
@@ -78,7 +77,7 @@ it('rejects invalid, credentialed and internal links before opening anything', a
   expect(electron.openExternal).not.toHaveBeenCalled()
   expect(ready).not.toHaveBeenCalled()
   expect(electron.WebContentsView).not.toHaveBeenCalled()
-  expect(electron.BrowserWindow).not.toHaveBeenCalled()
+  expect(electron.openWindow).not.toHaveBeenCalled()
 })
 
 it('opens the full URL externally and does nothing once disposed or after ready', async () => {
@@ -93,7 +92,7 @@ it('opens the full URL externally and does nothing once disposed or after ready'
   await pending
   await save(actions)
   expect(electron.WebContentsView).not.toHaveBeenCalled()
-  expect(electron.BrowserWindow).not.toHaveBeenCalled()
+  expect(electron.openWindow).not.toHaveBeenCalled()
   expect(owners.size).toBe(0)
 })
 
@@ -143,21 +142,13 @@ it('keeps the save guest until done and releases on manual dispose', async () =>
   await waiting
 })
 
-it('window keeps the guest owner until the window closes', async () => {
-  const { actions, owners } = create()
-  const wc = Object.assign(new EventEmitter(), {
-    id: 42,
-    isDestroyed: () => false,
-    setWindowOpenHandler: vi.fn(),
-    loadURL: vi.fn(async () => {}),
-  })
-  const win = Object.assign(new EventEmitter(), { webContents: wc, isDestroyed: () => false, setTitle: vi.fn() })
-  electron.BrowserWindow.mockImplementationOnce(function () {
-    return win
-  })
+it('hands a validated URL and its return scope to the browser tab host', async () => {
+  const { actions, ready } = create()
+  const projectId = crypto.randomUUID()
+  await actions.handle({ op: 'openLink', action: 'window', url, projectId })
+  expect(ready).toHaveBeenCalledOnce()
+  expect(electron.openWindow).toHaveBeenCalledExactlyOnceWith(url, projectId)
   await actions.handle({ op: 'openLink', action: 'window', url })
-  expect(wc.loadURL).toHaveBeenCalledExactlyOnceWith(url)
-  expect(owners.size).toBe(1)
-  win.emit('closed')
-  expect(owners.size).toBe(0)
+  expect(electron.openWindow).toHaveBeenLastCalledWith(url, 'cloud')
+  expect(electron.WebContentsView).not.toHaveBeenCalled()
 })

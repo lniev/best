@@ -79,6 +79,72 @@
 .settings .remove {
   margin-left: auto;
 }
+.projectFolders {
+  padding-block: var(--ev-space-2);
+  margin-block: var(--ev-space-2);
+  border-block: 1px solid var(--ev-border-default);
+  font: var(--ev-type-control);
+}
+.projectFolders header,
+.attachFolder,
+.folderRow,
+.startChoices {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-control-gap);
+}
+.projectFolders header {
+  justify-content: space-between;
+}
+.projectFolders .folderRow > button:first-of-type,
+.projectFolders select {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  justify-content: flex-start;
+}
+.projectFolders .folderRow button[aria-current="true"] {
+  background: var(--ev-surface-selected);
+  color: var(--ev-text-primary);
+}
+.folderRow > button:first-of-type:disabled {
+  opacity: 1;
+}
+.folderRow bdi {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.folderRow > span,
+.folderRow > svg {
+  color: var(--ev-text-muted);
+  flex: none;
+}
+.folderRow small {
+  color: var(--ev-text-muted);
+  font: var(--ev-type-caption);
+  white-space: nowrap;
+}
+.folderRow > span {
+  font: var(--ev-type-caption);
+  padding-inline: 10px;
+}
+@container agent (width < 448px) {
+  .folderRow {
+    flex-wrap: wrap;
+    padding-block: var(--ev-space-1);
+  }
+  .projectFolders .folderRow > button:first-of-type {
+    flex-basis: calc(100% - var(--ev-space-8));
+  }
+}
+.attachFolder {
+  margin: 5px 0;
+}
+.startChoices {
+  justify-content: center;
+  flex-wrap: wrap;
+}
 .settings .grants {
   margin-top: 9px;
   border-top: 1px solid var(--ev-border-default);

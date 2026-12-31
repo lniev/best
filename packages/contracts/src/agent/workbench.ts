@@ -308,7 +308,7 @@ const extensionSchema = z.strictObject({
   version: extensionVersion,
   enabled: z.boolean(),
   permissions: z.array(extensionPermission).max(200),
-  source: z.enum(['local', 'store']),
+  source: z.enum(['local', 'store', 'imported']),
   popup: z.boolean(),
   error: extensionError.optional(),
 });
@@ -347,6 +347,8 @@ const browserFeedbackSchema = z.strictObject({
   image: feedbackImage.optional(),
 });
 export const browserScopeSchema = z.union([projectId, z.literal('cloud')]);
+export const externalBrowserIdSchema = z.enum(['default', 'chrome', 'edge', 'safari', 'brave', 'firefox']);
+export type ExternalBrowserId = z.infer<typeof externalBrowserIdSchema>;
 const browserProfileIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const browserProfileSchema = z.strictObject({
   id: browserProfileIdSchema,
@@ -354,7 +356,108 @@ const browserProfileSchema = z.strictObject({
   createdAt: z.int().nonnegative(),
 });
 export type BrowserProfile = z.infer<typeof browserProfileSchema>;
+const browserSavedPasswordSchema = z.strictObject({
+  id: z.uuid(),
+  origin: z.string().min(1).max(2048),
+  username: z.string().max(1024),
+  createdAt: z.int().nonnegative(),
+  updatedAt: z.int().nonnegative(),
+});
+export type BrowserSavedPassword = z.infer<typeof browserSavedPasswordSchema>;
+const browserDataImportKindSchema = z.enum(['history', 'passwords', 'extensions']);
+export const browserCookieFamilySchema = z.enum([
+  'chrome', 'edge', 'arc', 'brave', 'chromium', 'vivaldi', 'firefox', 'safari',
+]);
+export type BrowserCookieFamily = z.infer<typeof browserCookieFamilySchema>;
+const browserCookieSourceRefSchema = z.strictObject({
+  family: browserCookieFamilySchema,
+  profile: z.string().min(1).max(256),
+});
+export type BrowserCookieSourceRef = z.infer<typeof browserCookieSourceRefSchema>;
+const browserDataImportResultSchema = z.strictObject({
+  source: browserCookieSourceRefSchema,
+  historyCount: z.int().nonnegative(),
+  passwordCount: z.int().nonnegative(),
+  extensionCount: z.int().nonnegative(),
+  skipped: z.int().nonnegative(),
+  warnings: z.array(plainText(512)).max(20),
+});
+export type BrowserDataImportResult = z.infer<typeof browserDataImportResultSchema>;
+const browserCookieSourceSchema = z.strictObject({
+  family: browserCookieFamilySchema,
+  label: z.string().max(100),
+  profiles: z.array(z.strictObject({
+    id: z.string().min(1).max(256),
+    name: z.string().max(256),
+  })).max(100),
+  selectedProfile: z.string().max(256).optional(),
+  // A disabled entry identifies an installed app only. It cannot name a profile.
+  unavailable: z.enum(['permission-denied', 'no-profile', 'read-failed']).optional(),
+}).refine((source) => !source.unavailable ||
+  (source.profiles.length === 0 && source.selectedProfile === undefined));
+export type BrowserCookieSource = z.infer<typeof browserCookieSourceSchema>;
+const browserCookieSiteSchema = z.strictObject({
+  site: z.string().min(1).max(255),
+  cookies: z.int().nonnegative().max(1000000),
+});
+export type BrowserCookieSite = z.infer<typeof browserCookieSiteSchema>;
+const cookieImportWarningSchema = z.strictObject({
+  code: z.enum([
+    'app-bound-encryption', 'undecryptable', 'keyring-unavailable',
+    'partition-skipped', 'write-rejected', 'google-cookies-skipped',
+  ]),
+  count: z.int().nonnegative().max(1000000),
+});
+export type BrowserCookieImportWarning = z.infer<typeof cookieImportWarningSchema>;
+const cookieSites = z.array(z.string().min(1).max(255)).max(5000);
+const cookieScopeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('page'), site: z.string().min(1).max(255) }),
+  z.strictObject({ kind: z.literal('chosen'), sites: cookieSites.min(1).max(200) }),
+  z.strictObject({ kind: z.literal('all') }),
+]);
+const cookieDestination = {
+  pageId: pageId.optional(), profileId: browserProfileIdSchema,
+  scope: cookieScopeSchema, operationId: z.uuidv4(),
+};
+const browserCookieImportSummarySchema = z.strictObject({
+  importedCookies: z.int().nonnegative().max(1000000),
+  skippedCookies: z.int().nonnegative().max(1000000),
+  domains: cookieSites,
+  warnings: z.array(cookieImportWarningSchema).max(20),
+  refresh: z.strictObject({
+    refreshedSites: cookieSites,
+    upToDateSites: cookieSites,
+    keptChangedSites: cookieSites,
+    missingSites: cookieSites,
+    failedSites: cookieSites,
+    confirmationId: z.uuidv4().optional(),
+  }).optional(),
+});
+export type BrowserCookieImportSummary = z.infer<typeof browserCookieImportSummarySchema>;
+const browserCookieImportStatusSchema = z.strictObject({
+  source: z.strictObject({
+    family: browserCookieFamilySchema,
+    label: z.string().max(100),
+    profile: z.string().max(256),
+    profileName: z.string().max(256),
+  }),
+  siteCount: z.int().nonnegative().max(5000),
+  lastImportAt: z.int().nonnegative().max(8640000000000000),
+  lastRefreshedAt: z.int().nonnegative().max(8640000000000000).optional(),
+});
+export type BrowserCookieImportStatus = z.infer<typeof browserCookieImportStatusSchema>;
 export const sidebarBrowserCommandSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('detachTab'), pageId, projectId: projectId.optional(), fromDrag: z.literal(true).optional(),
+  }),
+  z.strictObject({ op: z.literal('browserChoices'), pageId }),
+  z.strictObject({
+    op: z.literal('openInBrowser'), pageId, browser: externalBrowserIdSchema,
+    expectedUrl: z.string().min(1).max(8192), remember: z.boolean().optional(),
+  }),
+  z.strictObject({
+    op: z.literal('forgetBrowser'), pageId, expectedUrl: z.string().min(1).max(8192),
+  }),
   z.strictObject({
     op: z.literal('navigate'), pageId: pageId.optional(), url: z.string().min(1).max(8192),
     privateMode: z.boolean().optional(),
@@ -383,10 +486,6 @@ export const sidebarBrowserCommandSchema = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('dispose'), pageId }),
   z.strictObject({ op: z.literal('library'), pageId: pageId.optional() }),
-  z.strictObject({
-    op: z.literal('configure'), pageId: pageId.optional(), proxy: browserProxySchema,
-  }),
-  z.strictObject({ op: z.literal('clearHistory'), pageId: pageId.optional() }),
   z.strictObject({ op: z.literal('browserProfiles'), pageId: pageId.optional() }),
   z.strictObject({
     op: z.literal('createBrowserProfile'), name: z.string().trim().min(1).max(40),
@@ -400,8 +499,37 @@ export const sidebarBrowserCommandSchema = z.discriminatedUnion('op', [
     op: z.literal('removeBrowserProfile'), profileId: browserProfileIdSchema,
     pageId: pageId.optional(),
   }),
-  z.strictObject({ op: z.literal('clearCookies'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('browserPasswords'), pageId: pageId.optional() }),
+  z.strictObject({
+    op: z.literal('revealBrowserPassword'), id: z.uuid(),
+    pageId: pageId.optional(),
+  }),
+  z.strictObject({
+    op: z.literal('removeBrowserPassword'), id: z.uuid(),
+    pageId: pageId.optional(),
+  }),
+  z.strictObject({ op: z.literal('clearBrowserPasswords'), pageId: pageId.optional() }),
+  z.strictObject({
+    op: z.literal('importBrowserData'), source: browserCookieSourceRefSchema,
+    kinds: z.array(browserDataImportKindSchema).min(1).max(3),
+    pageId: pageId.optional(),
+  }),
+  z.strictObject({
+    op: z.literal('configure'), pageId: pageId.optional(), proxy: browserProxySchema,
+  }),
+  z.strictObject({ op: z.literal('clearHistory'), pageId: pageId.optional() }),
   z.strictObject({ op: z.literal('clearSiteData'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('clearCookies'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('clearGoogleCookies'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('cookieImportStatus'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('cookieSources'), pageId: pageId.optional() }),
+  z.strictObject({ op: z.literal('cookieSourceSites'), pageId: pageId.optional(), source: browserCookieSourceRefSchema }),
+  z.strictObject({
+    op: z.literal('cookieImport'), ...cookieDestination, source: browserCookieSourceRefSchema,
+  }),
+  z.strictObject({ op: z.literal('cookieImportFile'), ...cookieDestination }),
+  z.strictObject({ op: z.literal('cookieImportCancel'), pageId: pageId.optional(), operationId: z.uuidv4() }),
+  z.strictObject({ op: z.literal('cookieRefresh'), pageId: pageId.optional(), confirmationId: z.uuidv4().optional() }),
   z.strictObject({
     op: z.literal('download'), pageId: pageId.optional(),
     id: z.string().min(1).max(128), action: z.enum(['cancel', 'show', 'remove']),
@@ -440,6 +568,7 @@ export const sidebarBrowserCommandSchema = z.discriminatedUnion('op', [
   }),
   z.strictObject({
     op: z.literal('openLink'), action: z.enum(['window', 'external', 'save']),
+    projectId: browserScopeSchema.optional(),
     url: z.string().min(1).max(8192), pageId: z.never().optional(),
   }),
 ]);
@@ -458,12 +587,15 @@ export const sidebarBrowserStateSchema = z.strictObject({
   privateMode: z.boolean().optional(),
   errorCode: z.string().min(1).max(128).optional(),
   library: browserLibrarySchema.optional(),
+  browserChoices: z.strictObject({
+    origin: z.string().min(1).max(8192),
+    available: z.array(z.strictObject({ id: externalBrowserIdSchema, name: plainText(64) })).max(6),
+    preferred: externalBrowserIdSchema.optional(),
+  }).optional(),
   extensions: z.array(extensionSchema).max(50).optional(),
   // One-shot JPEG data URL returned only by the coverFrame reply. Not cached or pushed.
   coverFrame: z.string().max(4 * 1024 * 1024).startsWith('data:image/jpeg;base64,').optional(),
   diagnostics: browserDiagnosticsSchema.optional(),
-  browserProfiles: z.array(browserProfileSchema).max(12).optional(),
-  browserProfileId: browserProfileIdSchema.optional(),
   services: z.array(browserServiceSchema).max(16).optional(),
   findResult: z.strictObject({
     index: z.int().nonnegative(),
@@ -475,8 +607,33 @@ export const sidebarBrowserStateSchema = z.strictObject({
     description: z.string().max(8000),
     image: feedbackImage.optional(),
   }).optional(),
+  cookieImport: browserCookieImportStatusSchema.nullable().optional(),
+  cookieSite: z.string().min(1).max(255).optional(),
+  cookieSources: z.array(browserCookieSourceSchema).max(20).optional(),
+  cookieSourceSites: z.strictObject({
+    source: browserCookieSourceRefSchema,
+    sites: z.array(browserCookieSiteSchema).max(5000),
+  }).optional(),
+  cookieImportResult: browserCookieImportSummarySchema.optional(),
+  loginHint: z.strictObject({
+    origin: z.string().min(1).max(2048),
+    site: z.string().min(1).max(255),
+  }).optional(),
+  browserProfiles: z.array(browserProfileSchema).max(12).optional(),
+  browserProfileId: browserProfileIdSchema.optional(),
+  browserPasswords: z.array(browserSavedPasswordSchema).max(2000).optional(),
+  browserPasswordReveal: z.strictObject({
+    id: z.uuid(), password: z.string().max(2048),
+  }).optional(),
+  browserDataImportResult: browserDataImportResultSchema.optional(),
   // One-shot requests from the main process. The renderer owns the tool strip.
   agentTab: z.strictObject({ op: z.enum(['open','switch','close']), projectId:browserScopeSchema, pageId }).optional(),
+  tabWindow: z.strictObject({
+    op: z.enum(['detached', 'dock', 'closed', 'dragStart', 'dragEnd', 'settings']),
+    pageId, projectId: browserScopeSchema, privateMode: z.literal(true).optional(),
+    title: z.string().max(1024).optional(),
+    intent: z.enum(['quote', 'review', 'share']).optional(),
+  }).optional(),
   sharedBrowser: z.strictObject({ phase:z.enum(['off','connecting','online','error']), name:z.string().max(80).optional() }).optional(),
   agentActive: z.boolean().optional(),
   popupPageId: z.uuidv4().optional(),
@@ -521,7 +678,7 @@ const formOptions = {
 };
 export const browserActionSchema = browserStepSchema.extend({
   ...formOptions,
-  op: z.enum([...browserStepSchema.shape.op.options, 'batch', 'form']),
+  op: z.enum([...browserStepSchema.shape.op.options, 'batch', 'form', 'import']),
   steps: z.array(browserStepSchema).min(1).max(8).optional(),
 });
 export type BrowserAction = z.infer<typeof browserActionSchema>;

@@ -8,11 +8,14 @@ import type {
 } from "@best/desktop-sdk";
 import {
   addTool,
+  browserWindowEvent,
   cloudScope,
+  dockMenuIntent,
   createGuideTab,
   emptyGroup,
   previewTab,
   pruneGroups,
+  reorderTools,
   removeTools,
   restoreGroups,
   saveGroups,
@@ -162,6 +165,115 @@ it("swaps split panes, promotes the remaining one on close and hides an empty gr
     active: "",
     open: false,
   });
+});
+
+it("detaches a split page and docks the live page in its old slot without another navigation", () => {
+  const pageId = randomUUID();
+  const page = { id: pageId, kind: "browser", projectId, url: "https://example.test/first", title: "Initial" } as const;
+  const source = { ...emptyGroup, tabs: [home, page, files], active: pageId, split: files.id, open: true };
+  const groups = { [projectId]: source, [other]: emptyGroup };
+  const event = { pageId, projectId };
+  const existing = browserWindowEvent(groups, { ...event, op: "dock" });
+  expect(existing[projectId].tabs[1]).not.toHaveProperty("url");
+  const out = browserWindowEvent(groups, { ...event, op: "detached" });
+  expect(out[projectId].tabs).toEqual([home, files]);
+  expect(out[projectId].active).toBe(files.id);
+  expect(out[projectId].split).toBeUndefined();
+  expect(out[other]).toBe(emptyGroup);
+  expect(JSON.stringify(saveGroups(out, projectId, 200))).not.toContain(pageId);
+  expect(browserWindowEvent(out, { ...event, op: "detached" })).toBe(out);
+  expect(browserWindowEvent(out, { ...event, op: "dock", projectId: other })).toBe(out);
+
+  const back = browserWindowEvent(out, { ...event, op: "dock", title: "Live title" });
+  expect(back[projectId]).toMatchObject({ active: pageId, split: files.id, open: true });
+  expect(back[projectId].tabs).toEqual([
+    home, { id: pageId, projectId, kind: "browser", title: "Live title", restoreId: pageId }, files,
+  ]);
+  expect(back[projectId].detached).toBeUndefined();
+  expect(source.tabs[1]).toBe(page);
+  expect(browserWindowEvent(back, { ...event, op: "dock" })[projectId].tabs).toHaveLength(3);
+  expect(browserWindowEvent(back, { ...event, op: "closed" })).toBe(back);
+});
+
+it("returns a private page to a closed empty cloud group and never stores it in a layout", () => {
+  const pageId = randomUUID();
+  const event = { pageId, projectId: cloudScope };
+  const tab = { id: pageId, kind: "browser", privateMode: true, title: "Hidden" } as const;
+  const initial = { [cloudScope]: addTool(emptyGroup, tab) };
+  const out = browserWindowEvent(initial, { ...event, op: "detached" });
+  expect(out[cloudScope]).toMatchObject({ tabs: [], active: "", open: false });
+  const restored = browserWindowEvent(out, { ...event, op: "dock" });
+  expect(restored[cloudScope]).toEqual({ ...initial[cloudScope], tabs: [{ ...tab, restoreId: pageId }] });
+  for (const groups of [out, restored]) {
+    const saved = JSON.stringify(saveGroups(groups, cloudScope, 320));
+    expect(saved).not.toContain("Hidden");
+    expect(saved).not.toContain(pageId);
+  }
+  const closed = browserWindowEvent(out, { ...event, op: "closed" });
+  expect(closed[cloudScope].tabs).toEqual([]);
+  expect(closed[cloudScope].detached).toBeUndefined();
+});
+
+it("preserves edits to other tools while floating and accepts a popup from the detached window", () => {
+  const pageId = randomUUID();
+  const event = { pageId, projectId };
+  const tab = { id: pageId, kind: "browser", projectId } as const;
+  const start = { [projectId]: { ...emptyGroup, tabs: [home, tab, files], open: true, active: files.id } };
+  const out = browserWindowEvent(start, { ...event, op: "detached" });
+  const moved = reorderTools(out[projectId], files.id, home.id);
+  const back = browserWindowEvent({ [projectId]: moved }, { ...event, op: "dock" });
+  expect(back[projectId].tabs.map((item) => item.id)).toEqual([pageId, files.id, home.id]);
+  const popup = randomUUID();
+  const added = browserWindowEvent(back, { op: "dock", projectId, pageId: popup, privateMode: true });
+  expect(added[projectId].tabs.at(-1)).toEqual({
+    id: popup, kind: "browser", restoreId: popup, privateMode: true, projectId,
+  });
+  expect(added[projectId].active).toBe(popup);
+  for (const op of ["dragStart", "dragEnd"] as const)
+    expect(browserWindowEvent(added, { ...event, op })).toBe(added);
+  expect(browserWindowEvent(added, { ...event, pageId: files.id, op: "detached" })).toBe(added);
+});
+
+it("keeps detached slots intact when opening settings and docks returned pages without replaying a URL", () => {
+  const id = randomUUID();
+  const event = { projectId, pageId: id };
+  const tab = { id, kind: "browser", projectId, url: "https://example.test" } as const;
+  const original = { [projectId]: addTool(emptyGroup, tab), [other]: emptyGroup };
+  const out = browserWindowEvent(original, { ...event, op: "detached" });
+  expect(out[projectId]).toMatchObject({ open: false, active: "", tabs: [] });
+  expect(browserWindowEvent(out, { ...event, op: "settings" })).toBe(out);
+  const popup = randomUUID();
+  const child = { projectId, pageId: popup };
+  expect(browserWindowEvent(out, { ...child, op: "settings" })).toBe(out);
+  const docked = browserWindowEvent(out, { ...child, op: "dock", intent: "review" });
+  expect(docked[projectId]).toMatchObject({ active: popup, open: true });
+  expect(docked[projectId].tabs).toEqual([{ kind: "browser", id: popup, projectId, restoreId: popup }]);
+  expect(docked[projectId].detached).toEqual(out[projectId].detached);
+  const last = browserWindowEvent(docked, { ...event, op: "dock", intent: "quote" });
+  expect(last[projectId].active).toBe(id);
+  expect(last[projectId].tabs.map(t => t.id)).toEqual([id, popup]);
+  expect(last[projectId].detached).toBeUndefined();
+  expect(last[other]).toBe(original[other]);
+  expect(JSON.stringify(saveGroups(last, projectId, 200))).not.toMatch(/intent|example\.test/);
+});
+
+it("only offers the menu to the current account, chat, project and active docked page", () => {
+  const pageId = randomUUID();
+  const event = { pageId, projectId, op: "dock" } as const;
+  const group = browserWindowEvent({}, event)[projectId];
+  const target = { userId: 1, chatKey: "chat", scope: projectId, group };
+  const prompt = { pageId, projectId, userId: 1, chatKey: "chat", intent: "quote" } as const;
+  for (const intent of ["quote", "review", "share"] as const)
+    expect(dockMenuIntent({ ...prompt, intent }, target)).toBe(intent);
+  for (const change of [
+    { userId: 2 }, { chatKey: "another" }, { scope: other },
+    { group: { ...group, open: false } }, { group: addTool(group, home) },
+    { group: removeTools(group, [pageId]) },
+  ]) expect(dockMenuIntent(prompt, { ...target, ...change })).toBeUndefined();
+  const priv = { ...target, group: browserWindowEvent({}, { ...event, privateMode: true })[projectId] };
+  expect(dockMenuIntent({ ...prompt, intent: "share" }, priv)).toBeUndefined();
+  expect(dockMenuIntent({ ...prompt, intent: "review" }, priv)).toBeUndefined();
+  expect(dockMenuIntent(prompt, priv)).toBe("quote");
 });
 
 it("repositions the existing preview and restores folder and line references only under their project", () => {

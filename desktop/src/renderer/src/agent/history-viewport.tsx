@@ -160,18 +160,21 @@ export function HistoryViewport({
     positions,
     virtualizer,
   ]);
-  const lastReveal = useRef<string | undefined>(undefined);
+  const lastReveal = useRef<{ key: string; project: string } | undefined>(undefined);
   useLayoutEffect(() => {
     if (!reveal) {
       lastReveal.current = undefined;
       return;
     }
-    if (search || !margin || lastReveal.current === reveal) return;
+    if (search || !margin) return;
     const i = positions.get(reveal);
     if (i === undefined) return;
+    // Moving a conversation preserves its key but can take it out of view.
+    const project = rows[i].project;
+    if (lastReveal.current?.key === reveal && lastReveal.current.project === project) return;
     const scroller = getScrollElement();
     if (!scroller?.clientHeight) return;
-    lastReveal.current = reveal;
+    lastReveal.current = { key: reveal, project };
     // The last project row is not the bottom of the shared scroller.
     // TanStack's last-item "end" alignment would scroll past the last row.
     const end = margin + totalSize;
@@ -193,7 +196,7 @@ export function HistoryViewport({
     reveal,
     getScrollElement,
     totalSize,
-    rows.length,
+    rows,
   ]);
   return (
     <div

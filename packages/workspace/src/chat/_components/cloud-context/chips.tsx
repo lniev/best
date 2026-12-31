@@ -52,17 +52,15 @@ function ProjectFile({
   );
 }
 
-type ChipItem = LocalContext & { folderId?: string };
-
 type Props = {
-  items: readonly ChipItem[];
+  items: readonly LocalContext[];
   projectId: string;
   bridge?: FilePreview;
   linkedFolders?: readonly { id: string; name: string }[];
   disabled: boolean;
   remove(index: number): void;
 };
-type TextItem = Exclude<ChipItem, { kind: "image" }>;
+type TextItem = Exclude<LocalContext, { kind: "image" }>;
 
 export function ContextChips({
   items, projectId, bridge, linkedFolders, disabled, remove,

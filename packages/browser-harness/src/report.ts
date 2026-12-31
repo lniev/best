@@ -24,7 +24,7 @@ export function render(steps: Step[], final?: Shot) {
   return `<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Best · 网页验收记录</title>
+<title>Everon · 网页验收记录</title>
 <style>
 body{font:15px system-ui;color:#24272c;max-width:1140px;margin:35px auto;padding:16px}
 main{display:grid;grid-template-columns:265px minmax(0,1fr);gap:20px}

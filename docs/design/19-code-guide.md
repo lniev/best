@@ -10,13 +10,22 @@
 2. 每份导读有独立的工具标签。点击步骤、文件、批注可以定位代码。切换标签保留各自的步骤、文件、批注和对比模式。重复打开同一份导读时聚焦已有标签。
 3. 选区引用包括相对路径、版本、行号和代码，差异选区保留增删标记。单条批注的追问会带上批注和对应代码。模块的追问会带上职责、文件行号、上下游关系和证据状态。三种操作都追加到来源会话的草稿，用户仍可以补充问题、切换 Agent 或放弃发送。
 
+## 导读文件
+
+Web 和桌面端的资料空间与文件预览共用[导读阅读器](../../packages/workspace/src/_components/code-guide/guide-file.tsx)。选择名为 `*.guide.json` 的 UTF-8 文本即可打开，沿用现有附件限制，最多 32,768 个字符。普通 JSON 仍用只读代码视图展示。
+
+- 文件遵循 [codeGuideSchema](../../packages/contracts/src/agent/code-guide.ts)，包含 ID、标题、步骤和源码片段。可附带对比版本、行间批注、学习题、概念描述和架构关系。只含路径的 MCP 请求无法充当导读文件。
+- [文档适配器](../../packages/workspace/src/_components/code-guide/document-model.ts)校验步骤、批注和实际调用链。文件内引用从 1 开始，架构边的文件和批注指向调用方。无效文件回退为只读原文。导入内容不会获得宿主校验标记，也不会解析到本机目录。
+- 每次打开都会创建只属于当前文档的知识地图。评分由 ts-fsrs 在内存中安排。切到原文再返回保留本次记录，关闭后清空。不会导入他人的掌握状态，也不会更新设备个人记录。
+- 点击追问先显示引用草稿。在资料空间主动点击「带到聊天」后才交给已有的资料对话。设计规范页仅展示草稿。
+
 ## 从架构图读到一行代码
 
 用户选择「架构导读」后，入口将 `/guide 架构：` 和问题带到聊天。任务保留用户原文，发给 Agent 时由 Best 处理开头的命令，避免 ACP 把它当成本地命令。普通讲解和架构导读都走本轮的 `code_guide` 工具。
 
 - **数据模型**。架构导读将每个步骤当作一个模块，用可选的 `architecture` 保存摘要、调用关系和典型流程。每条边关联调用方的文件与批注。模型提供的模块、文件和批注编号从 1 开始，阅读器位置从 0 开始。主进程核对模块范围、证据位置、重复边和流程中的每一跳。没有架构字段的旧导读仍可直接看源码。
 - **证据**。`main/plugins/code-guide/architecture.ts` 复用 Lezer 解析 JS/TS 源码，检查调用行、相对路径具名导入及对应目标声明，或同文件的直接调用。只有宿主能设置 `verified`。这项静态检查不保证运行时一定走过该路径。证据不足的边以虚线标记为「AI 推断」。
-- **导航**。`workbench/code-guide/guide-views.tsx` 在整体架构、调用链路和源码之间共享当前位置。架构视图按需加载 React Flow 与 ELK，节点关联步骤，边关联发起调用的文件和批注。工具标签保存视图、流程、模块、代码位置、批注折叠状态及画布尺寸和视口。尺寸改变时重新计算视口，避免窄窗口沿用宽屏坐标。
+- **导航**。[GuideViews](../../packages/workspace/src/_components/code-guide/guide-views.tsx) 在整体架构、调用链路和源码之间共享当前位置。架构视图按需加载 React Flow 与 ELK，节点关联步骤，边关联发起调用的文件和批注。工具标签保存视图、流程、模块、代码位置、批注折叠状态及画布尺寸和视口。尺寸改变时重新计算视口，避免窄窗口沿用宽屏坐标。
 - **行间批注**。`inline-notes.ts` 将原行号映射到显示行，`inline-widget.ts` 通过 CodeMirror 块组件在对应代码之后留出空间。可选的 `detail` 单独展开。改前视图仅显示能可靠映射到未变行的批注。复制和选区引用直接读取编辑器文档，批注不会改变行号或混入复制内容。
 
 ## 从读懂一行到能解释关键决策
@@ -92,7 +101,7 @@
 | MCP | `desktop/src/main/plugins/agent-tools.ts`、`main/agent/adapters` | 在该轮插件 MCP 服务上注册 `code_guide`。模型只提交标题、步骤说明、相对路径、行号和批注。成功回执只含标识、标题和步数。 |
 | 契约 | `packages/contracts/src/agent/code-guide.ts` | 分开校验模型输入、实际快照、摘要、读取请求和阅读位置。项目、会话和任务身份由宿主绑定。 |
 | 取证 | `desktop/src/main/plugins/code-guide/{capture,versions,excerpt}.ts` | 检查项目授权和根目录身份，只读取可审阅文件。校验行号、批注范围及读取前后的文件版本。 |
-| 阅读 | `desktop/src/renderer/src/workbench/guide-pane.tsx`、`workbench/code-guide/` | 按需读取快照。右侧只读，批注按生成时的行号定位，窄栏收起批注。 |
+| 阅读 | `desktop/src/renderer/src/workbench/guide-pane.tsx`、`packages/workspace/src/_components/code-guide/` | 由桌面宿主按需读取授权快照。两端共用阅读器，窄栏使用步骤与文件选择器，批注可独立折叠。 |
 | 回到聊天 | `desktop/src/renderer/src/agent/{transcript,panel}.tsx` | 从回答卡片重开，按所属项目和会话追加引用，保留用户草稿。 |
 
 ## 版本如何确定

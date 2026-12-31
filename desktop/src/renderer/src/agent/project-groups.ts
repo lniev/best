@@ -7,7 +7,8 @@ import type {
   LocalSnapshot,
   LocalTask,
 } from "@best/desktop-sdk";
-import { conversations, recentProjects } from "./selection";
+import { conversations } from "./selection";
+import { projectTitle, sidebarProjects } from "./sidebar-projects";
 import { listingTasks } from "./branch-state";
 
 export type Thread = ReturnType<typeof conversations>[number] & {
@@ -132,11 +133,10 @@ export function projectGroups(
 
 // Reuse the same ordered tree across search edits and temporary tab changes.
 // A collapsed workspace needs only its count and highest-priority status.
-export function createProjectListing({
-  projects,
-  tasks,
-  branches,
-}: ProjectSnapshot) {
+export function createProjectListing(
+  { projects, tasks, branches }: ProjectSnapshot,
+  sections = sidebarProjects(projects),
+) {
   const live = new Map<string, LocalTask["status"]>();
   const activities = new Map<string, number>();
   const branchByConversation = new Map<string, LocalBranch>();
@@ -169,9 +169,11 @@ export function createProjectListing({
   }
 
   const byId = new Map(projects.map((p) => [p.id, p]));
-  const sorted = recentProjects(projects);
+  const sorted = sections.flatMap(({ folders, root }) =>
+    folders.map((project) => ({ project, root, nested: folders.length > 1 })),
+  );
   const workspaces = new Map(
-    sorted.map((project) => {
+    sorted.map(({ project }) => {
       const flat = rows.get(project.id) ?? [];
       let ordered: Thread[] | undefined;
       return [
@@ -199,7 +201,8 @@ export function createProjectListing({
       value.toLocaleLowerCase().includes(needle);
     const named = new Set(
       projects
-        .filter((p) => matches(p.alias || "") || matches(p.name))
+        .filter((p) => matches(projectTitle(p)) ||
+          (!p.projectless && (matches(p.alias || "") || matches(p.name))))
         .map((p) => p.id),
     );
     const hits = new Set(indexedHits);
@@ -219,6 +222,7 @@ export function createProjectListing({
     // Drafts and terminals are temporary tabs. Only their titles are searchable.
     const temporary = new Map<string, ProjectSession[]>();
     for (const session of sessions) {
+      if (session.kind === "terminal" && byId.get(session.projectId)?.projectless) continue;
       if (needle && !matches(session.title)) continue;
       const bucket = temporary.get(session.projectId) ?? [];
       bucket.push(session);
@@ -227,7 +231,7 @@ export function createProjectListing({
     const byProject = new Map<string, Conversation[]>();
     for (const conversation of cloud) {
       const owner = owners?.get(conversation.id);
-      if (!owner || !byId.has(owner)) continue;
+      if (!owner || !byId.has(owner) || byId.get(owner)?.projectless) continue;
       const bucket = byProject.get(owner) ?? [];
       bucket.push(conversation);
       byProject.set(owner, bucket);
@@ -246,16 +250,12 @@ export function createProjectListing({
       string,
       { root: LocalProject; workspaces: Workspace[]; nested: boolean }
     >();
-    for (const project of sorted) {
-      const parent =
-        project.parentProjectId && byId.get(project.parentProjectId);
-      const root = parent || project;
+    for (const { project, root, nested } of sorted) {
       let group = groups.get(root.id);
       if (!group) {
-        group = { root, workspaces: [], nested: false };
+        group = { root, workspaces: [], nested };
         groups.set(root.id, group);
       }
-      if (parent) group.nested = true;
       const all = named.has(project.id) || named.has(root.id);
       const tree = workspaces.get(project.id)!;
       const tabs = temporary.get(project.id) ?? [];
@@ -271,8 +271,7 @@ export function createProjectListing({
             return tree.threads;
           },
         };
-        if (parent) group.workspaces.push(row);
-        else group.workspaces.unshift(row);
+        group.workspaces.push(row);
         continue;
       }
       const ordered = tree.threads;
@@ -301,8 +300,7 @@ export function createProjectListing({
       if (!all && !threads.length && !tabs.length && !matchesCloud?.length)
         continue;
       const row = { project, threads, sessions: tabs, cloud: matchesCloud };
-      if (parent) group.workspaces.push(row);
-      else group.workspaces.unshift(row);
+      group.workspaces.push(row);
     }
     return [...groups.values()].filter((group) => group.workspaces.length);
   };

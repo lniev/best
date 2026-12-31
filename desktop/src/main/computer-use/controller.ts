@@ -414,7 +414,7 @@ export class ComputerUseController {
     }
     let binding: Binding
     binding = {
-      turn, agentName: 'Best Cloud', stop: () => context.stop(), controller,
+      turn, agentName: 'Everon Cloud', stop: () => context.stop(), controller,
       queue: Promise.resolve(), isCloud: true,
       usedGrantIds: new Set(),
       onAbort: () => void this.release(binding, this.cloudReleaseReason(binding)),

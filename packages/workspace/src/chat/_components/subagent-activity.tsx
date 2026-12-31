@@ -22,6 +22,7 @@ import {
   type SubagentItem,
 } from "../_lib/subagent-activity";
 import styles from "./subagent-activity.module.css";
+import { ActivityLabel } from "./chat-activity";
 
 export { statusLabels, subagentTitle, type SubagentItem } from "../_lib/subagent-activity";
 
@@ -161,7 +162,8 @@ function Detail({ item, index, total, duration, move, close }: DetailProps) {
   );
 }
 
-function Summary({ items, phase, breakdown }: Pick<Props, "items"> & ReturnType<typeof summarizeSubagents>) {
+function Summary({ items, phase, breakdown, motion }: Pick<Props, "items"> &
+  ReturnType<typeof summarizeSubagents> & { motion: boolean }) {
   const first = items[0];
   if (items.length === 1) {
     const latest = !first.restricted && first.stages?.at(-1);
@@ -170,20 +172,24 @@ function Summary({ items, phase, breakdown }: Pick<Props, "items"> & ReturnType<
       <>
         <bdi className={styles.title}>{first.restricted ? "子智能体" : first.title}</bdi>
         <span className={styles.label} data-state={first.status}>
-          {first.status === "running" ? progress : statusLabels[first.status]}
+          {first.status === "running"
+            ? <ActivityLabel motion={motion}>{progress}</ActivityLabel>
+            : statusLabels[first.status]}
         </span>
       </>
     );
   }
   if (phase === "complete") return <span>{items.length} 个子智能体已完成</span>;
   if (items.every((item) => item.status === "running"))
-    return <span>{items.length} 个子智能体正在工作</span>;
+    return <span>{items.length} 个子智能体<ActivityLabel motion={motion}>正在工作</ActivityLabel></span>;
   return (
     <span className={styles.title}>
       {breakdown.map(({ state, text }, i) => (
         <Fragment key={state}>
           {i > 0 && " · "}
-          <span data-state={state}>{text}</span>
+          <span data-state={state}>
+            {state === "running" ? <ActivityLabel motion={motion}>{text}</ActivityLabel> : text}
+          </span>
         </Fragment>
       ))}
     </span>
@@ -193,9 +199,10 @@ function Summary({ items, phase, breakdown }: Pick<Props, "items"> & ReturnType<
 type Props = {
   items: readonly SubagentItem[];
   active: boolean;
+  motion?: boolean;
 };
 
-export function SubagentActivity({ items, active }: Props) {
+export function SubagentActivity({ items, active, motion = true }: Props) {
   const control = useRef<HTMLButtonElement>(null);
   const list = useId();
   const [selected, select] = useState<string>();
@@ -238,7 +245,7 @@ export function SubagentActivity({ items, active }: Props) {
           {items.slice(0, 3).map((item, i) => <Avatar key={item.id} index={i} />)}
         </span>
         <span className={styles.summary} role="status" aria-atomic="true">
-          <Summary items={items} {...summary} />
+          <Summary items={items} {...summary} motion={active && motion} />
         </span>
         {duration && <span className={styles.time}>{duration}</span>}
         <ChevronDown aria-hidden className={styles.chevron} />

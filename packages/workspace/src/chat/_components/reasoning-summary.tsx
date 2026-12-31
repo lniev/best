@@ -1,6 +1,7 @@
 import { Button } from "@best/ui/button";
 import { Brain, ChevronRight } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { EveronSpinner } from "../../brand";
 import { SummaryMarkdown, summaryParagraphs } from "./summary-markdown";
 import { SummaryTranslation } from "./summary-translation";
 import styles from "./reasoning-summary.module.css";
@@ -11,6 +12,7 @@ type Props = {
   segments: readonly string[];
   phase: Phase;
   active?: boolean;
+  motion?: boolean;
   startedAt?: number;
   durationMs?: number;
 };
@@ -77,6 +79,7 @@ export function ReasoningSummary({
   segments,
   phase,
   active = true,
+  motion = true,
   startedAt,
   durationMs,
 }: Props) {
@@ -106,7 +109,7 @@ export function ReasoningSummary({
         data-activity-trigger=""
         onClick={() => choose({ phase, open: !open })}
       >
-        <Brain aria-hidden />
+        {running && active && motion ? <EveronSpinner /> : <Brain aria-hidden />}
         <span>{label}</span>
         <Elapsed
           startedAt={running && active ? startedAt : undefined}

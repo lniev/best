@@ -16,12 +16,12 @@ import {
 } from './local'
 type ExtensionList = NonNullable<SidebarBrowserState['extensions']>
 type ExtensionItem = ExtensionList[number]
-type Source = 'local' | 'store'
+type Source = 'local' | 'store' | 'imported'
 type Action = 'enable' | 'disable' | 'remove' | 'popup'
 const recordSchema = z.object({
   id: z.string().min(1).max(128), name: z.string().max(256), version: z.string().max(64),
   enabled: z.boolean(), permissions: z.array(z.string().max(2048)).max(200),
-  source: z.enum(['local', 'store']), popup: z.boolean(), error: z.string().max(512).optional(),
+  source: z.enum(['local', 'store', 'imported']), popup: z.boolean(), error: z.string().max(512).optional(),
   dir: z.string().min(1).max(128), digest: z.record(z.string().max(2048), z.string().max(64)),
   popupPath: z.string().max(2048).nullable().optional(),
 })
@@ -245,6 +245,92 @@ export function createExtensions(
       throw normalizeError(error)
     }
   }
+  async function importDirectories(items: Array<{ id: string; version: string; directory: string }>) {
+    await start()
+    return serialize(async () => {
+      assertUsable()
+      await mkdir(extRoot, { recursive: true, mode: 0o700 })
+      let installed = 0
+      let skipped = 0
+      const errors: string[] = []
+      for (const item of items) {
+        if (entries.size >= 50) {
+          skipped += 1
+          continue
+        }
+        const dirName = randomUUID()
+        const directory = privateDirectory(extRoot, dirName)
+        let created = false
+        try {
+          await mkdir(directory, { mode: 0o700 })
+          created = true
+          await snapshotLocalDirectory(item.directory, directory)
+          const manifest = await readExtensionManifest(directory)
+          const expectedId = manifest.key ? extensionIdFromKey(manifest.key) : undefined
+          if (expectedId && entries.has(expectedId)) {
+            skipped += 1
+            await removePrivateDirectory(extRoot, dirName)
+            created = false
+            continue
+          }
+          const digest: SnapshotDigest = await digestDirectory(directory)
+          if (
+            manifest.permissions.length > MAX_PERMISSIONS ||
+            manifest.permissions.reduce((sum, permission) => sum + permission.length, 0) > MAX_PERMISSIONS_DISPLAY ||
+            manifest.permissions.some((permission) => permission.length > MAX_PERMISSION_LENGTH)
+          ) {
+            skipped += 1
+            await removePrivateDirectory(extRoot, dirName)
+            created = false
+            continue
+          }
+          if (!(await confirmInstall(`其他浏览器配置（${item.id} ${item.version}）`, manifest))) {
+            skipped += 1
+            await removePrivateDirectory(extRoot, dirName)
+            created = false
+            continue
+          }
+          assertUsable()
+          await verifySnapshot(directory, digest)
+          if (disposed) throw new ExtensionError('浏览器扩展管理器已关闭')
+          let loaded: Electron.Extension
+          try {
+            loaded = await session.extensions.loadExtension(directory, { allowFileAccess: false })
+          } catch (error) {
+            throw new ExtensionError(`扩展加载失败：${errorText(error, '未知错误')}`)
+          }
+          if (disposed) { removeLoaded(loaded.id); throw new ExtensionError('浏览器扩展管理器已关闭') }
+          if (expectedId && loaded.id !== expectedId) { removeLoaded(loaded.id); throw new ExtensionError('扩展 ID 校验失败') }
+          if (entries.has(loaded.id)) {
+            removeLoaded(loaded.id)
+            skipped += 1
+            await removePrivateDirectory(extRoot, dirName)
+            created = false
+            continue
+          }
+          const record: ExtensionRecord = {
+            id: loaded.id, name: manifest.name, version: manifest.version, enabled: true,
+            permissions: manifest.permissions, source: 'imported', popup: manifest.popupPath !== null,
+            dir: dirName, digest, popupPath: manifest.popupPath,
+          }
+          entries.set(record.id, { record, loaded: true })
+          try {
+            await saveRegistry()
+          } catch (error) {
+            entries.delete(record.id)
+            removeLoaded(record.id)
+            throw new ExtensionError(`保存扩展清单失败：${errorText(error, '未知错误')}`)
+          }
+          created = false
+          installed += 1
+        } catch (error) {
+          if (created) await removePrivateDirectory(extRoot, dirName).catch(() => undefined)
+          errors.push(`${cleanText(item.id, 64)}：${errorText(error, '扩展导入失败')}`)
+        }
+      }
+      return { installed, skipped, errors }
+    })
+  }
   function popupUrl(id: string, popupPath: string): string | undefined {
     try {
       const url = new URL(popupPath, `chrome-extension://${id}/`)
@@ -391,5 +477,5 @@ export function createExtensions(
   }
   let cleanup: Promise<void> = Promise.resolve()
   owner.on('closed', dispose)
-  return { start, command, owns, dispose }
+  return { start, command, owns, dispose, importDirectories }
 }

@@ -1,12 +1,14 @@
 /// <reference types="vite/client" />
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
+import type { EditorState } from "@codemirror/state";
 import { FileText, GitCompareArrows, Pencil, RefreshCw } from "lucide-react";
 import { Button, IconButton } from "@best/ui/button";
 import { ToolToolbar } from "@best/workspace/tool-panel";
 import { ManagementNotice } from "@best/workspace/management";
+import type { CodeBuffer } from "@best/workspace/tools/editor";
 import { Editor, type Editors } from "../editor";
 import { FileTree } from "./file-tree";
-import { filePosition, numberLines, pageSize } from "./file-position";
+import { clampPosition, columnOffset } from "./file-position";
 import { ChangePreview, Changes } from "./changes";
 import { DiffMode } from "./diff";
 import {
@@ -21,6 +23,8 @@ import {
 import styles from "./review.module.css";
 
 export type { ReviewTarget } from "./review";
+
+const CodeEditor = lazy(() => import("@best/workspace/tools/editor"));
 
 type Mode = "files" | "changes";
 const permission = "请先在会话中重新授权项目文件夹。";
@@ -96,38 +100,18 @@ function FilePreview({
     revision,
   );
   const content = data?.content;
-  const lines = useMemo(() => numberLines(content ?? ""), [content]);
-  const position = useMemo(
-    () => filePosition(content ?? "", lines, target),
-    [content, lines, target],
+  const buffer = useMemo<CodeBuffer>(
+    () => ({ source: { doc: content ?? "" } }),
+    [content],
   );
-  const [manual, navigate] = useState<{ page: number; target: FileTarget }>();
-  const page =
-    manual?.target === target
-      ? Math.min(manual.page, lines.offsets.length - 1)
-      : (position?.page ?? 0);
-  const hit = position?.page === page ? position : undefined;
-  const region = useRef<HTMLDivElement>(null);
-  const cursor = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const container = region.current;
-    if (!container || !cursor.current || !hit) return;
-    const box = container.getBoundingClientRect();
-    const point = cursor.current.getBoundingClientRect();
-    // Scroll only this pane. scrollIntoView can also move the conversation.
-    container.scrollTop +=
-      point.top - box.top - (box.height - point.height) / 2;
-    container.scrollLeft += point.left - box.left - box.width / 2;
-  }, [hit]);
-  const start = page * pageSize;
-  const numbers = useMemo(
-    () =>
-      Array.from(
-        { length: Math.min(pageSize, lines.count - start) },
-        (_, i) => start + i + 1,
-      ).join("\n"),
-    [start, lines.count],
-  );
+  const reveal = useMemo(() => {
+    const lineNumber = target.line;
+    if (!lineNumber) return undefined;
+    return (state: EditorState) => {
+      const line = state.doc.line(clampPosition(lineNumber, state.doc.lines));
+      return line.from + columnOffset(line.text, target.column);
+    };
+  }, [target.line, target.column]);
   if (error)
     return (
       <p className={styles.note} role="alert">
@@ -142,74 +126,20 @@ function FilePreview({
     );
   if (!content.length) return <p className={styles.note}>此文件为空。</p>;
   return (
-    <>
-      <div
-        key={page}
-        className={styles.document}
-        ref={region}
-        tabIndex={0}
-        role="region"
-        aria-label="文件内容"
-      >
-        <pre className={styles.gutter} aria-hidden>
-          {numbers}
-        </pre>
-        <pre>
-          <code>
-            {hit ? (
-              <>
-                {display(content.slice(lines.offsets[page], hit.from))}
-                <mark className={styles.reveal} data-line={hit.line}>
-                  {display(content.slice(hit.from, hit.anchor))}
-                  <span
-                    ref={cursor}
-                    data-column={hit.column}
-                    className={target.column ? styles.cursor : styles.anchor}
-                  />
-                  {display(content.slice(hit.anchor, hit.to))}
-                </mark>
-                {display(content.slice(hit.to, lines.offsets[page + 1]))}
-              </>
-            ) : (
-              display(
-                content.slice(lines.offsets[page], lines.offsets[page + 1]),
-              )
-            )}
-          </code>
-        </pre>
-      </div>
-      <footer className={styles.footer}>
-        {hit && (
-          <span>
-            行 {hit.line}，列 {hit.column} ·{" "}
-          </span>
-        )}
-        UTF-8 · {lines.count} 行 · 只读
-        {lines.offsets.length > 1 && (
-          <>
-            <Button
-              variant="outline"
-              type="button"
-              disabled={!page}
-              onClick={() => navigate({ page: page - 1, target })}
-            >
-              上一页
-            </Button>
-            <span>
-              {page + 1} / {lines.offsets.length}
-            </span>
-            <Button
-              variant="outline"
-              type="button"
-              disabled={page >= lines.offsets.length - 1}
-              onClick={() => navigate({ page: page + 1, target })}
-            >
-              下一页
-            </Button>
-          </>
-        )}
-      </footer>
-    </>
+    <Suspense
+      fallback={
+        <p className={styles.note} role="status">
+          正在加载代码预览…
+        </p>
+      }
+    >
+      <CodeEditor
+        path={display(target.path)}
+        buffer={buffer}
+        reveal={reveal}
+        showHeader={false}
+      />
+    </Suspense>
   );
 }
 

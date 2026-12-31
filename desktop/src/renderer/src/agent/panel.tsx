@@ -209,6 +209,7 @@ function LocalAgentContent({
       ) : undefined,
       onNew: props.requestLogin ?? (() => props.newCloudChat?.()),
       newLabel: "新建云端会话",
+      newDisabled: !props.requestLogin && (!props.newCloudChat || props.cloudBusy),
     });
   }
   return (
@@ -275,7 +276,7 @@ export function AgentWorkspace({
   onReview,
 }: WorkspaceProps) {
   const { agents, projects } = snapshot;
-
+  const registeredProjects = useMemo(() => projects.filter(row => !row.projectless), [projects]);
   const newPicker = useRef<{ open(): void }>(null);
   const sessions = useRef<SessionActions>(null);
   const [sessionList, showSessions] = useState<SessionList>({ sessions: [] });
@@ -421,10 +422,10 @@ export function AgentWorkspace({
   );
   const settingsDraft = settingsKey ? configured[settingsKey] : undefined;
   const options: RunSettings = {
-    permission: effectivePermission(permission, settingsDraft?.permission),
+    permission: project?.projectless ? "read-only" : effectivePermission(permission, settingsDraft?.permission),
     ...effectiveOptions(model, agentTurns, settingsDraft),
   };
-  const autoGuide = useAutoGuide(bridge, snapshot.userId, project);
+  const autoGuide = useAutoGuide(bridge, snapshot.userId, project?.projectless ? undefined : project);
   const contextUsage = contextControls(resolved, {
     permission: options.permission,
     disabled,
@@ -472,7 +473,7 @@ export function AgentWorkspace({
   };
   function selectPermission(next: RunSettings["permission"]) {
     if (
-      disabled || !project?.authorized || !settingsKey ||
+      disabled || !project?.authorized || project.projectless || !settingsKey ||
       !agent || agent.id === "best-local" || !agentUsable
     ) return;
     settingsByKey((old) => ({
@@ -501,18 +502,20 @@ export function AgentWorkspace({
       description: "搜索本机技能或个人技能",
       run: () => showSkills(draftKey),
     },
-    ...(!unavailable ? [manualGuideCommand(edit, focusComposer)] : []),
+    ...(!unavailable && !project?.projectless ? [manualGuideCommand(edit, focusComposer)] : []),
     ...autoGuide.commands,
-    {
-      name: "review",
-      icon: GitPullRequest,
-      label: "代码审查",
-      description: "填入审查提示，确认后再发送",
-      run: () =>
-        edit(
-          "请审查当前项目的未提交变更，按严重程度列出缺陷、文件位置、影响和修复建议。只读检查，不修改文件。",
-        ),
-    },
+    ...(project?.projectless ? [] : [
+      {
+        name: "review",
+        icon: GitPullRequest,
+        label: "代码审查",
+        description: "填入审查提示，确认后再发送",
+        run: () =>
+          edit(
+            "请审查当前项目的未提交变更，按严重程度列出缺陷、文件位置、影响和修复建议。只读检查，不修改文件。",
+          ),
+      },
+    ]),
     ...contextUsage.commands,
     {
       name: "model",
@@ -530,19 +533,21 @@ export function AgentWorkspace({
         if (agent) void startChat(agent.id, true);
       },
     },
-    {
-      name: "permission",
-      label: "执行权限",
-      icon: ShieldCheck,
-      description: permissionLabels[options.permission].label,
-      run: () => toggleControl("查看执行权限"),
-      children: modes.map((mode) => ({
-        name: mode,
-        ...permissionLabels[mode],
-        description: permissionDescription(mode),
-        run: () => selectPermission(mode),
-      })),
-    },
+    ...(project?.projectless ? [] : [
+      {
+        name: "permission",
+        label: "执行权限",
+        icon: ShieldCheck,
+        description: permissionLabels[options.permission].label,
+        run: () => toggleControl("查看执行权限"),
+        children: modes.map((mode) => ({
+          name: mode,
+          ...permissionLabels[mode],
+          description: permissionDescription(mode),
+          run: () => selectPermission(mode),
+        })),
+      },
+    ]),
     ...(levels.length
       ? [
           {
@@ -595,6 +600,7 @@ export function AgentWorkspace({
   ];
   const picker = usePromptContext({
     project,
+    projects: snapshot.projects,
     owner: settingsKey,
     field,
     draft,
@@ -993,9 +999,10 @@ export function AgentWorkspace({
   async function startChat(
     id: DesktopAgentId,
     clear = false,
-    target = showingLocal ? project?.id : cloudProject ?? project?.id,
+    target: string | null | undefined = showingLocal ? project?.id : cloudProject ?? project?.id,
   ) {
     if (disabled) return false;
+    if (target && projects.find(p => p.id === target)?.projectless) target = null;
     if (id === "cloud") {
       if (requestLogin) {
         requestLogin();
@@ -1003,10 +1010,11 @@ export function AgentWorkspace({
       }
       if (!newCloudChat) return false;
       const slot = crypto.randomUUID();
-      if (target)
+      const owner = target;
+      if (owner)
         setGrouping((state) => ({
           ...state,
-          drafts: new Map(state.drafts).set(slot, target),
+          drafts: new Map(state.drafts).set(slot, owner),
         }));
       revealChat();
       newCloudChat(slot);
@@ -1016,7 +1024,11 @@ export function AgentWorkspace({
       openManager();
       return false;
     }
-    if (target) {
+    if (!target) {
+      const next = await send({ op: "newProjectless" });
+      target = next?.projects.find(p => p.projectless && p.id === next.activeProjectId)?.id;
+      if (!target) return false;
+    } else {
       const updated = await send({
         op: "select",
         projectId: target,
@@ -1052,6 +1064,29 @@ export function AgentWorkspace({
     openChat(true);
     requestAnimationFrame(() => field.current?.focus());
     return true;
+  }
+
+  function newProjectless() {
+    const localAgent = agent && canStart(agent) ? agent : agents.find(canStart);
+    if (localAgent) void startChat(localAgent.id, false, null);
+    else openManager();
+  }
+
+  async function moveConversation(conversationId: string, projectId: string | null) {
+    if (disabled || switching.current || posting.current) return;
+    switching.current = true;
+    try {
+      const next = await send({ op: "moveConversation", conversationId, projectId });
+      const currentId = selection.conversationId;
+      if (!next || !currentId) return;
+      const folder = next.tasks.find(t => t.conversationId === currentId)?.projectId ??
+        next.branches?.find(b => b.id === currentId)?.projectId;
+      if (!folder || folder === selection.projectId) return;
+      // Carry unsent text, never folder-scoped attachments or permissions.
+      open({ projectId: folder, conversationId: currentId, agentId: selectedAgentId(next, currentId) }, draft, true);
+    } finally {
+      switching.current = false;
+    }
   }
   async function activateTab(tab: ChatTab) {
     if (disabled) return false;
@@ -1309,10 +1344,24 @@ export function AgentWorkspace({
         draftId: cloud.draftSlot,
       };
   const current = showingLocal ? (selectedAgent ?? agent?.id) : "cloud";
+  const canStartCurrent = showingLocal
+    ? agentUsable && (project ? project.authorized : !selection.projectId)
+    : !!newCloudChat && !cloudBusy && !requestLogin;
+  const quickAgent = canStartCurrent ? current : undefined;
+  function newConversation() {
+    if (disabled || managing) return;
+    if (!quickAgent) return newPicker.current?.open();
+    // An ungrouped cloud chat must never inherit the last local project's files.
+    const target = showingLocal ? project?.id : cloudProject;
+    void startChat(quickAgent, false, target ?? null);
+  }
   const dispatchProject = useStableAction(
     (event: (actions: ProjectActions) => void) =>
       event({
         onAdd: pick,
+        onReorder: (workspaceIds) => submitCommand({ op: "reorderProjects", workspaceIds }),
+        onMove: (id, target) => void moveConversation(id, target),
+        onProjectless: newProjectless,
         onNew: (id, agentId) => void startChat(agentId, false, id),
         onManage: openManager,
         onTerminal: (id) => sessions.current?.createTerminal(id),
@@ -1376,10 +1425,12 @@ export function AgentWorkspace({
 
       {issue}
       <section className={styles.session}>
-        {settings && project && (
+        {settings && project && !project.projectless && (
           <ProjectSettings
             key={project.id}
             project={project}
+            projects={registeredProjects}
+            openFolder={(folderId) => void select(folderId, undefined, undefined, true)}
             conversationId={first?.conversationId}
             withBranches={
               !!first &&
@@ -1415,6 +1466,7 @@ export function AgentWorkspace({
         <div className={styles.rail}>
         <div
           className={styles.scroll}
+          data-slot="message-scroller-viewport"
           ref={scroll}
           onScroll={({ currentTarget: node }) => {
             const distance =
@@ -1454,7 +1506,7 @@ export function AgentWorkspace({
             {!first && (
               <section className={styles.welcome}>
                 <h2>
-                  {project ? project.alias || project.name : "开始新对话"}
+                  {project ? project.workspaceName || project.alias || project.name : "开始新对话"}
                 </h2>
                 {!project?.authorized && (
                   <p>
@@ -1464,9 +1516,16 @@ export function AgentWorkspace({
                   </p>
                 )}
                 {!project ? (
-                  <Button type="button" disabled={disabled} onClick={pick}>选择文件夹</Button>
+                  <div className={styles.startChoices}>
+                    <Button type="button" disabled={disabled} onClick={newProjectless}>
+                      无项目会话
+                    </Button>
+                    <Button variant="outline" type="button" disabled={disabled} onClick={pick}>选择文件夹</Button>
+                  </div>
                 ) : (
-                  project.authorized && (
+                  project.projectless ? (
+                    <p>当前会话没有关联项目，可以随时移入项目。</p>
+                  ) : project.authorized && (
                     <div className={styles.examples}>
                       {[
                         "整理会议记录并生成周报",
@@ -1647,6 +1706,7 @@ export function AgentWorkspace({
                     controls={
                       project && (
                         <ComposerTools
+                          projects={snapshot.projects}
                           key={
                             (draftKey ?? project.id) +
                             String(project.authorized)
@@ -1723,7 +1783,7 @@ export function AgentWorkspace({
                           delay={delay}
                           canDelay={!unavailable && !pending}
                           schedule={setDelay}
-                          insert={(path) => picker.add({ kind: "file", path })}
+                          insert={(path, folderId) => picker.add({ kind: "file", path, ...(folderId && { folderId }) })}
                         />
                       )
                     }
@@ -1790,15 +1850,15 @@ export function AgentWorkspace({
         />
       }
       projects={sidebar}
-      conversationProjects={{ choices: projects, owners, move: moveCloud }}
+      conversationProjects={{ choices: registeredProjects, owners, move: moveCloud }}
       revealChat={revealChat}
       resourceReveal={reveal}
-      resourceProjects={requestLogin ? undefined : createProjectSource(projects, bridge)}
+      resourceProjects={requestLogin ? undefined : createProjectSource(registeredProjects, bridge)}
       workbench={(content, heading, covered) => (
         <Workbench
           heading={heading}
           settings={
-            showingLocal && project ? () => setSettings(!settings) : undefined
+            showingLocal && project && !project.projectless ? () => setSettings(!settings) : undefined
           }
           openBrowserSettings={openBrowserSettings}
           openComputerSettings={openComputerSettings}
@@ -1970,8 +2030,11 @@ export function AgentWorkspace({
       computerSettings={
         requestLogin || bridge.computerUse ? <ComputerSettings /> : undefined
       }
-      onNew={() => newPicker.current?.open()}
-      newLabel="选择 Agent 新建对话"
+      onNew={newConversation}
+      newDisabled={disabled || managing}
+      newLabel={quickAgent
+        ? `使用 ${agentLabel(quickAgent, agent?.name)} 新建对话`
+        : "选择 Agent 新建对话"}
     />
   );
 }

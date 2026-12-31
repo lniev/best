@@ -15,13 +15,23 @@ export function AgentPicker({
   disabled: boolean;
   cloudBusy?: boolean;
   manage(): void;
-  start(id: DesktopAgentId, projectId?: string): void;
+  start(id: DesktopAgentId, projectId?: string | null): void;
 }) {
-  const projects = recentProjects(snapshot.projects).map(project => ({
+  const folders = recentProjects(snapshot.projects.filter(p => !p.projectless));
+  const active = snapshot.projects.find(p => p.id === projectId);
+  const primary = active?.projectless ? undefined : folders.find(p =>
+    active?.workspaceId ? p.workspaceId === active.workspaceId : p.id === projectId,
+  ) ?? folders[0];
+  const projects = folders.map(project => ({
     id: project.id,
-    name: project.alias || project.name,
+    name: [
+      project.workspaceName && project.workspaceName !== (project.alias || project.name)
+        ? project.workspaceName + " / " : "",
+      project.alias || project.name,
+      project.folderPosition === 0 && folders.some(p => p.workspaceId === project.workspaceId && p.id !== project.id)
+        ? "（主目录）" : "",
+    ].join(""),
   }));
-  const primary = projects.find(project => project.id === projectId) ?? projects[0];
   return (
     <AgentChooser
       ref={ref}
@@ -36,7 +46,7 @@ export function AgentPicker({
       disabled={disabled}
       label={current ? agentLabel(current, snapshot.agents.find(a => a.id === current)?.name) : "选择 Agent"}
       renderIcon={(id, size) => <AgentIcon agent={id} size={size} />}
-      onChoose={(id, target) => start(id, target ?? undefined)}
+      onChoose={start}
       onManage={manage}
     />
   );

@@ -32,6 +32,8 @@ test("shows a compact single event and expands parallel stages, without renderin
   assert.equal(render(), "");
   assert.match(render(first), /aria-expanded="false".*检查代码变更.*开始工作/s);
   const active = render({ ...first, stages: ["已启动", "已读取文件"] }, second);
+  assert.equal(active.match(/data-tool-motion/g)?.length, 1);
+  assert.match(active, /<bdi[^>]*data-tool-motion="">1 进行中<\/bdi>/);
   assert.match(active, /aria-expanded="true"/);
   assert.equal(active.match(/data-subagent-row=/g)?.length, 2);
   assert.match(active, /检查代码变更.*已读取文件.*核对接口兼容性/s);

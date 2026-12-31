@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { LocalTask } from '@best/contracts'
 import { expect, it } from 'vitest'
 import { taskImagePaths } from '../../../../src/main/filesystem/task-images'
@@ -82,4 +83,21 @@ it('does not probe unrelated names, inputs, secrets or traversal and never sugge
     undone: false,
   }))
   expect(taskImagePaths(turn, '/project')).toHaveLength(24)
+})
+
+it('only suppresses a browser capture with an archived view; named deliverables stay visible', () => {
+  const capture = `best-page-${randomUUID()}.png`
+  const explicit = `best-screenshot-${randomUUID()}.png`
+  const turn = task(['progress', '查看图像'], ['answer', '已在浏览器验证通过。'])
+  turn.agentId = 'claude'
+  turn.imageOutputs = [capture, explicit, 'best-page-preview.png', 'assets/' + capture]
+  const files = () => taskImagePaths(turn, '/project')
+  expect(files()).toContain(capture)
+  turn.events[0].executionImageIds = [randomUUID()]
+  turn.events.push({ kind: 'file', text: '已保存 ' + capture, seq: 3 })
+  expect(files()).not.toContain(capture)
+  expect(files()).not.toContain(capture.replace('.png', '.svg'))
+  expect(files()).toEqual(expect.arrayContaining([explicit, 'best-page-preview.png', 'assets/' + capture]))
+  turn.events[1].text = '已保存 ' + capture
+  expect(files()).toContain(capture)
 })

@@ -15,8 +15,9 @@ function localWorkspace(
   authorized = true,
   managing = false,
   overrides?: Partial<LocalSnapshot>,
-  previous?: LocalSnapshot["agents"],
+  { previous, cloudBusy }: { previous?: LocalSnapshot["agents"]; cloudBusy?: boolean } = {},
 ) {
+  const local = cloudBusy === undefined;
   const project = {
     id: "project", name: "Atlas", kind: "folder", favorite: false,
     lastOpenedAt: 0, authorized,
@@ -46,8 +47,8 @@ function localWorkspace(
         <AgentWorkspace
           bridge={{} as LocalAgentBridge}
           userId={LOCAL_PROFILE_ID}
-          requestLogin={requestLogin}
-          active local managing={managing} cloudBusy={false}
+          requestLogin={local ? requestLogin : undefined}
+          active local={local} managing={managing} cloudBusy={!!cloudBusy}
           checkingModels={false} reloadModels={cloudAction}
           snapshot={snapshot} sending={false} send={send} git={vi.fn()}
           sidebarSource={sidebar} terminalLive={vi.fn()} issue={null}
@@ -91,6 +92,43 @@ it("renders primary and side local composers without cloud API context or cloud 
   expect(send).not.toHaveBeenCalled();
 });
 
+it("starts a draft with the displayed Agent and project without changing the provider", () => {
+  const { frame, send } = localWorkspace();
+  expect(frame.newLabel).toBe("使用 Codex 新建对话");
+  frame.onNew();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ op: "select", agentId: "codex", projectId: "project" });
+
+  const ungrouped = localWorkspace(true, false, { projects: [] });
+  ungrouped.frame.onNew();
+  expect(ungrouped.send).toHaveBeenCalledExactlyOnceWith({ op: "newProjectless" });
+});
+
+it("offers the picker for inaccessible projects, missing agents and a busy cloud chat", () => {
+  for (const { frame, send, cloudAction } of [
+    localWorkspace(false),
+    localWorkspace(true, false, { agents: [] }),
+    localWorkspace(true, false, {}, { cloudBusy: true }),
+  ]) {
+    expect(frame.newLabel).toBe("选择 Agent 新建对话");
+    expect(frame.newDisabled).toBe(false);
+    const picker = frame.picker;
+    if (!isValidElement<ComponentProps<typeof AgentPicker>>(picker)) throw new Error("missing picker");
+    const { ref } = picker.props;
+    if (!ref || typeof ref === "function") throw new Error("missing picker ref");
+    const open = vi.fn();
+    ref.current = { open };
+    frame.onNew();
+    expect(open).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(cloudAction).not.toHaveBeenCalled();
+  }
+  const cloud = localWorkspace(true, false, {}, { cloudBusy: false });
+  expect(cloud.frame.newLabel).toBe("使用 Everon Cloud 新建对话");
+  cloud.frame.onNew();
+  expect(cloud.cloudAction).toHaveBeenCalledExactlyOnceWith(expect.any(String));
+  expect(cloud.send).not.toHaveBeenCalled();
+});
+
 it("keeps both Kimi pickers and task headings stable until the replacement catalog confirms removal", () => {
   const snapshot: Partial<LocalSnapshot> = {
     activeProjectId: "project",
@@ -112,7 +150,7 @@ it("keeps both Kimi pickers and task headings stable until the replacement catal
   const checking = localWorkspace(true, false, {
     ...snapshot,
     agents: [{ ...kimi, models: [...kimi.models], modelsLoaded: false, modelsRefreshing: true }],
-  }, previous);
+  }, { previous });
   expect(checking.html.match(/<textarea\b/g)).toHaveLength(2);
   expect(checking.html).not.toMatch(/模型不可用|请选择可用模型|当前会话只读|正在核验|k3-flash|<textarea[^>]*readonly/i);
   expect(checking.html.match(/<bdi>K3\.2 Flash<\/bdi>/g)).toHaveLength(2);
@@ -124,7 +162,7 @@ it("keeps both Kimi pickers and task headings stable until the replacement catal
   const removed = localWorkspace(true, false, {
     ...snapshot,
     agents: [{ ...kimi, models: [...kimi.models], modelsLoaded: true }],
-  }, previous);
+  }, { previous });
   expect(removed.html.match(/原模型不可用，请选择其他可用模型。/g)).toHaveLength(2);
   expect(removed.html).not.toContain("K3.2 Flash");
 });

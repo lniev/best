@@ -46,14 +46,85 @@ function render(task: LocalTask, side = false, authorized = true, latest = true)
   );
 }
 
-it.each([false, true])("shows a single progress row after the reply while running (side = %s)", (side) => {
-  for (const events of [[], turn.events]) {
+it.each([false, true])("shows one preview-only change for command edits (side = %s)", (side) => {
+  const html = render({
+    ...turn,
+    agentId: "claude",
+    status: "completed",
+    events: [
+      { seq: 1, kind: "command", text: "执行命令", activity: { id: "c", action: "command", state: "completed" } },
+      { seq: 2, kind: "answer", text: "已修改样式" },
+    ],
+    changes: [{
+      id: "change", path: "src/review.module.css", undone: false, canUndo: false,
+      diff: "--- a/src/review.module.css\n+++ b/src/review.module.css\n@@ -1 +1,2 @@\n original\n+new\n",
+    }],
+  }, side);
+  expect(html.match(/查看变更 · src\/review\.module\.css · 仅供查看/g)).toHaveLength(1);
+  expect(html).toContain("新增 1 行");
+  expect(html).not.toContain("撤销本轮变更");
+});
+
+it.each([false, true])("reserves the sunrise for model waits, never live text or steers (side = %s)", (side) => {
+  const answer = turn.events[0];
+  const steer = { seq: 2, kind: "steer", text: "补充说明" } as const;
+  for (const events of [[], [answer, steer]]) {
     const html = render({ ...turn, events }, side);
     expect(html.match(/data-reply-progress\b/g)).toHaveLength(1);
-    expect(html).toMatch(/data-reply-progress.*处理中…/s);
-    if (events.length) expect(html).toMatch(/汇总发现.*data-reply-progress/s);
+    expect(html).toMatch(/data-reply-progress.*data-everon-spinner.*处理中…/s);
+    if (events.length) expect(html).toMatch(/补充说明.*data-reply-progress/s);
     expect(html).not.toContain("data-reply-actions");
   }
+  expect(render({ ...turn, events: [answer] }, side)).not.toMatch(/data-reply-progress|data-everon-spinner/);
+  const delegated = render(turn, side);
+  expect(delegated.match(/data-tool-motion=""/g)).toHaveLength(1);
+  expect(delegated).not.toContain("data-reply-progress");
+});
+
+it.each([false, true])("moves a single activity cue between parallel groups and back to the turn (side = %s)", (side) => {
+  const file = { id: "a", action: "read", state: "running" } as const;
+  const search = { id: "b", action: "search", state: "running" } as const;
+  const task: LocalTask = { ...turn, events: [
+    { seq: 1, kind: "progress", text: "Reading index.ts", activity: file },
+    { seq: 2, kind: "answer", text: "同时搜索调用处" },
+    { seq: 3, kind: "progress", text: "Searching for foo", activity: search },
+  ] };
+  const running = render(task, side);
+  expect(running.match(/data-tool-motion/g)).toHaveLength(1);
+  expect(running).toMatch(/<bdi[^>]*data-tool-motion="">正在搜索<\/bdi>/);
+  expect(running).not.toMatch(/<svg[^>]*data-tool-motion/);
+  expect(running.match(/data-reply-progress\b/g)).toHaveLength(1);
+  expect(running).toMatch(/data-reply-progress.*data-everon-spinner.*处理中…/s);
+  const waiting = render({ ...task, status: "waiting" }, side);
+  expect(waiting.match(/<svg[^>]*lucide-shield-question/g)).toHaveLength(1);
+  expect(waiting).not.toMatch(/data-everon-spinner|data-tool-motion|data-reply-progress/);
+  task.events.push({ seq: 4, kind: "progress", text: "已完成", activity: { ...search, state: "completed" } });
+  expect(render(task, side)).toMatch(/<bdi[^>]*data-tool-motion="">正在读取文件<\/bdi>/);
+  task.events.push(
+    { seq: 5, kind: "answer", text: "继续核对" },
+    { seq: 6, kind: "progress", text: "已完成", activity: { ...file, state: "completed" } },
+  );
+  const done = render(task, side);
+  expect(done).not.toContain("data-tool-motion");
+  expect(done).toMatch(/继续核对.*data-reply-progress.*data-everon-spinner/s);
+});
+
+it("keeps dedicated reasoning, generated images and background replies free of duplicate progress", () => {
+  const summary = render({ ...turn, events: [{ seq: 1, kind: "summary", text: "正在分析" }] });
+  expect(summary.match(/data-everon-spinner/g)).toHaveLength(1);
+  expect(summary).not.toContain("data-reply-progress");
+  const image: LocalTask = { ...turn, events: [{
+    seq: 1, kind: "progress", text: "正在生成图片",
+    activity: { id: "image", action: "image-generation", state: "running" },
+  }] };
+  expect(render(image)).toContain("<canvas");
+  expect(render(image)).not.toContain("data-reply-progress");
+  expect(render({ ...image, status: "waiting" })).not.toMatch(/<canvas|data-reply-progress|data-tool-motion/);
+  const background = render({ ...turn, events: [{
+    seq: 1, kind: "progress", text: "后台", activity: { id: "wake", action: "background", state: "pending" },
+  }] });
+  expect(background).toContain("等待后台回复");
+  expect(background).not.toMatch(/data-everon-spinner|data-reply-progress/);
 });
 
 it.each([false, true])("resumes progress after 59s of approval without changing command counts (side = %s)", async (side) => {
@@ -61,6 +132,7 @@ it.each([false, true])("resumes progress after 59s of approval without changing 
   try {
     const task: LocalTask = {
       ...turn,
+      liveOutputRate: { phase: "waiting" },
       events: [{ seq: 1, kind: "answer", text: "开始检查" }],
     };
     const queue = new ApprovalQueue(vi.fn());

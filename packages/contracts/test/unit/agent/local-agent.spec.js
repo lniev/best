@@ -24,6 +24,36 @@ test('Codex writer checks accept only local IDs and expose no native identifiers
   assert.equal(codexThreadStateSchema.safeParse({ state: 'busy', pid: 123 }).success, false);
 });
 
+test('live questions carry no grants and answers cannot supply a tool input or permission decision', () => {
+  const question = {
+    header: '视图', question: '保留哪些视图？', multiSelect: true,
+    options: [{ label: '列表', description: '平铺' }, { label: '目录树', description: '分组' }],
+  };
+  const approval = {
+    id: crypto.randomUUID(), taskId: crypto.randomUUID(), title: '请回答问题', source: 'Claude Code',
+    detail: '', questions: [question],
+  };
+  const view = localSnapshotSchema.shape.approval;
+  assert.deepEqual(view.parse(approval), approval);
+  for (const patch of [
+    { questions: [] }, { questions: Array(5).fill(question) }, { questions: [question, question] },
+    { questions: [{ ...question, options: [question.options[0], question.options[0]] }] },
+    { questions: [{ ...question, question: '  ' }] }, { questions: [{ ...question, options: [] }] },
+    { allowNetwork: true }, { persist: 'always' }, { remember: 'session' }, { detail: 'raw' },
+  ]) assert.equal(view.safeParse({ ...approval, ...patch }).success, false);
+  const notes = [{ index: 0, text: '按名称排序' }, { index: 1, text: '默认折叠' }];
+  const submit = { op: 'answerQuestions', approvalId: approval.id, answers: [{ selected: [0, 1], notes, text: '看板' }] };
+  assert.deepEqual(localCommandSchema.parse(submit), submit);
+  assert.equal(localCommandSchema.parse({ ...submit, answers: null }).answers, null);
+  for (const patch of [
+    { choice: 'once' }, { network: true }, { updatedInput: {} }, { answers: [] },
+    { answers: [{ selected: [] }] }, { answers: [{ selected: [0, 0] }] }, { answers: [{ selected: [4] }] },
+    { answers: [{ selected: [-1] }] }, { answers: [{ selected: [], text: 'x'.repeat(2001) }] },
+    { answers: [{ selected: [0], notes }] }, { answers: [{ selected: [0], notes: [notes[0], notes[0]] }] },
+    { answers: [{ selected: [1], notes: [{ index: 1, text: '   ' }] }] },
+  ]) assert.equal(localCommandSchema.safeParse({ ...submit, ...patch }).success, false);
+});
+
 test('local Claude routes retain the context suffix in selections, turns and snapshots', () => {
   const agentId = 'claude';
   const modelId = 'ccs-claude-moda--kimi-k3.1-pro[1m]';
@@ -38,6 +68,30 @@ test('local Claude routes retain the context suffix in selections, turns and sna
   assert.equal(id.parse('sonnet[1M]'), 'sonnet[1M]');
   for (const invalid of ['[1m]', 'm[1m]x', 'm[1m][1m]', 'm[other]', 'm[1m', 'm[]', 'm [1m]', 'm[1m]\n', 'm'.repeat(157) + '[1m]'])
     assert.equal(id.safeParse(invalid).success, false);
+});
+
+test('project organization accepts opaque directory IDs, ordered unique projects and an explicit no-project destination', () => {
+  const projectId = crypto.randomUUID();
+  const folderId = crypto.randomUUID();
+  const conversationId = crypto.randomUUID();
+  for (const command of [
+    { op: 'addProjectFolder', projectId },
+    { op: 'addProjectFolder', projectId, folderId },
+    { op: 'setPrimaryFolder', projectId },
+    { op: 'detachProjectFolder', projectId },
+    { op: 'renameWorkspace', projectId, name: '资料' },
+    { op: 'reorderProjects', workspaceIds: [projectId, folderId] },
+    { op: 'newProjectless' },
+    { op: 'moveConversation', conversationId, projectId },
+    { op: 'moveConversation', conversationId, projectId: null },
+  ]) assert.deepEqual(localCommandSchema.parse(command), command);
+  for (const command of [
+    { op: 'addProjectFolder', projectId, path: '/tmp/unsolicited' },
+    { op: 'renameWorkspace', projectId, name: 'x\ny' },
+    { op: 'reorderProjects', workspaceIds: [projectId, projectId] },
+    { op: 'newProjectless', root: '/private' },
+    { op: 'moveConversation', conversationId },
+  ]) assert.equal(localCommandSchema.safeParse(command).success, false);
 });
 
 test('file and search groups carry only short turn-local identifiers', () => {

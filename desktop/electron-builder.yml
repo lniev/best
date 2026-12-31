@@ -1,5 +1,5 @@
 appId: com.best.desktop
-productName: Best
+productName: Everon
 directories:
   output: release
 files:
@@ -16,5 +16,14 @@ asarUnpack:
 npmRebuild: false
 afterPack: scripts/pack-cua-runtime.cjs
 mac:
+  icon: build/icon.icns
   identity: null
   notarize: false
+win:
+  icon: build/icon.ico
+  extraResources:
+    - build/icon.ico
+linux:
+  icon: build/icon.png
+  extraResources:
+    - build/icon.png

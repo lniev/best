@@ -1,0 +1,29 @@
+.spinner {
+  flex: none;
+  width: var(--ev-icon-size);
+  height: var(--ev-icon-size);
+  color: var(--ev-brand-ink);
+}
+
+/* Clip just behind the arrow shaft. Movement uses the symbol's SVG units. */
+.horizon {
+  clip-path: inset(0 0 33% 0) view-box;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .horizon > path {
+    animation: sunrise 1.8s linear -0.45s infinite;
+  }
+}
+
+@keyframes sunrise {
+  0% {
+    transform: translate(-30px, 70px);
+    animation-timing-function: cubic-bezier(.32, .46, .58, 1);
+  }
+  50% {
+    transform: translate(0, 0);
+    animation-timing-function: cubic-bezier(.42, 0, .68, .54);
+  }
+  100% { transform: translate(30px, 70px); }
+}

@@ -15,7 +15,9 @@ import { basename, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, dialog, shell, type Session } from 'electron'
 import { z } from 'zod'
 import {
+  externalBrowserIdSchema,
   sidebarBrowserStateSchema,
+  type ExternalBrowserId,
   type SidebarBrowserCommand,
   type SidebarBrowserState,
 } from '@best/contracts'
@@ -86,6 +88,7 @@ const restoreSchema = z.strictObject({
 })
 const fileSchema = z.strictObject({
   version: z.literal(1),
+  browsers: z.array(z.tuple([z.string().max(1024), externalBrowserIdSchema])).max(100).optional(),
   proxy: proxySchema,
   history: z.array(libraryEntrySchema).max(MAX_HISTORY),
   bookmarks: z.array(libraryEntrySchema).max(MAX_BOOKMARKS),
@@ -300,6 +303,7 @@ export function createBrowserProfile(
   let bookmarks: LibraryEntry[] = []
   let downloads: DownloadEntry[] = []
   const restores = new Map<string, { url: string; profileId: string }>()
+  const browsers = new Map<string, ExternalBrowserId>()
   const attached = new Map<Session, SessionAttachment>()
   const appliedKeys = new WeakMap<Session, string>()
   const liveDownloads = new Map<string, LiveDownload>()
@@ -353,6 +357,10 @@ export function createBrowserProfile(
       }
       const parsed = fileSchema.safeParse(JSON.parse(text) as unknown)
       if (!parsed.success) return
+      for (const [site, browser] of parsed.data.browsers ?? []) {
+        const url = URL.parse(site)
+        if (url && url.origin === site && ['http:', 'https:'].includes(url.protocol)) browsers.set(site, browser)
+      }
       proxy = normalizeProxy(parsed.data.proxy, [])
       history = sanitizeEntries(parsed.data.history, MAX_HISTORY)
       bookmarks = sanitizeEntries(parsed.data.bookmarks, MAX_BOOKMARKS)
@@ -445,6 +453,7 @@ export function createBrowserProfile(
     const hasPaths = Object.keys(storedPaths).length > 0
     const document = fileSchema.parse({
       version: 1,
+      ...(browsers.size && { browsers: [...browsers] }),
       proxy: proxySnapshot(proxy),
       history,
       bookmarks,
@@ -617,6 +626,31 @@ export function createBrowserProfile(
       if (history.length > MAX_HISTORY) history.length = MAX_HISTORY
     }
     scheduleSave()
+  }
+
+  function importHistory(entries: Array<{ url: string; title: string; at: number }>): { library: BrowserLibrary; count: number } {
+    if (disposed) return { library: snapshot(), count: 0 }
+    const merged = new Map<string, LibraryEntry>()
+    for (const entry of history) merged.set(entry.url, entry)
+    const nowMs = Date.now()
+    const changed = new Set<string>()
+    for (const entry of entries.slice(0, 500)) {
+      const url = safeEntryUrl(entry.url, origin)
+      if (!url) continue
+      const at = Number.isFinite(entry.at) ? Math.max(0, Math.min(nowMs, Math.round(entry.at))) : nowMs
+      const title = sanitizeTitle(entry.title)
+      const existing = merged.get(url)
+      if (!existing || at > existing.at) {
+        merged.set(url, { url, title: title || existing?.title || '', at })
+        changed.add(url)
+      } else if (!existing.title && title) {
+        merged.set(url, { ...existing, title })
+        changed.add(url)
+      }
+    }
+    history = [...merged.values()].sort((a, b) => b.at - a.at).slice(0, MAX_HISTORY)
+    flushSave()
+    return { library: snapshot(), count: changed.size }
   }
 
   function forget(pageId: string) {
@@ -1056,11 +1090,20 @@ export function createBrowserProfile(
 
   load()
   return {
+    preferredBrowser: (site: string) => browsers.get(site),
+    rememberBrowser(site: string, id?: ExternalBrowserId) {
+      if (disposed) return
+      browsers.delete(site)
+      if (id) browsers.set(site, id)
+      if (browsers.size > 100) browsers.delete(browsers.keys().next().value!)
+      flushSaveQuiet()
+    },
     attach,
     ready,
     restored,
     restoredProfileId,
     record,
+    importHistory,
     forget,
     forgetProfile,
     command,

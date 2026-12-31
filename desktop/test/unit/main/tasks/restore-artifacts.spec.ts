@@ -192,3 +192,28 @@ it.runIf(localToolsAvailable)('promotes an inspected image without duplicating t
   const reopened = f.open()
   expect((await reopened.manager.executionImage(f.taskId, ids[0], 'original')).dataUrl).toContain(png)
 })
+
+it.runIf(localToolsAvailable)('retains browser evidence when the temporary project copy is cleaned up', async () => {
+  const f = fixture()
+  const path = `best-page-${randomUUID()}.png`
+  f.run.mockImplementationOnce(async turn => {
+    turn.bind(f.thread)
+    writeFileSync(join(turn.root, path), Buffer.from(png, 'base64'))
+    turn.fileEdit?.({ id: 'browser-' + randomUUID(), phase: 'done', path })
+    turn.recordImages?.([image])
+    turn.emit('answer', '已在浏览器验证通过。')
+  })
+  const one = f.open()
+  await one.start()
+  const task = (await one.snapshot()).tasks[0]
+  expect(task.imageOutputs).toEqual([path])
+  const [id] = task.events.flatMap(event => event.executionImageIds ?? [])
+  expect(task.partMessages?.flatMap(message => message.parts.map(part => part.type)))
+    .toEqual(['markdown', 'image', 'markdown'])
+  expect(await one.manager.taskImages(f.taskId)).toEqual([])
+  await one.close()
+  rmSync(join(f.root, path))
+  const reopened = f.open()
+  expect(await reopened.manager.taskImages(f.taskId)).toEqual([])
+  expect((await reopened.manager.executionImage(f.taskId, id, 'original')).dataUrl).toContain(png)
+})

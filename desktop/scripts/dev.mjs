@@ -9,7 +9,7 @@ const args = process.argv.slice(2);
 const withApi = args.includes("--with-api");
 const api = new URL("http://127.0.0.1:4310/api/agent/conversations");
 
-// A read-only request verifies the Best API without sending a cookie or
+// A read-only request verifies the Everon API without sending a cookie or
 // rotating a refresh token. Only a refused connection means we can start it.
 async function apiReady() {
   let response;
@@ -26,7 +26,7 @@ async function apiReady() {
     const body = await response.json().catch(() => null);
     if (body?.code === ErrorCode.UNAUTHORIZED) return true;
   }
-  throw new Error(`${api.origin} 未返回预期的 Best API 响应，请检查端口占用或设置 BEST_DESKTOP_API_ORIGIN。`);
+  throw new Error(`${api.origin} 未返回预期的 Everon API 响应，请检查端口占用或设置 BEST_DESKTOP_API_ORIGIN。`);
 }
 
 function dev(name, options = {}, args = []) {
@@ -50,7 +50,7 @@ function stopServer() {
 
 try {
   if (withApi && process.env.BEST_DESKTOP_API_ORIGIN === undefined && !(await apiReady())) {
-    console.log("正在启动本机 Best API，等待服务就绪…");
+    console.log("正在启动本机 Everon API，等待服务就绪…");
     server = dev("server", { detached: !windows, env: { ...process.env, PORT: api.port } });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
       process.once(signal, () => {
@@ -61,7 +61,7 @@ try {
     const deadline = Date.now() + 60_000;
     while (!(await apiReady())) {
       if (server.exitCode !== null || server.signalCode !== null || Date.now() >= deadline) {
-        throw new Error("本机 Best API 启动失败，请检查上方日志、server/.env 和 PostgreSQL。");
+        throw new Error("本机 Everon API 启动失败，请检查上方日志、server/.env 和 PostgreSQL。");
       }
       await wait(300);
     }

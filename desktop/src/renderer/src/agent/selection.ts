@@ -44,6 +44,9 @@ export function steerTarget(
 export function recentProjects(projects: LocalProject[]) {
   return [...projects].sort(
     (a, b) =>
+      Number(!!a.projectless) - Number(!!b.projectless) ||
+      (a.position ?? Infinity) - (b.position ?? Infinity) ||
+      (a.folderPosition ?? 0) - (b.folderPosition ?? 0) ||
       Number(b.favorite) - Number(a.favorite) ||
       b.lastOpenedAt - a.lastOpenedAt,
   );

@@ -1,10 +1,10 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, CircleAlert, CircleStop, Copy, LoaderCircle } from "lucide-react";
+import { Check, CircleAlert, CircleStop, Copy } from "lucide-react";
 import { Bubble, BubbleContent } from "@best/ui/bubble";
 import { Button, IconButton } from "@best/ui/button";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "@best/ui/message";
 import type { ChatMessage } from "@best/contracts";
-import { EveronMark } from "../../brand";
+import { EveronMark, EveronSpinner } from "../../brand";
 import { CopyTextContext } from "../_lib/copy-text";
 import { Reply } from "./markdown";
 import { fileIcon } from "./file-library/file-kind";
@@ -108,12 +108,19 @@ export function ReplyBody({
   return <Reply className={styles.reply} content={content} status={status} allowLinks={allowLinks} />;
 }
 
-// A step can finish while the turn is still running. Keep this outside
-// collapsible details and after the last message part.
-export function ReplyProgress() {
+// Text deltas are progress in their own right. Only show the waiting indicator
+// after a quiet interval, without scheduling a re-render for every token.
+export function ReplyProgress({ streamingText }: { streamingText?: string }) {
+  const [quietText, setQuietText] = useState<string>();
+  useEffect(() => {
+    if (!streamingText) return;
+    const timer = window.setTimeout(() => setQuietText(streamingText), 1200);
+    return () => window.clearTimeout(timer);
+  }, [streamingText]);
+  if (streamingText && streamingText !== quietText) return null;
   return (
     <div className={styles.replyProgress} role="status" data-reply-progress="">
-      <LoaderCircle aria-hidden />
+      <EveronSpinner />
       处理中…
     </div>
   );
@@ -125,6 +132,7 @@ export function CloudReply({
   skill,
   generating,
   activity,
+  streamingText,
   children,
   retry,
   actions,
@@ -134,6 +142,7 @@ export function CloudReply({
   skill?: string;
   generating: boolean;
   activity?: string;
+  streamingText?: string;
   children: ReactNode;
   retry?: ReactNode;
   actions?: ReactNode;
@@ -159,7 +168,7 @@ export function CloudReply({
           </ChatReplyMeta>
         )}
         {children}
-        {status === "generating" && generating && !activity && <ReplyProgress />}
+        {status === "generating" && generating && !activity && <ReplyProgress streamingText={streamingText} />}
         {(status === "failed" || status === "stopped") && (
           <div className={styles.state} role="status" data-failed={status === "failed"}>
             {status === "failed"

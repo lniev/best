@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   PanelRight,
+  MessageCircleQuestion,
   ShieldQuestion,
   ArrowRight,
   SquareTerminal,
@@ -52,7 +53,12 @@ import {
   removeTools,
   pruneGroups,
   reorderTools,
+  browserWindowEvent,
+  dockMenuIntent,
   sideTab,
+  type BrowserTab,
+  type BrowserWindowEvent,
+  type DockMenuRequest,
   type ToolTab,
   type ToolGroup,
   type ToolKind,
@@ -194,7 +200,7 @@ export function Workbench({
   const focused =
     current.kind === "local"
       ? project
-      : snapshot.projects.find((p) => p.id === linkedProject);
+      : snapshot.projects.find((p) => !p.projectless && p.id === linkedProject);
   const scope = focused?.id ?? cloudScope;
   const [groups, setGroups] = useState(() => restoreGroups(snapshot));
   const [chats, setChats] = useState<Tab[]>([current]);
@@ -207,6 +213,9 @@ export function Workbench({
   const [commitMessages, setMessages] = useState<Record<string, string>>({});
   const [versions, setVersions] = useState<Record<string, number>>({});
   const [dragging, setDragging] = useState<string>();
+  const [incoming, setIncoming] = useState<BrowserWindowEvent>();
+  const [dockMenu, setDockMenu] = useState<DockMenuRequest>();
+  const detaching = useRef(new Set<string>());
   const [height, setHeight] = useState(snapshot.layout?.height ?? 224);
   const [sessions, setSessions] = useState<string[]>([]);
   const [running, setRunning] = useState<string[]>([]);
@@ -242,6 +251,8 @@ export function Workbench({
     chooseProject(undefined);
   const group = groups[scope] ?? emptyGroup;
   const right = group.open && group.tabs.length > 0;
+  // Also reset when the last tab disappears through an Agent or window event.
+  if (!right && maximized) maximize(false);
   const narrow = frameWidth > 0 && frameWidth < 680;
   const full = right && (maximized || narrow);
   const ratio = group.ratio / 1000;
@@ -250,6 +261,8 @@ export function Workbench({
     : Math.max(310, Math.min(frameWidth - 342, Math.round(frameWidth * ratio)));
   const selected = group.tabs.find((t) => t.id === group.active);
   const paired = group.tabs.find((t) => t.id === group.split);
+  const splitDrag = dragging && group.tabs.length > 1 &&
+    group.tabs.some((tab) => tab.id === dragging && tab.kind !== "browser");
   const dual = right && !!paired && size >= 580;
   const documentTab =
     selected?.kind === "preview"
@@ -473,7 +486,6 @@ export function Workbench({
   }
   function closeSide() {
     update(scope, (g) => ({ ...g, open: false }));
-    maximize(false);
     // In full-width mode the chat caption is hidden until the next render.
     if (full) requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
     else toggle.current?.focus({ preventScroll: true });
@@ -827,6 +839,75 @@ export function Workbench({
   useLayoutEffect(() => {
     void bridge.browser({ op:"browserScope",scope }).catch(()=>{});
   },[scope,bridge]);
+  // A detached page still belongs to its original tool group. Keep listening
+  // even if the last tab left the strip or another project became active.
+  const canShowDockMenu =
+    !blocked && !confirmation && !chooser && !dragging &&
+    (current.kind === "local" ? localSummary : !focused || focused.authorized);
+  const intent = dockMenu && canShowDockMenu
+    ? dockMenuIntent(dockMenu, { userId: snapshot.userId, chatKey: activeKey, scope, group })
+    : undefined;
+  if (dockMenu && !intent) setDockMenu(undefined);
+  const onWindowEvent = useStableAction((event: BrowserWindowEvent) => {
+    const { op, projectId, pageId } = event;
+    if (op === "settings") {
+      openBrowserSettings?.();
+      return;
+    }
+    if (op === "dragStart") {
+      setIncoming(event);
+      return;
+    }
+    setIncoming((held) => held?.pageId === pageId ? undefined : held);
+    if (op === "dragEnd") return;
+    const owner = snapshot.projects.find((item) => item.id === projectId);
+    if (op === "dock" && projectId !== cloudScope && !owner) {
+      warn("原项目已移除，无法接回网页标签。");
+      return;
+    }
+    setGroups((old) => browserWindowEvent(old, event));
+    if (op === "dock") {
+      if (scope !== projectId) {
+        const name = owner?.workspaceName || owner?.alias || owner?.name || "Everon Cloud";
+        const guide = event.intent ? "请切换到该工作区，从网页的「更多」菜单继续。" : "";
+        warn("网页标签已接回「" + name + "」的工具区。" + guide);
+      } else if (event.intent && !canShowDockMenu) {
+        warn("网页已接回。请在当前聊天可用后，从网页的「更多」菜单继续。");
+      } else {
+        warn("");
+        setDockMenu(event.intent && {
+          pageId, projectId, intent: event.intent, userId: snapshot.userId, chatKey: activeKey,
+        });
+      }
+    } else {
+      // Unlike close(), this never adds an entry to reopenLast().
+      delete urlScopes.current[pageId];
+      delete lastUrls.current[pageId];
+    }
+  });
+  useLayoutEffect(() => bridge.onBrowser(({ tabWindow }) => {
+    if (tabWindow) onWindowEvent(tabWindow);
+  }), [bridge, onWindowEvent]);
+
+  async function detachBrowser(tab: BrowserTab, fromDrag?: true) {
+    if (blocked || confirmation || chooser || detaching.current.has(tab.id) ||
+        !group.tabs.some((item) => item.kind === "browser" && item.id === tab.id)) return;
+    detaching.current.add(tab.id);
+    try {
+      const state = await bridge.browser({
+        op: "detachTab", pageId: tab.id,
+        ...(tab.projectId && { projectId: tab.projectId }),
+        ...(fromDrag && { fromDrag }),
+      });
+      // Only Main's detached event removes the tab. A refusal leaves it live.
+      if (state.error) warn(state.error);
+    } catch {
+      warn("无法将网页标签移至新窗口，请稍后重试。");
+    } finally {
+      detaching.current.delete(tab.id);
+    }
+  }
+
   useLayoutEffect(() => bridge.onBrowser(({ agentTab }) => {
     if (!agentTab || !active || (scope!==cloudScope && !focused?.authorized) || scope !== agentTab.projectId ||
         confirmation || chooser || retiring) return;
@@ -1004,6 +1085,10 @@ export function Workbench({
     );
   }
   async function createTerminal(projectId: string, replace?: string) {
+    if (snapshot.projects.some(p => p.id === projectId && p.projectless)) {
+      warn("请先选择项目文件夹再打开终端");
+      return;
+    }
     if (blocked || launching.current) return;
     const owner = snapshot.projects.find((p) => p.id === projectId);
     if (!owner) return;
@@ -1208,7 +1293,6 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
         delete urlScopes.current[tab.id];
         delete lastUrls.current[tab.id];
       }
-      if (group.tabs.length === items.length) maximize(false);
     } catch {
       warn("终端停止失败，请核对状态后重试。");
     } finally {
@@ -1425,6 +1509,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
       revealTool(id, { kind: chooser, id: crypto.randomUUID(), projectId: id });
   }
   async function toggleTerminal() {
+    if (focused?.projectless) return;
     if (!focused && current.kind === "cloud") {
       chooseProject("bottom");
       return;
@@ -1548,16 +1633,18 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
   const approval = active
     ? approvalLocation(snapshot, current, group, full)
     : undefined;
+  const waitingForAnswer = !!approval?.request.questions;
+  const RequestIcon = waitingForAnswer ? MessageCircleQuestion : ShieldQuestion;
   const approvalHint = approval && !approval.visible && (
     <Button variant="ghost" size="sm"
       type="button"
       className={styles.approvalHint}
-      aria-label="前往待确认的会话"
+      aria-label={waitingForAnswer ? "前往待回答的会话" : "前往待确认的会话"}
       onClick={() => void showTask(approval.task)}
       disabled={blocked}
     >
-      <ShieldQuestion size={16} aria-hidden />
-      <span>{approval.side ? "侧边聊天待确认" : "会话待确认"}</span>
+      <RequestIcon size={16} aria-hidden />
+      <span>{approval.side ? "侧边聊天" : "会话"}{waitingForAnswer ? "待回答" : "待确认"}</span>
       <bdi>{display(approval.request.source)}</bdi>
       <span>前往</span>
       <ArrowRight size={14} aria-hidden />
@@ -1578,6 +1665,12 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
         data-open={right}
         data-full={full}
       >
+      {active && incoming && (
+        <div className={styles.dockHint} role="status">
+          <PanelRight size={15} aria-hidden />
+          {incoming.projectId === scope ? "松开鼠标，接回网页标签" : "松开鼠标，接回原工作区"}
+        </div>
+      )}
       <div className={styles.center} hidden={full}>
         <header className={styles.chatBar}>
           <div className={styles.titleGroup}>
@@ -1644,7 +1737,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               <ProjectTools
                 frame={frame}
                 snapshot={snapshot}
-                project={current.kind === "local" ? focused : undefined}
+                project={current.kind === "local" && !focused?.projectless ? focused : undefined}
                 bridge={bridge}
                 blocked={blocked}
                 dirty={
@@ -1668,8 +1761,8 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               type="button"
               aria-pressed={terminal}
               aria-label="切换内置终端"
-              title={"终端 · " + toolTitle}
-              disabled={blocked}
+              title={focused?.projectless ? "请先选择项目文件夹再打开终端" : "终端 · " + toolTitle}
+              disabled={blocked || focused?.projectless}
               onClick={toggleTerminal}
             >
               <SquareTerminal aria-hidden />
@@ -1796,6 +1889,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
             dirty={dirty}
             select={select}
             close={(t) => void close([t.id])}
+            detach={detachBrowser}
             closeOthers={(t) =>
               void close(
                 group.tabs
@@ -1824,9 +1918,10 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
           data-dual={dual}
           data-stacked={!!paired && !dual}
         >
-          {dragging && group.tabs.length > 1 && (
+          {splitDrag && (
             <div
               className={styles.splitTarget}
+              data-split-target={dragging}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(event) => {
                 event.preventDefault();
@@ -1884,6 +1979,8 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                       shown && active && !confirmation && !dragging && !chooser
                     }
                     primary={tab.id === group.active}
+                    dockIntent={tab.id === dockMenu?.pageId ? intent : undefined}
+                    onDockIntentHandled={() => setDockMenu((held) => held === dockMenu ? undefined : held)}
                     bridge={bridge}
                     current={current}
                     snapshot={snapshot}
@@ -1963,7 +2060,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
             </>
           }
         >
-          {snapshot.projects.map((p) => (
+          {snapshot.projects.filter(p => !p.projectless).map((p) => (
             <Button
               key={p.id}
               className={styles.toolProject}

@@ -33,6 +33,8 @@ type Props = {
   actions?: ReactNode;
   children?: ReactNode;
   density?: "compact" | "inherit";
+  /** Hosts that already render their own toolbar can hide the editor header. */
+  showHeader?: boolean;
 };
 
 const wrapping = new Compartment();
@@ -60,7 +62,7 @@ function cursor(state: EditorState) {
 // bound to a project, account or React mount inside a retained EditorState.
 export function CodeEditor({
   path, buffer, autoFocus = false, dirty, saving, blocked, onUpdate, onSave, onQuote,
-  quoteLimit = 32768, reveal, actions, children, density = "compact",
+  quoteLimit = 32768, reveal, actions, children, density = "compact", showHeader = true,
 }: Props) {
   const target = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -154,30 +156,32 @@ export function CodeEditor({
         }
       }}
     >
-      <ToolToolbar density={density} className={styles.header} actions={
-        <>
-          <IconButton type="button" title="查找 (⌘F / Ctrl+F)" aria-label="查找代码"
-            onClick={() => { if (editor.current) openSearchPanel(editor.current); }}>
-            <Search aria-hidden />
-          </IconButton>
-          <IconButton type="button" title="自动换行" aria-label="自动换行" aria-pressed={!!selection?.wrapped}
-            onClick={() => editor.current?.dispatch({
-              effects: wrapping.reconfigure(selection?.wrapped ? [] : [EditorView.lineWrapping]),
-            })}>
-            <WrapText aria-hidden />
-          </IconButton>
-          {actions}
-          {onSave && !readOnly && (
-            <Button type="button" title="保存文件 (⌘S / Ctrl+S)" aria-label="保存"
-              disabled={!canSave} loading={saving} onClick={onSave}>
-              <Save aria-hidden /><span className={styles.saveText}>保存</span>
-            </Button>
-          )}
-        </>
-      }>
-        <FileCode2 className={styles.file} aria-hidden />
-        <bdi title={path}>{path}</bdi>
-      </ToolToolbar>
+      {showHeader && (
+        <ToolToolbar density={density} className={styles.header} actions={
+          <>
+            <IconButton type="button" title="查找 (⌘F / Ctrl+F)" aria-label="查找代码"
+              onClick={() => { if (editor.current) openSearchPanel(editor.current); }}>
+              <Search aria-hidden />
+            </IconButton>
+            <IconButton type="button" title="自动换行" aria-label="自动换行" aria-pressed={!!selection?.wrapped}
+              onClick={() => editor.current?.dispatch({
+                effects: wrapping.reconfigure(selection?.wrapped ? [] : [EditorView.lineWrapping]),
+              })}>
+              <WrapText aria-hidden />
+            </IconButton>
+            {actions}
+            {onSave && !readOnly && (
+              <Button type="button" title="保存文件 (⌘S / Ctrl+S)" aria-label="保存"
+                disabled={!canSave} loading={saving} onClick={onSave}>
+                <Save aria-hidden /><span className={styles.saveText}>保存</span>
+              </Button>
+            )}
+          </>
+        }>
+          <FileCode2 className={styles.file} aria-hidden />
+          <bdi title={path}>{path}</bdi>
+        </ToolToolbar>
+      )}
       {children}
       <div className={styles.mount} ref={target} />
       <footer className={styles.footer} data-density={density === "inherit" ? undefined : density}>

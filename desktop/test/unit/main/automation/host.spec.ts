@@ -149,7 +149,7 @@ local(
     await manager.stop()
     const restored = open()
     const answer = await execute(restored)
-    const fileName = 'Best-' + lease.id + '.md'
+    const fileName = 'Everon-' + lease.id + '.md'
     expect(answer).toEqual({
       op: 'execute',
       output: {
@@ -196,7 +196,7 @@ local('a symlinked project docs directory cannot redirect an archive outside the
   await allow()
   symlinkSync(profile, join(root, 'docs'))
   await expect(execute()).rejects.toThrow('写入项目')
-  expect(existsSync(join(profile, 'Best-' + lease.id + '.md'))).toBe(false)
+  expect(existsSync(join(profile, 'Everon-' + lease.id + '.md'))).toBe(false)
 })
 
 it('only attaches generic knowledge cards on explicit opt-in and gives due concepts precedence', () => {

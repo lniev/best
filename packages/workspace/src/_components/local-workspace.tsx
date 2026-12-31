@@ -11,7 +11,7 @@ import {
 import { Button } from "@best/ui/button";
 import { useAppearance } from "../_hooks/use-appearance";
 import { useExtensionSlots, type AgentChatSlots } from "../session";
-import { EveronLogo } from "../brand";
+import { DesktopCaption } from "./desktop-caption";
 import {
   ConversationHeading,
   ConversationSidebar,
@@ -53,16 +53,10 @@ function LocalConversation({
   const field = useRef<HTMLInputElement>(null);
   const history = useRef<HTMLElement>(null);
   const heading = useRef<HTMLDivElement>(null);
-  const open = useRef<HTMLButtonElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
 
   function changeSearch(value: string) {
     search(value);
     history.current?.scrollTo(0, 0);
-  }
-  function toggleSidebar() {
-    collapse(!collapsed);
-    requestAnimationFrame(() => (collapsed ? close : open).current?.focus());
   }
   function newChat() {
     collapse(false);
@@ -91,9 +85,8 @@ function LocalConversation({
         compact={collapsed}
         title={title}
         newTitle={slots.newLabel}
+        newDisabled={slots.newDisabled}
         headingRef={heading}
-        openRef={open}
-        onExpand={toggleSidebar}
         onNew={newChat}
       />
     </div>
@@ -102,13 +95,13 @@ function LocalConversation({
   return (
     <div className={chat.chat} data-desktop data-light={light} data-compact={collapsed} data-unified
       style={{ "--history-width": sidebar.width + "px" } as CSSProperties}>
+      <DesktopCaption sidebar={{ collapsed, toggle: () => collapse(!collapsed) }} />
       <ConversationSidebar
         hidden={collapsed}
-        caption={slots.picker}
+        picker={slots.picker}
         density="compact"
-        collapseRef={close}
-        onCollapse={toggleSidebar}
         newTitle={slots.newLabel}
+        newDisabled={slots.newDisabled}
         onNew={newChat}
         temporaryTitle="登录后使用临时聊天"
         onTemporary={onLogin}
@@ -184,12 +177,7 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
         </div>
         {inSettings && (
           <div className={styles.panel + " " + styles.settingsPanel}>
-            <div className={styles.caption}>
-              <div className={styles.captionRow}>
-                <span className={styles.desktopBrand}><EveronLogo /></span>
-                设置
-              </div>
-            </div>
+            <DesktopCaption>设置</DesktopCaption>
             <SettingsLayout
               light={appearance.light}
               section={section}
@@ -216,6 +204,7 @@ export function LocalWorkspace({ userId, onLogin }: Props) {
     <div className={styles.workspace} data-ev-workspace="" data-light={appearance.light} data-caption={platform}>
       <WorkspaceRail
         ref={rail}
+        desktop
         current={inSettings ? undefined : "chat"}
         guest
         pending={pending}

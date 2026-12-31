@@ -34,6 +34,24 @@ async function refusalFixture() {
   return { client, request, blocked, dispose, snapshot };
 }
 
+it("rejects stale answers and never interchanges approvals with answers", async () => {
+  const { client, request, snapshot, dispose } = await refusalFixture();
+  const submit = { op: "answerQuestions" as const, approvalId: "live", answers: [{ selected: [1] }] };
+  const decision = { op: "decide", approvalId: "live", choice: "once" } as const;
+  snapshot.approval = { id: "live", taskId: "old", title: "执行命令", source: "Claude Code", detail: "" };
+  await client.send(submit);
+  snapshot.approval.questions = [{
+    header: "范围", question: "要保留吗？", multiSelect: false,
+    options: [{ label: "保留", description: "" }, { label: "精简", description: "" }],
+  }];
+  await client.send(decision);
+  await client.send({ ...submit, approvalId: "previous" });
+  expect(request).toHaveBeenCalledTimes(1);
+  await client.send(submit);
+  expect(request.mock.calls[1][0]).toEqual(submit);
+  dispose();
+});
+
 it.each(["busy", "closing"] as const)("routes a confirmed %s refusal to the sending composer only", async (state) => {
   const { client, request, blocked, dispose, snapshot } = await refusalFixture();
   const prefix = state === "busy" ? "Error: " : "";
@@ -80,6 +98,34 @@ it("does not pass a late preflight refusal to a disposed session", async () => {
   await result;
   expect(blocked).not.toHaveBeenCalled();
   expect(client.snapshot()).toEqual({});
+});
+
+it("retries a locked initial read, then stops after success or disposal", async () => {
+  vi.useFakeTimers();
+  try {
+    const state = { userId: 7, revision: 3, agents: [], projects: [], tasks: [] };
+    const request = vi.fn()
+      .mockRejectedValueOnce(new Error("EVERON_HISTORY_BUSY"))
+      .mockResolvedValueOnce(state)
+      .mockRejectedValueOnce(new Error("EVERON_HISTORY_BUSY"));
+    const client = createAgentClient({
+      request, onChange: () => () => {},
+    } as unknown as LocalAgentBridge, 7, () => true);
+    const dispose = client.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.snapshot().error).toContain("另一个 Everon");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(client.snapshot().snapshot).toEqual(state);
+    expect(request).toHaveBeenCalledTimes(2);
+    dispose();
+    const stop = client.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(1);
+    stop();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ op: "snapshot" }]));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("retains only display labels across background snapshots, scoped to each Agent and session", async () => {

@@ -20,6 +20,19 @@
 .error {
   color: var(--ev-danger);
 }
+.history [draggable="true"] {
+  cursor: grab;
+}
+.history [data-project-drop="before"] {
+  box-shadow: inset 0 2px var(--ev-success);
+}
+.history [data-project-drop="after"] {
+  box-shadow: inset 0 -2px var(--ev-success);
+}
+.history [data-project-drop="inside"] {
+  background: color-mix(in srgb, var(--ev-success) 13%, var(--ev-surface-field));
+  box-shadow: inset 0 0 0 1px var(--ev-success);
+}
 .history button svg[aria-label="只读"] {
   color: var(--ev-text-muted);
   width: 12px;
@@ -36,6 +49,11 @@
 }
 .tree[data-selected="true"] [data-sidebar-row="workspace"] {
   color: var(--ev-text-primary);
+}
+.primary {
+  flex: none;
+  font: var(--ev-type-caption);
+  color: var(--ev-text-muted);
 }
 .flat,
 .children {
@@ -203,4 +221,5 @@
   .nested[data-depth="2"] { padding-inline-start: var(--ev-space-4); }
   .guide { inset-inline-start: var(--ev-space-1); }
   .nested[data-depth="2"] .guide { inset-inline-start: var(--ev-space-3); }
+  .primary { display: none; }
 }

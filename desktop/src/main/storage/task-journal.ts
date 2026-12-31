@@ -38,13 +38,78 @@ function handleKey(conversationId: string, agentId: LocalTask['agentId']) {
 const sharedNotice = '本轮与其他任务并行修改同一目录，差异可能包含其他任务的改动，仅供查看。'
 const turnIdSchema = z.uuid()
 
+// Every category may use the shared space, but tool logs must not consume
+// the answer, completion or failure slots. Never rewrite a published event.
+function budget() {
+  const reserves = {
+    tool: { chars: 0, rows: 0 },
+    answer: { chars: 65536, rows: 64 },
+    steer: { chars: 8192, rows: 4 },
+    result: { chars: 16384, rows: 64 },
+    notice: { chars: 2048, rows: 8 },
+    compact: { chars: 2048, rows: 1 },
+    error: { chars: 2048, rows: 1 },
+  }
+  let chars = 196608, rows = 2050
+  for (const reserved of Object.values(reserves)) {
+    chars -= reserved.chars
+    rows -= reserved.rows
+  }
+  return { chars, rows, reserves }
+}
+
+type Budget = ReturnType<typeof budget>
+type Category = keyof Budget['reserves']
+
+function category(kind: AgentEventKind, value: string, activity?: AgentActivity): Category {
+  if (kind === 'answer' || kind === 'steer') return kind
+  if (kind === 'error') return 'error'
+  if (kind === 'compact' && completedCompaction(value, activity)) return 'compact'
+  if ((kind === 'progress' || kind === 'file') && activity &&
+    activity.state !== 'pending' && activity.state !== 'running') return 'result'
+  return 'tool'
+}
+
+function consume(size: Budget, bucket: Category, length: number, rows: number) {
+  const reserved = size.reserves[bucket]
+  size.chars -= Math.max(0, length - reserved.chars)
+  size.rows -= Math.max(0, rows - reserved.rows)
+  reserved.chars = Math.max(0, reserved.chars - length)
+  reserved.rows = Math.max(0, reserved.rows - rows)
+}
+
+function remaining(task: LocalTask) {
+  const size = budget()
+  for (const { kind, text, activity } of task.events)
+    consume(size, category(kind, text, activity), text.length, 1)
+  // Older journals could already fill the entire shared allowance with
+  // output. Give back only physically available space, prioritising errors.
+  for (const reserve of Object.values(size.reserves)) {
+    if (size.chars >= 0 && size.rows >= 0) break
+    const chars = Math.min(Math.max(0, -size.chars), reserve.chars)
+    const rows = Math.min(Math.max(0, -size.rows), reserve.rows)
+    reserve.chars -= chars
+    reserve.rows -= rows
+    size.chars += chars
+    size.rows += rows
+  }
+  return size
+}
+
+const truncated = '\n[输出已截断]'
+function bounded(value: string, limit: number) {
+  if (value.length <= limit) return value
+  const suffix = limit < truncated.length ? '…' : truncated
+  return value.slice(0, limit - suffix.length).replace(/[\uD800-\uDBFF]$/, '…') + suffix
+}
+
 export class TaskJournal {
   readonly memories: TurnMemories
   readonly tasks = new Map<string, LocalTask>()
   private readonly native = new Map<string, StoredHandle>()
   private readonly changes = new Map<string, { revision: FileRevision; row: LocalTask['changes'][number] }>()
   private retainedChars = 0
-  private readonly sizes = new WeakMap<LocalTask, number>()
+  private readonly sizes = new WeakMap<LocalTask, Budget>()
   private readonly subagentChars = new WeakMap<LocalTask, number>()
   private readonly sharedTurns = new WeakSet<LocalTask>()
 
@@ -52,10 +117,6 @@ export class TaskJournal {
     this.memories = new TurnMemories(saved?.turnMemories)
     for (const task of saved?.tasks ?? []) {
       this.tasks.set(task.id, task)
-      this.sizes.set(
-        task,
-        task.events.reduce((n, e) => n + e.text.length, 0),
-      )
       for (const change of task.changes) change.canUndo = false
       delete task.resumeIssue
       delete task.steerable
@@ -126,9 +187,10 @@ export class TaskJournal {
     }
   }
 
-  // Text append follows Orca's from-offset logic
-  // (desktop/third-party/orca-LICENSE.txt and agent-session-text-append.ts):
-  // a growing row sends only the appended slice with `from` at the held length.
+  appendNotice(task: LocalTask, message: string) {
+    return this.writeEvent(task, 'error', message, 'notice')
+  }
+
   append(
     task: LocalTask,
     kind: AgentEventKind,
@@ -136,36 +198,35 @@ export class TaskJournal {
     activity?: AgentActivity,
     executionImageIds?: readonly string[],
   ): LocalStreamChange | undefined {
+    return this.writeEvent(task, kind, value, category(kind, value, activity), activity, executionImageIds)
+  }
+
+  // Text append follows Orca's from-offset logic
+  // (desktop/third-party/orca-LICENSE.txt and agent-session-text-append.ts):
+  // a growing row sends only the appended slice with `from` at the held length.
+  private writeEvent(
+    task: LocalTask,
+    kind: AgentEventKind,
+    value: string,
+    bucket: Category,
+    activity?: AgentActivity,
+    executionImageIds?: readonly string[],
+  ): LocalStreamChange | undefined {
     if (!value) return
-    const used = this.sizes.get(task) ?? 0
-    const room = 196608 - used
-    // Keep one bounded compaction boundary even if tool output filled the
-    // journal. The last slot in the 2050-event storage limit remains for errors.
-    const boundary = kind === 'compact' && completedCompaction(value, activity) &&
-      task.events.length < 2049 && !task.events.some(e => e.kind === kind && completedCompaction(e.text, e.activity))
-    if (kind !== 'error' && !boundary && (task.events.length >= 2048 || room <= 0)) return
-    delete task.partMessages
+    const size = this.sizes.get(task) ?? remaining(task)
+    this.sizes.set(task, size)
+    // Repeated completion frames must not replace a richer token report
+    // or consume a second reserved boundary once the shared budget is gone.
+    if (bucket === 'compact' && (size.chars <= 0 || size.rows <= 0) &&
+      task.events.some(e => e.kind === 'compact' && completedCompaction(e.text, e.activity))) return
+    const reserved = size.reserves[bucket]
+    const room = size.chars + reserved.chars
+    if (room <= 0) return
+    const short = bucket === 'compact' || bucket === 'error' || bucket === 'notice'
+    const text = bounded(value, Math.min(short ? 2048 : 65536, room))
     const imageIds = executionImageIds?.length ? executionImageIdsSchema.parse(executionImageIds) : undefined
-    const limit = Math.min(65536, room)
-    const text =
-      kind === 'error' || boundary
-        ? value.slice(0, 2048)
-        : value.length <= limit
-          ? value
-          : value.slice(0, Math.max(0, limit - 12)) + '\n[输出已截断]'
-    this.sizes.set(task, used + text.length)
-    if (activity?.subagent) {
-      const usedSubagent = this.subagentChars.get(task) ??
-        task.events.reduce((n, e) => n + (e.activity?.subagent ? JSON.stringify(e.activity.subagent).length : 0), 0)
-      if (usedSubagent + JSON.stringify(activity.subagent).length > 96 * 1024) {
-        const { key, stage } = activity.subagent
-        activity = { ...activity, subagent: stage === undefined ? { key } : { key, stage } }
-      }
-      this.subagentChars.set(task, usedSubagent + JSON.stringify(activity.subagent).length)
-    }
     const last = task.events.at(-1)
-    if (
-      !imageIds &&
+    const extend = !imageIds &&
       (kind === 'answer' || kind === 'output' || kind === 'summary') &&
       !last?.executionImageIds &&
       last?.kind === kind &&
@@ -173,7 +234,21 @@ export class TaskJournal {
       last.activity?.action === activity?.action &&
       last.activity?.state === activity?.state &&
       last.text.length + text.length <= 65536
-    ) {
+    if (!extend && size.rows + reserved.rows <= 0) return
+    consume(size, bucket, text.length, extend ? 0 : 1)
+    delete task.partMessages
+    if (activity?.subagent) {
+      const subagent = { ...activity.subagent, recordedAt: Date.now() }
+      const usedSubagent = this.subagentChars.get(task) ??
+        task.events.reduce((n, e) => n + (e.activity?.subagent ? JSON.stringify(e.activity.subagent).length : 0), 0)
+      const { key, stage, recordedAt } = subagent
+      const saved = usedSubagent + JSON.stringify(subagent).length > 96 * 1024
+        ? { key, recordedAt, ...(stage && { stage }) }
+        : subagent
+      activity = { ...activity, subagent: saved }
+      this.subagentChars.set(task, usedSubagent + JSON.stringify(saved).length)
+    }
+    if (extend) {
       const from = last.text.length
       last.text += text
       return {
@@ -208,6 +283,8 @@ export class TaskJournal {
   bind(conversationId: string, id: string, adapter: HostAdapter) {
     const key = handleKey(conversationId, adapter.info.id)
     const existing = this.native.get(key)
+    ensure(existing || [...this.tasks.values()].some(t =>
+      !t.relocated && t.conversationId === conversationId && t.agentId === adapter.info.id))
     ensure(
       typeof id === 'string' && id.trim() && id.length <= 512 && (!existing || existing.nativeId === id),
       'Agent 返回了不同的会话，已停止',
@@ -235,7 +312,7 @@ export class TaskJournal {
 
   bindCodexTurn(task: LocalTask, turnId: string, rolloutPath?: string) {
     const handle = this.codexHandle(task.conversationId)
-    if (task.agentId !== 'codex' || !handle || this.tasks.get(task.id) !== task ||
+    if (task.relocated || task.agentId !== 'codex' || !handle || this.tasks.get(task.id) !== task ||
         !turnIdSchema.safeParse(turnId).success) return
     const turns = handle.codexTurns ??= {}
     if (turns[task.id] && turns[task.id] !== turnId) return
@@ -245,11 +322,13 @@ export class TaskJournal {
   }
 
   resumeIssue(task: LocalTask, adapter?: HostAdapter) {
-    if (task.agentId === 'best-local') return 'Best Local 已下线，仅可查看历史会话。'
+    if (task.agentId === 'best-local') return 'Everon Local 已下线，仅可查看历史会话。'
     if (!adapter?.info.available) return '原 Agent 当前不可用，仍可查看本机历史。'
     if (adapter.info.id !== task.agentId) return '原 Agent 的启动程序或参数已变化。请恢复原配置或新建会话。'
     const handle = this.native.get(handleKey(task.conversationId, task.agentId))
     if (!handle) {
+      // Moving a conversation deliberately retired this directory's handle.
+      if (task.relocated) return
       // Declining the initial access elevation must leave a usable draft.
       if (task.status === 'cancelled' && task.permission === 'full-access' &&
           !task.events.some(event => event.kind === 'progress')) return
@@ -274,7 +353,7 @@ export class TaskJournal {
 
   previousOptions(task: LocalTask) {
     return [...this.tasks.values()].findLast(row =>
-      row !== task && row.conversationId === task.conversationId && !row.compact &&
+      row !== task && !row.relocated && row.conversationId === task.conversationId && !row.compact &&
       row.agentId === task.agentId && row.projectId === task.projectId &&
       row.events.some(event => event.kind === 'progress'))
   }
@@ -285,6 +364,7 @@ export class TaskJournal {
     return [...this.tasks.values()].findLast(
       (row) =>
         row !== task &&
+        !row.relocated &&
         row.conversationId === task.conversationId &&
         row.agentId === task.agentId &&
         row.projectId === task.projectId &&
@@ -295,8 +375,10 @@ export class TaskJournal {
   }
 
   previous(id: string, agentId?: LocalTask['agentId']) {
+    // A moved turn is context only via the bounded, untrusted handoff.
     return [...this.tasks.values()]
-      .filter((t) => t.conversationId === id && !t.compact && t.status === 'completed' && (!agentId || t.agentId === agentId))
+      .filter((t) => !t.relocated && t.conversationId === id && !t.compact &&
+        t.status === 'completed' && (!agentId || t.agentId === agentId))
       .slice(-5)
       .flatMap(t => conversationText(t).map(m => ({ ...m, content: m.content.slice(0, 16000) })))
       .filter((m) => m.content)
@@ -311,9 +393,14 @@ export class TaskJournal {
     if (task.changes.length) task.changeNotice = sharedNotice
   }
 
+  isShared(task: LocalTask) {
+    return this.sharedTurns.has(task)
+  }
+
   // Only the opaque row id and public patch go to the renderer. Undo is a
   // session-local capability, never reconstructed from a stored patch.
   record(task: LocalTask, path: string, diff: string | null, revision?: FileRevision) {
+    ensure(!task.relocated, '移动前的文件变更仅供查看')
     const existing = task.changes.find((row) => row.path === path)
     const id = existing?.id ?? randomUUID()
     this.release(id)
@@ -356,6 +443,7 @@ export class TaskJournal {
   }
 
   take(task: LocalTask, changeId?: string) {
+    ensure(!task.relocated, '移动前的文件变更仅供查看')
     ensure(['completed', 'failed', 'cancelled', 'interrupted'].includes(task.status), '请等待本轮任务结束')
     ensure(changeId || !task.changeNotice, '本轮变更不完整，请逐个核对文件')
     const rows = task.changes.filter((row) => !row.undone && (!changeId || row.id === changeId))
@@ -398,13 +486,34 @@ export class TaskJournal {
     }
   }
 
+  private releaseChanges(task: LocalTask) {
+    for (const change of task.changes) {
+      this.release(change.id)
+      change.canUndo = false
+    }
+  }
+
   revoke(projectId: string) {
-    for (const task of this.tasks.values()) {
-      if (task.projectId !== projectId) continue
-      for (const change of task.changes) {
-        this.release(change.id)
-        change.canUndo = false
-      }
+    for (const task of this.tasks.values())
+      if (task.projectId === projectId) this.releaseChanges(task)
+  }
+
+  // The manager resolves the entire branch tree, including empty branches.
+  // Validate the complete move before invalidating any directory-bound state.
+  relocate(conversationIds: ReadonlySet<string>, fromProjectId: string, toProjectId: string) {
+    const moving = [...this.tasks.values()].filter(task => conversationIds.has(task.conversationId))
+    ensure(fromProjectId !== toProjectId && moving.every(task =>
+      task.projectId === fromProjectId && task.agentId !== 'best-local'), '会话不属于原项目')
+    ensure(moving.every(task => ['completed', 'failed', 'cancelled', 'interrupted'].includes(task.status)),
+      '请等待会话及其分支中的任务结束后再移动')
+    for (const [key, handle] of this.native)
+      if (conversationIds.has(handle.conversationId)) this.native.delete(key)
+    for (const task of moving) {
+      this.releaseChanges(task)
+      this.memories.relocate(task, toProjectId)
+      task.projectId = toProjectId
+      task.relocated = true
+      delete task.resumeIssue
     }
   }
 

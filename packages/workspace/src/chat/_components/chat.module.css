@@ -31,6 +31,11 @@
   scrollbar-width: thin;
   scrollbar-color: var(--ev-border-default) transparent;
 }
+/* Keep the native overlay thumb, without macOS painting a second rail
+   beside the panel border when the pointer approaches the scrollbar. */
+.chat [data-slot="message-scroller-viewport"] {
+  scrollbar-color: color-mix(in srgb, var(--ev-text-muted) 72%, transparent) transparent;
+}
 .nav {
   --nav-padding: var(--ev-space-3);
   position: relative;
@@ -77,12 +82,63 @@
   gap: var(--ev-space-2);
   font: var(--ev-type-control);
 }
-.navItems .newChat {
+.navItems > .newChat {
   background: var(--ev-surface-field);
   border-color: var(--ev-border-strong);
 }
-.navItems .newChat:hover {
+.navItems > .newChat:hover {
   background: var(--ev-surface-hover);
+}
+.newGroup {
+  container: new-chat / inline-size;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border: 1px solid var(--ev-border-strong);
+  border-radius: var(--ev-radius-control);
+  background: var(--ev-surface-field);
+}
+.newGroup > button {
+  min-width: 0;
+  min-height: 30px;
+  border: 0;
+  color: var(--ev-text-primary);
+  white-space: nowrap;
+}
+.navItems .newGroup .newChat {
+  flex: 1 0 auto;
+  min-height: 30px;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.newGroup > button + button {
+  position: relative;
+  flex: 0 1 auto;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  font-weight: 400;
+}
+.newGroup > button + button::before {
+  content: "";
+  position: absolute;
+  inset: var(--ev-space-2) auto var(--ev-space-2) 0;
+  width: 1px;
+  background: var(--ev-border-default);
+}
+.newGroup > button:focus-visible {
+  outline-offset: -2px;
+}
+@container new-chat (width < 212px) {
+  .newGroup .newChat span { display: none; }
+  .navItems .newGroup .newChat {
+    justify-content: center;
+    min-width: 32px;
+    padding-inline: var(--ev-space-1);
+  }
+  .newGroup > button + button {
+    flex: 1 1 auto;
+    padding-inline: var(--ev-space-1);
+  }
 }
 .navItem[aria-current="page"] {
   color: var(--ev-text-primary);
@@ -238,52 +294,29 @@
 .heading + .icon {
   margin-left: auto;
 }
-/* The rail is owned by Workspace. The conversation and tools have their own
-   title bars in the same row as the project picker. */
+/* Chat, resources and full-width tools share the same leading inset when
+   the persistent caption extends into the main column. */
 .chat[data-desktop] {
   --railwidth: var(--history-width, 252px);
-  --leading-controls: max(0px, var(--caption-left, 0px) - 52px);
+  --leading-controls: 0px;
   display: grid;
   grid-template: ". history main" minmax(0, 1fr) / 52px var(--railwidth) minmax(
       0,
       1fr
     );
 }
-.chat[data-desktop]::before {
-  content: "";
-  grid-area: 1 / 1;
-  height: var(--caption-height, 44px);
-  background: var(--ev-surface-rail);
-}
 .chat[data-desktop][data-compact="true"] {
   --railwidth: 0px;
+  --leading-controls: max(0px, var(--collapsed-caption-width) - 52px);
 }
 .chat[data-desktop] .nav {
   position: relative;
   grid-area: history;
   min-width: 0;
   width: auto;
+  margin-top: var(--caption-height);
+  height: auto;
 }
-.captionSide {
-  position: relative;
-  display: flex;
-  flex: 0 0 var(--caption-height, 44px);
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-inline: calc(-1 * var(--nav-padding));
-  padding: 0 var(--ev-space-2) 0 calc(var(--leading-controls) + var(--nav-padding));
-  -webkit-app-region: drag;
-  user-select: none;
-}
-.captionSide::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--leading-controls);
-  -webkit-app-region: no-drag;
-}
-.captionSide :is(button, input, [role="dialog"]),
 .desktopHeading button,
 .chat[data-desktop] .positioner,
 .chat[data-desktop] .confirm {
@@ -300,15 +333,11 @@
 .desktopHeading .heading {
   font-size: 13px;
 }
-.desktopHeading .icon,
-.captionSide .icon {
+.desktopHeading .icon {
   width: var(--ev-button-height);
   height: var(--ev-button-height);
   margin: 0;
   border-radius: var(--ev-radius-row);
-}
-.chat[data-compact="true"] .desktopHeading {
-  padding-left: var(--leading-controls);
 }
 .standalone {
   grid-area: main;
@@ -321,7 +350,7 @@
   display: flex;
   flex: none;
   height: var(--caption-height, 44px);
-  padding-inline: 12px var(--caption-right, 0px);
+  padding-inline: calc(var(--ev-space-3) + var(--leading-controls)) var(--caption-right, 0px);
   border-bottom: 1px solid var(--ev-border-default);
   -webkit-app-region: drag;
 }
@@ -334,13 +363,20 @@
   -webkit-app-region: no-drag;
   touch-action: none;
   user-select: none;
+}
+/* Both resize targets stay transparent. Only keyboard navigation shows a grip. */
+.chat [role="separator"][aria-orientation="vertical"]:focus-visible {
   outline: none;
 }
-.divider:is(:hover, :focus-visible, :active)::after {
+.chat [role="separator"][aria-orientation="vertical"]:focus-visible::after {
   content: "";
   position: absolute;
-  inset: 0 2px;
-  background: var(--ev-focus);
+  inset: 0;
+  margin: auto;
+  width: 3px;
+  height: var(--ev-space-8);
+  border-radius: var(--ev-radius-round);
+  background: var(--ev-text-muted);
 }
 .column,
 .log {
@@ -703,17 +739,6 @@
   margin-block-start: calc(var(--ev-space-2) - var(--reply-row-gap, 0px));
   font: var(--ev-type-caption);
   color: var(--ev-text-muted);
-}
-.replyProgress > svg {
-  flex: none;
-  width: var(--ev-icon-size);
-  height: var(--ev-icon-size);
-  color: var(--ev-progress);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .replyProgress > svg {
-    animation: spin 1.25s linear infinite;
-  }
 }
 :is(.answer, .log) > .byline:not(:last-child) {
   margin-bottom: var(--ev-space-2);

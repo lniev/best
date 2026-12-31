@@ -18,9 +18,13 @@ import type {
 } from "@best/desktop-sdk";
 import styles from "./browser-settings.module.css";
 import { BrowserExtensions } from "./browser-extensions";
+import { cookieImportFeedback, refreshFeedback, type CookieConfirmation } from "./cookie-feedback";
+import { CookieImportDialog, CookieSourcePicker, cookieSourceChoices } from "./cookie-import-dialog";
 
 type BrowserLibrary = NonNullable<SidebarBrowserState["library"]>;
 type BrowserProfiles = NonNullable<SidebarBrowserState["browserProfiles"]>;
+type BrowserPasswords = NonNullable<SidebarBrowserState["browserPasswords"]>;
+type BrowserDataResult = NonNullable<SidebarBrowserState["browserDataImportResult"]>;
 type ProxyMode = BrowserLibrary["proxy"]["mode"];
 type ProxyRule = NonNullable<BrowserLibrary["proxy"]["rules"]>[number];
 type ProxyRuleMode = ProxyRule["mode"];
@@ -30,7 +34,7 @@ const ruleModes: { id: ProxyRuleMode; label: string }[] = [
   { id: "direct", label: "直连" },
   { id: "manual", label: "指定代理" },
 ];
-type Pending = "save" | "history" | "site" | "cookies";
+type Pending = "save" | "history" | "site" | "cookies" | "google";
 type Feedback = {
   area: "proxy" | "data";
   ok: boolean;
@@ -198,13 +202,36 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   const [feedback, setFeedback] = useState<Feedback>();
   const [confirmSite, setConfirmSite] = useState(false);
   const [confirmCookies, setConfirmCookies] = useState(false);
+  const [confirmGoogle, setConfirmGoogle] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [cookieImport, setCookieImport] = useState<SidebarBrowserState["cookieImport"]>(undefined);
+  const [cookieDialogOpen, setCookieDialogOpen] = useState(false);
+  const [cookieBusy, setCookieBusy] = useState(false);
+  const [cookieFeedback, setCookieFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cookieKept, setCookieKept] = useState<CookieConfirmation | null>(null);
   const [browserProfiles, setBrowserProfiles] = useState<BrowserProfiles>([]);
   const [browserProfileId, setBrowserProfileId] = useState("default");
   const [newProfileName, setNewProfileName] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmProfile, setConfirmProfile] = useState<string | null>(null);
+  const [dataSources, setDataSources] = useState<ReturnType<typeof cookieSourceChoices> | null>(null);
+  const [dataScan, setDataScan] = useState(0);
+  const [dataKey, setDataKey] = useState("");
+  const [dataScanFailed, setDataScanFailed] = useState(false);
+  const [importHistory, setImportHistory] = useState(true);
+  const [importPasswords, setImportPasswords] = useState(true);
+  const [importExtensions, setImportExtensions] = useState(false);
+  const [dataBusy, setDataBusy] = useState(false);
+  const [dataResult, setDataResult] = useState<BrowserDataResult | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [browserPasswords, setBrowserPasswords] = useState<BrowserPasswords>([]);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [revealed, setRevealed] = useState<{ id: string; password: string } | null>(null);
+  const [confirmPassword, setConfirmPassword] = useState<string | null>(null);
+  const [confirmClearPasswords, setConfirmClearPasswords] = useState(false);
+  const [extensionsVersion, setExtensionsVersion] = useState(0);
   const mounted = useRef(true);
   const initialized = useRef(false);
 
@@ -256,11 +283,59 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
 
   useEffect(() => {
     let active = true;
+    function finish(next?: SidebarBrowserState) {
+      if (!active) return;
+      const failed = !next || !!next.error;
+      const choices = cookieSourceChoices(failed ? [] : next.cookieSources ?? [], dataScan === 0);
+      setDataScanFailed(failed);
+      setDataSources(choices);
+      setDataKey(choices.defaultKey);
+    }
+    void bridge.browser({ op: "cookieSources" }).then(finish, () => finish());
+    return () => {
+      active = false;
+    };
+  }, [bridge, reload, dataScan]);
+
+  useEffect(() => {
+    let active = true;
+    void bridge.browser({ op: "browserPasswords" }).then(
+      (next) => {
+        if (active && next.browserPasswords) setBrowserPasswords(next.browserPasswords);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [bridge, reload]);
+
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = window.setTimeout(() => setRevealed(null), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [revealed]);
+
+  useEffect(() => {
+    let active = true;
     void bridge.browser({ op: "browserProfiles" }).then(
       (next) => {
         if (!active) return;
         if (next.browserProfiles) setBrowserProfiles(next.browserProfiles);
         if (next.browserProfileId) setBrowserProfileId(next.browserProfileId);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [bridge, reload]);
+
+  useEffect(() => {
+    let active = true;
+    void bridge.browser({ op: "cookieImportStatus" }).then(
+      (next) => {
+        if (active && next.cookieImport !== undefined) setCookieImport(next.cookieImport);
       },
       () => undefined,
     );
@@ -385,6 +460,8 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   async function clearSiteData() {
     if (pending) return;
     setPending("site");
+    setCookieKept(null);
+    setCookieFeedback(null);
     setFeedback(undefined);
     try {
       const next = await bridge.browser({ op: "clearSiteData" });
@@ -393,6 +470,7 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
         setFeedback({ area: "data", ok: false, text: next.error });
         return;
       }
+      setCookieImport(null);
       if (next.library) setLibrary(next.library);
       else await refreshLibrary();
       if (!mounted.current) return;
@@ -413,6 +491,8 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   async function clearCookies() {
     if (pending) return;
     setPending("cookies");
+    setCookieKept(null);
+    setCookieFeedback(null);
     setFeedback(undefined);
     try {
       const next = await bridge.browser({ op: "clearCookies" });
@@ -424,13 +504,68 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
       if (next.library) setLibrary(next.library);
       else await refreshLibrary();
       if (!mounted.current) return;
+      if (next.cookieImport !== undefined) setCookieImport(next.cookieImport);
       setConfirmCookies(false);
-      setFeedback({ area: "data", ok: true, text: "已清除内置浏览器的 Cookie。" });
+      setFeedback({ area: "data", ok: true, text: "已清除内置浏览器的 Cookie 和导入记录。" });
     } catch {
       if (mounted.current)
         setFeedback({ area: "data", ok: false, text: "清除 Cookie 失败，请重试。" });
     } finally {
       if (mounted.current) setPending(undefined);
+    }
+  }
+
+  async function clearGoogleCookies() {
+    if (pending) return;
+    setPending("google");
+    setCookieKept(null);
+    setCookieFeedback(null);
+    setFeedback(undefined);
+    try {
+      const next = await bridge.browser({ op: "clearGoogleCookies" });
+      if (!mounted.current) return;
+      if (next.error) {
+        setFeedback({ area: "data", ok: false, text: next.error });
+        return;
+      }
+      if (next.cookieImport !== undefined) setCookieImport(next.cookieImport);
+      setConfirmGoogle(false);
+      setFeedback({
+        area: "data",
+        ok: true,
+        text: next.notice ?? "已清除 Google Cookie。",
+      });
+    } catch {
+      if (mounted.current)
+        setFeedback({ area: "data", ok: false, text: "清除 Google Cookie 失败，请重试。" });
+    } finally {
+      if (mounted.current) setPending(undefined);
+    }
+  }
+
+  async function refreshCookies(confirmationId?: string) {
+    if (cookieBusy || profileBusy || pending) return;
+    setCookieBusy(true);
+    setCookieFeedback(null);
+    setCookieKept(null);
+    try {
+      const next = await bridge.browser({
+        op: "cookieRefresh",
+        ...(confirmationId ? { confirmationId } : {}),
+      });
+      if (!mounted.current) return;
+      if (next.error) {
+        setCookieFeedback({ ok: false, text: next.error });
+        return;
+      }
+      if (next.cookieImport !== undefined) setCookieImport(next.cookieImport);
+      const feedback = refreshFeedback(next.cookieImportResult);
+      setCookieKept(feedback.confirmation ?? null);
+      setCookieFeedback({ ok: feedback.ok, text: feedback.text });
+    } catch {
+      if (mounted.current) setCookieFeedback({ ok: false, text: "Cookie 刷新失败，请重试。" });
+    } finally {
+      if (mounted.current) setCookieBusy(false);
     }
   }
 
@@ -545,7 +680,9 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   }
 
   async function switchProfile(id: string) {
-    if (profileBusy) return;
+    if (profileBusy || cookieBusy || cookieDialogOpen) return;
+    setCookieKept(null);
+    setCookieFeedback(null);
     setProfileBusy(true);
     setProfileFeedback(null);
     setConfirmProfile(null);
@@ -556,7 +693,15 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
       if (next.browserProfileId) setBrowserProfileId(next.browserProfileId);
       if (next.error) setProfileFeedback({ ok: false, text: next.error });
       else {
+        setCookieImport(undefined);
         const name = next.browserProfiles?.find((item) => item.id === id)?.name ?? "所选配置";
+        const status = await bridge
+          .browser({ op: "cookieImportStatus" })
+          .catch(() => undefined);
+        if (!mounted.current) return;
+        if (status?.cookieImport !== undefined) {
+          setCookieImport(status.cookieImport);
+        }
         setProfileFeedback({
           ok: true,
           text: `已切换到「${name}」。新打开的页面使用该配置，已打开的页面保持原配置。`,
@@ -570,7 +715,9 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
   }
 
   async function removeProfile(id: string) {
-    if (profileBusy) return;
+    if (profileBusy || cookieBusy || cookieDialogOpen) return;
+    setCookieKept(null);
+    setCookieFeedback(null);
     setProfileBusy(true);
     setProfileFeedback(null);
     try {
@@ -590,6 +737,137 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
     }
   }
 
+  const selectedData = dataSources?.options.find((item) => item.key === dataKey)?.source;
+  function chooseDataSource(key: string) {
+    setDataKey(key);
+    setImportFeedback(null);
+    setDataResult(null);
+  }
+
+  async function importBrowserData() {
+    if (dataBusy || !selectedData) return;
+    const kinds: Array<"history" | "passwords" | "extensions"> = [];
+    if (importHistory) kinds.push("history");
+    if (importPasswords) kinds.push("passwords");
+    if (importExtensions) kinds.push("extensions");
+    if (kinds.length === 0) {
+      setImportFeedback({ ok: false, text: "请至少选择一种要导入的数据。" });
+      return;
+    }
+    setDataBusy(true);
+    setImportFeedback(null);
+    setDataResult(null);
+    try {
+      const next = await bridge.browser({
+        op: "importBrowserData",
+        source: { family: selectedData.family, profile: selectedData.profile },
+        kinds,
+      });
+      if (!mounted.current) return;
+      if (next.error) {
+        setImportFeedback({ ok: false, text: next.error });
+        return;
+      }
+      if (next.library) setLibrary(next.library);
+      if (next.browserPasswords) setBrowserPasswords(next.browserPasswords);
+      if (next.browserDataImportResult) {
+        if (next.browserDataImportResult.extensionCount > 0) {
+          setExtensionsVersion((value) => value + 1);
+        }
+        setDataResult(next.browserDataImportResult);
+        setImportFeedback({
+          ok: true,
+          text: `已导入 ${next.browserDataImportResult.historyCount} 条历史记录、${next.browserDataImportResult.passwordCount} 个密码、${next.browserDataImportResult.extensionCount} 个扩展。`,
+        });
+      }
+    } catch {
+      if (mounted.current) setImportFeedback({ ok: false, text: "导入浏览器数据失败，请重试。" });
+    } finally {
+      if (mounted.current) setDataBusy(false);
+    }
+  }
+
+  async function revealPassword(id: string) {
+    if (passwordBusy) return;
+    setPasswordBusy(true);
+    setPasswordFeedback(null);
+    try {
+      const next = await bridge.browser({ op: "revealBrowserPassword", id });
+      if (!mounted.current) return;
+      if (next.browserPasswords) setBrowserPasswords(next.browserPasswords);
+      if (next.error) setPasswordFeedback({ ok: false, text: next.error });
+      else if (next.browserPasswordReveal) setRevealed(next.browserPasswordReveal);
+    } catch {
+      if (mounted.current) setPasswordFeedback({ ok: false, text: "无法读取该密码，请重试。" });
+    } finally {
+      if (mounted.current) setPasswordBusy(false);
+    }
+  }
+
+  async function copyPassword(id: string) {
+    if (passwordBusy) return;
+    setPasswordBusy(true);
+    setPasswordFeedback(null);
+    try {
+      const next = await bridge.browser({ op: "revealBrowserPassword", id });
+      if (!mounted.current) return;
+      if (next.error || !next.browserPasswordReveal) {
+        setPasswordFeedback({ ok: false, text: next.error ?? "无法读取该密码。" });
+        return;
+      }
+      await navigator.clipboard.writeText(next.browserPasswordReveal.password);
+      if (!mounted.current) return;
+      setRevealed(null);
+      setPasswordFeedback({ ok: true, text: "密码已复制到剪贴板。" });
+    } catch {
+      if (mounted.current) setPasswordFeedback({ ok: false, text: "复制密码失败，请检查剪贴板权限。" });
+    } finally {
+      if (mounted.current) setPasswordBusy(false);
+    }
+  }
+
+  async function removePassword(id: string) {
+    if (passwordBusy) return;
+    setPasswordBusy(true);
+    setPasswordFeedback(null);
+    try {
+      const next = await bridge.browser({ op: "removeBrowserPassword", id });
+      if (!mounted.current) return;
+      if (next.browserPasswords) setBrowserPasswords(next.browserPasswords);
+      if (next.error) setPasswordFeedback({ ok: false, text: next.error });
+      else {
+        setConfirmPassword(null);
+        setRevealed((current) => (current?.id === id ? null : current));
+        setPasswordFeedback({ ok: true, text: "已删除该密码。" });
+      }
+    } catch {
+      if (mounted.current) setPasswordFeedback({ ok: false, text: "删除密码失败，请重试。" });
+    } finally {
+      if (mounted.current) setPasswordBusy(false);
+    }
+  }
+
+  async function clearPasswords() {
+    if (passwordBusy) return;
+    setPasswordBusy(true);
+    setPasswordFeedback(null);
+    try {
+      const next = await bridge.browser({ op: "clearBrowserPasswords" });
+      if (!mounted.current) return;
+      if (next.browserPasswords) setBrowserPasswords(next.browserPasswords);
+      if (next.error) setPasswordFeedback({ ok: false, text: next.error });
+      else {
+        setConfirmClearPasswords(false);
+        setRevealed(null);
+        setPasswordFeedback({ ok: true, text: "已清除保存的密码。" });
+      }
+    } catch {
+      if (mounted.current) setPasswordFeedback({ ok: false, text: "清除密码失败，请重试。" });
+    } finally {
+      if (mounted.current) setPasswordBusy(false);
+    }
+  }
+
   return (
     <ManagementPage aria-label="浏览器设置">
       {heading}
@@ -600,7 +878,7 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
         <div className={styles.intro}>
           <h2 id="browser-profiles-heading">浏览器配置</h2>
           <p>
-            为不同账号或用途隔离 Cookie、站点数据和缓存。切换配置后，新打开的页面使用新配置，已打开的页面保持原配置。
+            为不同账号或用途隔离 Cookie、站点数据、缓存和 Cookie 导入记录。切换配置后，新打开的页面使用新配置，已打开的页面保持原配置。
           </p>
         </div>
         <div className={styles.panel}>
@@ -641,7 +919,7 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
             <ConfirmRemoval
               title="确认删除浏览器配置"
               action="确认删除"
-              description={`确定删除配置「${browserProfiles.find(item => item.id === confirmProfile)?.name ?? ""}」吗？其中的 Cookie 和站点数据都会被清除，且无法恢复。`}
+              description={`确定删除配置「${browserProfiles.find(item => item.id === confirmProfile)?.name ?? ""}」吗？其中的 Cookie、站点数据和导入记录都会被清除，且无法恢复。`}
               busy={profileBusy}
               feedback={profileFeedback}
               cancel={() => setConfirmProfile(null)}
@@ -677,7 +955,7 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
           </form>
           <Status value={profileFeedback} />
           <p className={styles.note}>
-            浏览器扩展当前随「主配置」加载，其他配置中的页面不支持扩展；登录状态、缓存和会话 Cookie 按配置隔离。
+            浏览器扩展当前随「主配置」加载，其他配置中的页面不支持扩展；登录状态、缓存、Cookie 导入来源和会话 Cookie 快照按配置隔离。
           </p>
         </div>
       </section>
@@ -948,7 +1226,7 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
           />
           <ManagementRow
             title="Cookie"
-            description="清除所有内置网页的 Cookie。书签和浏览历史保留。"
+            description="清除所有内置网页的 Cookie，并同时清除 Cookie 导入记录和已保存的会话 Cookie。书签和浏览历史保留。"
             actions={
               <Button
                 variant="destructive"
@@ -969,11 +1247,41 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
             <ConfirmRemoval
               title="确认清除 Cookie"
               action="确认清除"
-              description="确定清除所有内置网页的 Cookie 吗？已登录的网站会退出登录，此操作无法撤销。"
+              description="确定清除所有内置网页的 Cookie 吗？已登录的网站会退出登录，Cookie 导入来源也会被清除，此操作无法撤销。"
               busy={pending === "cookies"}
               feedback={dataFeedback}
               cancel={() => setConfirmCookies(false)}
               confirm={() => void clearCookies()}
+            />
+          )}
+          <ManagementRow
+            title="Google Cookie"
+            description="只清除 google.com 及其子域的 Cookie，其他网站保持登录。Google 登录异常时可单独清理后重新登录。"
+            actions={
+              <Button
+                variant="destructive"
+                type="button"
+                disabled={!!pending}
+                onClick={() => {
+                  setConfirmGoogle(true);
+                  setFeedback((old) =>
+                    old?.area === "data" ? undefined : old,
+                  );
+                }}
+              >
+                清除 Google Cookie
+              </Button>
+            }
+          />
+          {confirmGoogle && (
+            <ConfirmRemoval
+              title="确认清除 Google Cookie"
+              action="确认清除"
+              description="确定清除 google.com 及其子域的 Cookie 吗？Everon 中的 Google 登录会退出，其他网站不受影响。"
+              busy={pending === "google"}
+              feedback={dataFeedback}
+              cancel={() => setConfirmGoogle(false)}
+              confirm={() => void clearGoogleCookies()}
             />
           )}
           <ManagementRow
@@ -1009,6 +1317,264 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
           <Status value={dataFeedback} />
         </div>
       </section>
+
+      <section
+        className={styles.section}
+        aria-labelledby="browser-cookie-import-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-cookie-import-heading">Cookie 导入</h2>
+          <p>
+            从本机 Chrome、Edge、Arc、Brave、Chromium、Vivaldi、Firefox 或 Safari 复用网站登录状态。导入的会话 Cookie 默认使用系统安全存储加密保存。
+          </p>
+        </div>
+        <div className={styles.panel}>
+          <p className={styles.summary}>
+            {cookieImport
+              ? `来源：${cookieImport.source.label}（${cookieImport.source.profileName}） · ${cookieImport.siteCount} 个网站 · 上次导入 ${new Date(cookieImport.lastImportAt).toLocaleString("zh-CN")}`
+              : `当前配置「${browserProfiles.find((item) => item.id === browserProfileId)?.name ?? "主配置"}」尚未从其他浏览器导入 Cookie。`}
+          </p>
+          <ManagementRow
+            title="浏览器登录状态"
+            description="导入后可在这里或浏览器「更多」菜单刷新；刷新默认保留在 Everon 中已更改过的网站。"
+            actions={
+              <div className={styles.actions}>
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={cookieBusy || profileBusy || !!pending}
+                  onClick={() => setCookieDialogOpen(true)}
+                >
+                  {cookieImport ? "重新选择来源…" : "导入浏览器 Cookie…"}
+                </Button>
+                {cookieImport && (
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={cookieBusy || profileBusy || !!pending}
+                    onClick={() => void refreshCookies()}
+                  >
+                    {cookieBusy ? "正在刷新…" : "刷新"}
+                  </Button>
+                )}
+              </div>
+            }
+          />
+          {cookieKept && (
+            <div className={styles.confirm} role="status">
+              <p className={styles.cookieSites}>
+                已保留本地更改 · {cookieKept.sites.join("、")}
+              </p>
+              <div className={styles.actions}>
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={cookieBusy || profileBusy || !!pending}
+                  onClick={() => void refreshCookies(cookieKept.id)}
+                >
+                  覆盖以上网站
+                </Button>
+              </div>
+            </div>
+          )}
+          <Status value={cookieFeedback} />
+        </div>
+      </section>
+      <section
+        className={styles.section}
+        aria-labelledby="browser-data-import-heading"
+      >
+        <div className={styles.intro}>
+          <h2 id="browser-data-import-heading">历史、密码与扩展导入</h2>
+          <p>
+            从其他浏览器的配置中导入浏览历史、保存的密码和已安装扩展。密码会使用系统安全存储加密，不会以明文写入配置或日志。
+          </p>
+        </div>
+        <div className={styles.panel}>
+          <CookieSourcePicker
+            label="来源浏览器配置"
+            emptyHint=""
+            choices={dataSources}
+            value={dataKey}
+            importing={dataBusy}
+            sitesLoading={false}
+            failed={dataScanFailed}
+            choose={chooseDataSource}
+            retry={() => {
+              chooseDataSource("");
+              setDataSources(null);
+              setDataScan((version) => version + 1);
+            }}
+          />
+          {dataSources?.options.some((item) => item.source) && (
+            <>
+              <div className={styles.importKinds} aria-label="要导入的数据">
+                <label className={styles.importOption}>
+                  <input
+                    type="checkbox"
+                    checked={importHistory}
+                    disabled={dataBusy}
+                    onChange={(event) => {
+                      setImportHistory(event.target.checked);
+                      setImportFeedback(null);
+                    }}
+                  />
+                  <span>浏览历史</span>
+                </label>
+                <label className={styles.importOption}>
+                  <input
+                    type="checkbox"
+                    checked={importPasswords}
+                    disabled={dataBusy}
+                    onChange={(event) => {
+                      setImportPasswords(event.target.checked);
+                      setImportFeedback(null);
+                    }}
+                  />
+                  <span>保存的密码</span>
+                </label>
+                <label className={styles.importOption}>
+                  <input
+                    type="checkbox"
+                    checked={importExtensions}
+                    disabled={dataBusy}
+                    onChange={(event) => {
+                      setImportExtensions(event.target.checked);
+                      setImportFeedback(null);
+                    }}
+                  />
+                  <span>已安装扩展</span>
+                </label>
+              </div>
+              <div className={styles.actions}>
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={
+                    dataBusy ||
+                    !selectedData ||
+                    (!importHistory && !importPasswords && !importExtensions)
+                  }
+                  onClick={() => void importBrowserData()}
+                >
+                  {dataBusy ? "正在导入…" : "导入所选数据"}
+                </Button>
+              </div>
+              <p className={styles.note}>
+                历史记录支持 Chromium 系浏览器和 Firefox；密码仅支持 Chromium 系浏览器；扩展仅支持 Chromium 系浏览器。导入扩展时，每个扩展都会单独显示权限确认。Firefox 和 Safari 的密码暂不支持导入。
+              </p>
+            </>
+          )}
+          <Status value={importFeedback} />
+          {dataResult && dataResult.warnings.length > 0 && (
+            <ul className={styles.warnings} aria-label="导入警告">
+              {dataResult.warnings.map((warning, index) => (
+                <li key={`${warning}-${index}`}>{warning}</li>
+              ))}
+            </ul>
+          )}
+          <div className={styles.rules}>
+            <div className={styles.rulesHead}>
+              <h3>已保存的密码</h3>
+              <span className={styles.count}>{`${browserPasswords.length} 个`}</span>
+            </div>
+            {browserPasswords.length > 0 ? (
+              <>
+                <p className={styles.hint}>
+                  密码仅保存在本机并使用系统安全存储加密。显示或复制操作不会保存到导入记录中，显示的密码会在 30 秒后自动隐藏。
+                </p>
+                <ul className={styles.passwordList} aria-label="已保存的密码">
+                  {browserPasswords.slice(0, 100).map((item) => (
+                    <li key={item.id} className={styles.passwordRow}>
+                      <div className={styles.passwordMeta}>
+                        <span dir="ltr">{item.origin}</span>
+                        <span className={styles.passwordUser} dir="auto">
+                          {item.username || "（无用户名）"}
+                        </span>
+                        {revealed?.id === item.id && (
+                          <code className={styles.passwordValue}>{revealed.password}</code>
+                        )}
+                      </div>
+                      <div className={styles.passwordActions}>
+                        <Button
+                          variant="outline"
+                          type="button"
+                          disabled={passwordBusy}
+                          onClick={() =>
+                            revealed?.id === item.id
+                              ? setRevealed(null)
+                              : void revealPassword(item.id)
+                          }
+                        >
+                          {revealed?.id === item.id ? "隐藏" : "显示"}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          type="button"
+                          disabled={passwordBusy}
+                          onClick={() => void copyPassword(item.id)}
+                        >
+                          复制
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          type="button"
+                          disabled={passwordBusy}
+                          onClick={() => setConfirmPassword(item.id)}
+                        >
+                          删除
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {browserPasswords.length > 100 && (
+                  <p className={styles.hint}>
+                    仅显示最近更新的 100 个密码，共 {browserPasswords.length} 个。
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className={styles.summary}>尚未保存密码。</p>
+            )}
+            {confirmPassword && (
+              <ConfirmRemoval
+                title="确认删除密码"
+                action="确认删除"
+                description="确定删除这条保存的密码吗？此操作无法撤销。"
+                busy={passwordBusy}
+                feedback={passwordFeedback}
+                cancel={() => setConfirmPassword(null)}
+                confirm={() => void removePassword(confirmPassword)}
+              />
+            )}
+            {browserPasswords.length > 0 && (
+              <div className={styles.actions}>
+                <Button
+                  variant="destructive"
+                  type="button"
+                  disabled={passwordBusy}
+                  onClick={() => setConfirmClearPasswords(true)}
+                >
+                  清除所有密码
+                </Button>
+              </div>
+            )}
+            {confirmClearPasswords && (
+              <ConfirmRemoval
+                title="确认清除所有密码"
+                action="确认清除"
+                description="确定清除所有保存的密码吗？此操作无法撤销，且不会退出已登录的网站。"
+                busy={passwordBusy}
+                feedback={passwordFeedback}
+                cancel={() => setConfirmClearPasswords(false)}
+                confirm={() => void clearPasswords()}
+              />
+            )}
+            <Status value={passwordFeedback} />
+          </div>
+        </div>
+      </section>
       <section
         className={styles.section}
         aria-labelledby="browser-isolation-heading"
@@ -1031,9 +1597,21 @@ export function BrowserSettings({ bridge }: { bridge: LocalAgentBridge }) {
           <p>管理已安装的 Chrome 扩展，可从网上应用店或本地目录安装。</p>
         </div>
         <div className={styles.panel}>
-          <BrowserExtensions bridge={bridge} />
+          <BrowserExtensions key={extensionsVersion} bridge={bridge} />
         </div>
       </section>
+      {cookieDialogOpen && (
+        <CookieImportDialog
+          bridge={bridge}
+          pageHost=""
+          onClose={() => setCookieDialogOpen(false)}
+          onImported={(result, status) => {
+            if (status !== undefined) setCookieImport(status);
+            setCookieFeedback({ ok: true, text: cookieImportFeedback(result) });
+            setCookieKept(null);
+          }}
+        />
+      )}
     </ManagementPage>
   );
 }

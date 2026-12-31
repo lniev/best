@@ -1,0 +1,61 @@
+dialog.dialog {
+  --ev-dialog-width: 480px;
+  container: import-dialog / inline-size;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--ev-space-2);
+}
+.title svg {
+  width: var(--ev-space-5);
+  height: var(--ev-space-5);
+  color: var(--ev-text-secondary);
+  flex: none;
+}
+.dialog > [data-slot="dialog-footer"] {
+  padding-block: var(--ev-space-3);
+  border-block-start: 1px solid var(--ev-border-default);
+}
+.fileButton { margin-inline-end: auto; }
+@container import-dialog (width < 360px) {
+  .dialog > [data-slot="dialog-footer"] {
+    gap: var(--ev-space-2);
+  }
+  .dialog > [data-slot="dialog-footer"] button {
+    padding-inline: var(--ev-space-2);
+  }
+}
+@container import-dialog (width < 284px) {
+  .title { font: var(--ev-type-control); font-weight: 600; }
+  .title svg { display: none; }
+  .dialog > [data-slot="dialog-header"] { gap: var(--ev-space-1); }
+  .dialog > [data-slot="dialog-footer"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ev-space-1);
+  }
+  .dialog > [data-slot="dialog-footer"] button {
+    padding-inline: var(--ev-space-1);
+    white-space: normal;
+    min-width: 0;
+  }
+  .dialog > [data-slot="dialog-footer"] button:first-child,
+  .dialog > [data-slot="dialog-footer"]:not(:has(.fileButton)) button {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+@media (max-width: 300px) {
+  dialog.dialog {
+    --ev-dialog-padding: var(--ev-space-2);
+    width: calc(100vw - var(--ev-space-4));
+  }
+}
+@media (max-height: 360px) {
+  .dialog > [data-slot="dialog-footer"],
+  .dialog > [data-slot="dialog-header"] {
+    padding-block: var(--ev-space-2);
+  }
+  .dialog > [data-slot="dialog-body"] { min-height: 64px; }
+}

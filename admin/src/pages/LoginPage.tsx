@@ -48,8 +48,8 @@ export default function LoginPage() {
     <main className="session-page">
       <section className="login-card" aria-labelledby="login-title">
         <h1 id="login-title">
-          <span className="brand-mark" aria-hidden="true">B</span>
-          Best 平台管理
+          <img className="brand-mark" src="/everon-symbol.svg" alt="" width="36" height="36" />
+          Everon 平台管理
         </h1>
         <form
           aria-label="登录"

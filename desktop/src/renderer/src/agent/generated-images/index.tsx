@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ExecutionImage, ExecutionImageVariant, GeneratedImageAction } from "@best/contracts";
 import { Button } from "@best/ui/button";
 import { ImageAssetDialog, useImageAsset, type ImageSelection } from "@best/workspace/execution-images";
-import { CircleAlert, ImageOff, Maximize } from "lucide-react";
+import { CircleAlert, Image as ImageIcon, ImageOff, Maximize } from "lucide-react";
 import { Motion } from "./motion";
 import { ImageTools } from "./tools";
 import styles from "./images.module.css";
@@ -11,6 +11,7 @@ export type GeneratedImagesProps = {
   taskId: string;
   ids: readonly string[];
   status: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  motion?: boolean;
   startedAt?: number;
   finishedAt?: number;
   expected?: number;
@@ -75,12 +76,7 @@ function Status({
     status === "completed" && !count ? "未收到生成的图片" : labels[status];
   return (
     <div className={styles.status} data-busy={busy || undefined}>
-      {busy ? (
-        <svg className={styles.spinner} viewBox="0 0 24 24" aria-hidden>
-          <circle cx="12" cy="12" r="8.5" opacity=".18" />
-          <path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" />
-        </svg>
-      ) : complete ? (
+      {busy ? <ImageIcon aria-hidden /> : complete ? (
         <svg className={styles.tick} viewBox="0 0 24 24" aria-hidden>
           <path d="m5 12 4.5 4.5L19 6.8" />
         </svg>
@@ -200,7 +196,7 @@ function Tile({
 }
 
 function Gallery(props: GeneratedImagesProps) {
-  const { taskId, expected, status, load, onAction, onReference } = props;
+  const { taskId, expected, status, motion = true, load, onAction, onReference } = props;
   const ids = [...new Set(props.ids.filter(Boolean))];
   const busy = status === "running";
   const [reveal] = useState(busy);
@@ -239,7 +235,7 @@ function Gallery(props: GeneratedImagesProps) {
                   index={i}
                   id={ids[i]}
                   single={count === 1}
-                  reveal={reveal && (busy || status === "completed")}
+                  reveal={motion && reveal && (busy || status === "completed")}
                   open={(original) => open({ id: ids[i], original })}
                   load={load}
                   onAction={onAction}
@@ -250,7 +246,7 @@ function Gallery(props: GeneratedImagesProps) {
                   key={"pending-" + i}
                   aria-label={"正在生成第 " + (i + 1) + " 张图片"}
                 >
-                  <Motion index={i} single={count === 1} />
+                  {motion && <Motion index={i} single={count === 1} />}
                 </figure>
               ),
             )}

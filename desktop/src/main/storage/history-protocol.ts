@@ -5,7 +5,7 @@ import type { PreviewSnapshot, StoredState } from './persistence'
 
 export type Row = StoredState['tasks'][number]
 export type Control =
-  | { op: 'open'; root: string; api: string; userId: number }
+  | { op: 'open'; root: string; api: string; userId: number; sessionsHome?: string }
   | { op: 'save'; state: StoredState; previews?: PreviewSnapshot[] }
   | { op: 'readPreview'; taskId: string; index: number }
   | { op: 'load' }
@@ -16,4 +16,6 @@ export type Request =
   | { type: 'stream'; id: number; tasks: readonly Row[] }
   | { type: 'control'; command: Control; pending?: Row[]; port: MessagePort; status: Int32Array }
 export type Ack = { id: number; ok: boolean }
-export type Reply = { ok: boolean; state?: StoredState; directory?: string; html?: string; image?: Uint8Array; imageError?: 'readExecutionImage' | 'saveExecutionImage' }
+export type Reply =
+  | { ok: false; openError?: 'busy' }
+  | { ok: true; state?: StoredState; directory?: string; html?: string; image?: Uint8Array; imageError?: 'readExecutionImage' | 'saveExecutionImage' }

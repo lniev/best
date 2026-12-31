@@ -34,23 +34,22 @@ export function openExecutionImages(
   }
   const insert = db.prepare('INSERT INTO records(id,body) VALUES(?,?) ON CONFLICT(id) DO NOTHING')
   const remove = db.prepare('DELETE FROM records WHERE id=?')
-  const select = db.prepare('SELECT body FROM records WHERE id=? AND length(body) BETWEEN 29 AND ?')
+  // Distinguish an uncached image from a malformed row without fetching an oversized blob.
+  const select = db.prepare('SELECT CASE WHEN length(body) BETWEEN 29 AND ? THEN body END AS body FROM records WHERE id=?')
   const sum = db.prepare("SELECT coalesce(sum(length(body)),0) AS size FROM records WHERE id GLOB 'im:*'")
 
   function read(taskId: string, id: string, variant: ExecutionImageVariant): Uint8Array | undefined {
-    try {
-      if (!uuid.safeParse(taskId).success || !uuid.safeParse(id).success) return undefined
-      if (variant !== 'thumbnail' && variant !== 'original') return undefined
-      const row = imageRow(taskId, id, variant)
-      const data = select.get(row, (variant === 'thumbnail' ? maxThumbnail : maxOriginal) + 28)?.body
-      if (!types.isUint8Array(data) || data.byteLength < 29) return undefined
-      const cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
-      cipher.setAAD(aad(row))
-      cipher.setAuthTag(data.subarray(-16))
-      return new Uint8Array(Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]))
-    } catch {
-      return undefined
-    }
+    if (!uuid.safeParse(taskId).success || !uuid.safeParse(id).success) return undefined
+    if (variant !== 'thumbnail' && variant !== 'original') return undefined
+    const row = imageRow(taskId, id, variant)
+    const stored = select.get((variant === 'thumbnail' ? maxThumbnail : maxOriginal) + recordOverhead, row)
+    if (!stored) return undefined
+    const data = stored.body
+    ensure(types.isUint8Array(data))
+    const cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+    cipher.setAAD(aad(row))
+    cipher.setAuthTag(data.subarray(-16))
+    return new Uint8Array(Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]))
   }
 
   function prune(keep: Set<string>) {
@@ -65,25 +64,33 @@ export function openExecutionImages(
     remove.run(prefix + ':t')
   }
 
-  function save(taskId: string, id: string, original: Uint8Array, thumbnail: Uint8Array) {
-    if (!uuid.safeParse(taskId).success || !uuid.safeParse(id).success) throw invalid()
-    if (!types.isUint8Array(original) || !types.isUint8Array(thumbnail)) throw invalid()
-    if (!original.byteLength || original.byteLength > maxOriginal) throw invalid()
-    if (!thumbnail.byteLength || thumbnail.byteLength > maxThumbnail) throw invalid()
-    const base = imagePrefix(taskId, id)
-    const thumbRow = base + ':t'
-    const origRow = base + ':o'
-    const required = original.byteLength + thumbnail.byteLength + 2 * recordOverhead
-    transaction(db, profile, 'write', () => {
-      const used = Number(sum.get()?.size)
+  // A batch uses the caller's transaction and accounts for the existing
+  // catalog once, even when importing many history rows.
+  function beginBatch() {
+    ensure(db.isTransaction)
+    let used = Number(sum.get()?.size)
+    return (taskId: string, id: string, original: Uint8Array, thumbnail: Uint8Array) => {
+      if (!uuid.safeParse(taskId).success || !uuid.safeParse(id).success) throw invalid()
+      if (!types.isUint8Array(original) || !types.isUint8Array(thumbnail)) throw invalid()
+      if (!original.byteLength || original.byteLength > maxOriginal) throw invalid()
+      if (!thumbnail.byteLength || thumbnail.byteLength > maxThumbnail) throw invalid()
+      const base = imagePrefix(taskId, id)
+      const thumbRow = base + ':t'
+      const origRow = base + ':o'
+      const required = original.byteLength + thumbnail.byteLength + 2 * recordOverhead
       ensure(used + required <= maxImages, '本机执行截图存储空间不足')
       const bodies = [seal(thumbRow, thumbnail), seal(origRow, original)]
       ensure(
         insert.run(thumbRow, bodies[0]).changes === 1 && insert.run(origRow, bodies[1]).changes === 1,
         '执行截图已存在',
       )
-    })
+      used += required
+    }
   }
 
-  return { read, save, prune, drop }
+  function save(taskId: string, id: string, original: Uint8Array, thumbnail: Uint8Array) {
+    transaction(db, profile, 'write', () => beginBatch()(taskId, id, original, thumbnail))
+  }
+
+  return { read, save, beginBatch, prune, drop }
 }

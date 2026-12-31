@@ -85,7 +85,7 @@ function describe(entry: DiscoveredEntry): string {
 function approvalDetail(): string {
   return [
     '启用后，该 MCP 服务将以你的用户权限在本机启动（本地进程）或建立网络连接，',
-    '该授权仅控制 Best 是否使用该服务，不会修改原 MCP 客户端或其配置。',
+    '该授权仅控制 Everon 是否使用该服务，不会修改原 MCP 客户端或其配置。',
   ].join('\n')
 }
 

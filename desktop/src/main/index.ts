@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, net, session } from 'electron'
+import { app, BrowserWindow, Menu, nativeTheme, net, session } from 'electron'
 import { join } from 'node:path'
 import { createLocalDesktop } from './local-plugins'
 import { createDesktopTasks } from './plugin-tasks'
@@ -14,9 +14,36 @@ import { RendererRequests } from './requests'
 import { createDesktopHost, type DesktopHost } from './local-host'
 import { createAgents } from './agent'
 import { localToolsAvailable } from './projects/access'
+import { configureProfilePaths } from './profile-paths'
+
+const productName = 'Everon'
+
+// macOS selects this app's existing secure storage during Electron startup.
+// Restore the public name before creating any UI, including the default app menu.
+if (process.platform === 'darwin') {
+  app.setName('Best')
+  app.once('ready', () => {
+    app.setName(productName)
+    const menu = Menu.getApplicationMenu()
+    if (menu?.items[0]?.role?.toLowerCase() === 'appmenu' && menu.items[0].label !== productName) {
+      Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, ...menu.items.slice(1)]))
+    }
+  })
+}
+
+function windowIcon() {
+  const root = app.isPackaged && process.resourcesPath ? process.resourcesPath : join(__dirname, '../..')
+  if (process.platform === 'darwin') {
+    // The packaged app uses its bundle icon. Electron itself owns the Dock tile in development.
+    if (!app.isPackaged) app.dock?.setIcon(join(root, 'build/dock.png'))
+    return undefined
+  }
+  return join(root, process.platform === 'win32' ? 'build/icon.ico' : 'build/icon.png')
+}
 
 function start() {
   const config = desktopConfig(app.isPackaged || !import.meta.env.DEV, process.env)
+  const icon = windowIcon()
   const { origin, development, partition } = config
   const renderer = session.fromPartition(partition, { cache: false })
   const backend = session.fromPartition(partition + '-api', { cache: false })
@@ -107,11 +134,12 @@ function start() {
       return
     }
     window = new BrowserWindow({
+      icon,
       width: 1200,
       height: 800,
       minWidth: 640,
       minHeight: 480,
-      title: 'Best',
+      title: productName,
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1a1b1d' : '#ffffff',
       ...captionOptions(process.platform, nativeTheme.shouldUseDarkColors),
       webPreferences: {
@@ -163,7 +191,7 @@ function start() {
       window = null
     })
     void window.loadURL(origin + '/').catch(() => {
-      console.error('无法加载 Best 本地页面')
+      console.error('无法加载 Everon 本地页面')
     })
   }
 
@@ -175,7 +203,13 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-void app.whenReady().then(start).catch(() => {
-  console.error('Best 桌面应用启动失败')
+async function launch() {
+  configureProfilePaths(app)
+  await app.whenReady()
+  start()
+}
+
+void launch().catch(() => {
+  console.error('Everon 桌面应用启动失败')
   app.quit()
 })

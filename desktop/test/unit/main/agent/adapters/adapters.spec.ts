@@ -153,10 +153,10 @@ it('skips visual acceptance instructions when the ACP peer does not support HTTP
       execute: async () => '',
       mcp: { name: 'best-browser-test', url: 'http://127.0.0.1:1234/mcp', token: 'test' },
     },
-    visualAcceptance: { instructions: '[Best 内置技能 · 视觉验收]', serverName: 'best-browser-test' },
+    visualAcceptance: { instructions: '[Everon 内置技能 · 视觉验收]', serverName: 'best-browser-test' },
   })
   expect(turn.emit).not.toHaveBeenCalledWith('progress', expect.stringContaining('视觉验收'))
-  expect(turn.emit).not.toHaveBeenCalledWith('progress', expect.stringContaining('[Best 内置技能'))
+  expect(turn.emit).not.toHaveBeenCalledWith('progress', expect.stringContaining('[Everon 内置技能'))
 })
 
 it('keeps ACP model probes free of instructions and rejects unsupported images before opening a session', async () => {
@@ -514,6 +514,21 @@ it('correlates parallel ACP calls without persisting provider ids, thoughts, or 
   ])
 })
 
+it('correlates ACP commands, partial inputs and late locations independently from public tool rows', async () => {
+  const { program, turn } = fixture('acp', false, 'commands')
+  const command = vi.fn<NonNullable<AgentTurn['command']>>()
+  await runAcp(program, { ...turn, command })
+  expect(command.mock.calls.map(([event]) => event)).toEqual([
+    { id: 'a1', phase: 'start' },
+    { id: 'a2', phase: 'start', command: 'echo ok > a.ts', cwd: '/project' },
+    { id: 'a1', phase: 'start', command: 'tool --write', cwd: 'src', paths: ['b.ts'] },
+    { id: 'a2', phase: 'failed' },
+    { id: 'a1', phase: 'done' },
+    { id: 'a3', phase: 'done', command: 'node -e "fs.writeFileSync(\'c.ts\', \'ok\')"' },
+  ])
+  expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/a\.ts|b\.ts|c\.ts|--write|ignored-output|ignored-input/)
+})
+
 it('collects late ACP edit metadata while leaving file contents out of public tool events', async () => {
   const { program, turn } = fixture('acp', false, 'edits')
   const fileEdit = vi.fn<NonNullable<AgentTurn['fileEdit']>>()
@@ -549,7 +564,9 @@ it('classifies Kimi Grep reads as searches and groups only equal targets across 
 it('keeps ACP permission denial distinct from an execution failure', async () => {
   const { program, turn } = fixture('acp', false, 'deny')
   turn.approve.mockResolvedValue(false)
-  await runAcp(program, turn)
+  const command = vi.fn<NonNullable<AgentTurn['command']>>()
+  await runAcp(program, { ...turn, command })
+  expect(command.mock.calls).toEqual([[{ id: 'a1', phase: 'start' }], [{ id: 'a1', phase: 'cancelled' }]])
   expect(turn.approve).toHaveBeenCalledTimes(1)
   expect(turn.emit.mock.calls).toEqual([
     ['command', 'ls', { id: 'a1', action: 'command', state: 'running' }],
@@ -557,9 +574,22 @@ it('keeps ACP permission denial distinct from an execution failure', async () =>
   ])
 })
 
+it('correlates Kimi permission-only inputs with a status-only tool completion', async () => {
+  const { program, turn } = fixture('acp', true, 'kimi-bash-result')
+  const command = vi.fn<NonNullable<AgentTurn['command']>>()
+  await runAcp(program, { ...turn, command, task: { ...turn.task, agentId: 'kimi', permission: 'full-access' } })
+  expect(command.mock.calls.map(([event]) => event)).toEqual([
+    { id: 'a1', phase: 'start', command: 'ls public/*.png' },
+    { id: 'a1', phase: 'done' },
+  ])
+  expect(JSON.stringify(turn.emit.mock.calls)).not.toContain('ls public')
+})
+
 it('resets Kimi on resume and answers a host-authorized shell command only once', async () => {
   const { program, turn } = fixture('acp', true, 'kimi-bash')
-  await runAcp(program, { ...turn, task: { ...turn.task, agentId: 'kimi', permission: 'full-access' } })
+  const command = vi.fn<NonNullable<AgentTurn['command']>>()
+  await runAcp(program, { ...turn, command, task: { ...turn.task, agentId: 'kimi', permission: 'full-access' } })
+  expect(command).toHaveBeenCalledExactlyOnceWith({ id: 'a1', phase: 'start', command: 'ls public/*.png' })
   expect(turn.approve).toHaveBeenCalledExactlyOnceWith('ACP · Bash', 'ls public/*.png', {
     kind: 'command',
     tool: 'Bash',
@@ -724,7 +754,15 @@ it.runIf(process.platform === 'darwin')('runs Claude through the read-only proje
   query.mockImplementationOnce(({ options }) => ({
     close() {},
     async *[Symbol.asyncIterator]() {
-      expect(options.tools).toEqual(['Read', 'Glob', 'Grep'])
+      expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'AskUserQuestion'])
+      expect(options.permissionMode).toBe('default')
+      const prompt = { toolUseID: 'read-only', signal: turn.signal }
+      for (const name of ['Bash', 'Write', 'Read', 'mcp__external__run']) {
+        expect(await options.canUseTool(name, {}, prompt)).toMatchObject({ behavior: 'deny' })
+      }
+      expect(turn.approve).not.toHaveBeenCalled()
+      expect(await options.canUseTool('AskUserQuestion', { questions: [scopeQuestion] }, prompt))
+        .toMatchObject({ behavior: 'allow', updatedInput: { answers: { [scopeQuestion.question]: scopeQuestion.options[0].label } } })
       const child = options.spawnClaudeCodeProcess({
         command: process.execPath,
         cwd: turn.root,
@@ -739,7 +777,7 @@ it.runIf(process.platform === 'darwin')('runs Claude through the read-only proje
       yield { type: 'result', subtype: 'success', result: 'done', session_id: 'session' }
     },
   }))
-  await runClaude(program, { ...turn, task: { ...turn.task, permission: 'read-only' } })
+  await runClaude(program, { ...turn, askUser: async () => [{ selected: [0] }], task: { ...turn.task, permission: 'read-only' } })
   expect(existsSync(join(turn.root, 'blocked'))).toBe(false)
 })
 
@@ -797,6 +835,41 @@ it('groups Claude file searches by pattern and scope even when only the later bl
   expect(turn.emit.mock.calls.filter(([kind]) => kind === 'progress').map(([, , a]) => [a.id, a.groupKey]))
     .toEqual([['t1', undefined], ['t1', 'g1'], ['t2', 'g1'], ['t3', 'g2'], ['t4', 'g3'], ['t5', undefined]])
   expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/private|src|\.ts/)
+})
+
+it('captures Claude Bash inputs before completion without parsing replay, output or unrelated tools', async () => {
+  const { program, turn } = fixture('claude')
+  const command = vi.fn<NonNullable<AgentTurn['command']>>()
+  const bash = { type: 'tool_use', id: 'private', name: 'Bash', input: {} }
+  const input = { command: "python3 -c \"Path('view.css').write_text('ok')\"" }
+  query.mockImplementationOnce(({ options }) => ({
+    close() {},
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'assistant', isReplay: true, message: { content: [{ ...bash, id: 'replay', input }] } }
+      yield { type: 'stream_event', event: { index: 1, type: 'content_block_start', content_block: bash } }
+      const json = JSON.stringify(input)
+      for (const partial_json of [json.slice(0, 10), json.slice(10)]) {
+        yield { type: 'stream_event', event: { index: 1, type: 'content_block_delta',
+          delta: { type: 'input_json_delta', partial_json } } }
+      }
+      yield { type: 'stream_event', event: { index: 1, type: 'content_block_stop' } }
+      expect(command).toHaveBeenLastCalledWith({ id: 't1', phase: 'start', ...input })
+      yield { type: 'assistant', message: { content: [{ ...bash, input }] } }
+      const message = { content: [{ type: 'tool_result', tool_use_id: bash.id, content: 'touch fake.ts' }] }
+      yield { type: 'user', isReplay: true, message }
+      yield { type: 'user', message }
+      yield { type: 'user', message }
+      turn.approve.mockResolvedValueOnce(false)
+      await options.canUseTool('Bash', { command: 'touch denied.ts' }, { toolUseID: 'deny', signal: turn.signal })
+      yield { type: 'result', subtype: 'success', result: 'done', session_id: 'claude' }
+    },
+  }))
+  await runClaude(program, { ...turn, command })
+  expect(command.mock.calls.map(([event]) => event)).toEqual([
+    { id: 't1', phase: 'start' }, { id: 't1', phase: 'start', ...input }, { id: 't1', phase: 'done' },
+    { id: 't2', phase: 'start', command: 'touch denied.ts' }, { id: 't2', phase: 'cancelled' },
+  ])
+  expect(JSON.stringify(turn.emit.mock.calls)).not.toMatch(/view\.css|fake\.ts|denied\.ts|private/)
 })
 
 it('uses full Claude file results, never edit snippets, replayed input or an unrelated tool', async () => {
@@ -886,6 +959,116 @@ it('Claude SDK uses the selected session, asks for permission and closes after s
   expect(turn.approve).toHaveBeenCalledTimes(1)
   expect(turn.emit).toHaveBeenCalledExactlyOnceWith('answer', 'reviewed')
   expect(close).toHaveBeenCalledTimes(1)
+})
+
+const scopeQuestion = {
+  header: '功能范围', question: '保留哪些功能？', multiSelect: false,
+  options: [
+    { label: '全部保留 (Recommended)', description: '只调整布局', preview: '保留原有工具栏' },
+    { label: '精简', description: '只保留文件列表' },
+  ],
+}
+
+it('returns explicit Claude answers by original question and label without granting a tool or logging responses', async () => {
+  const { program, turn } = fixture('claude')
+  const questions = [
+    scopeQuestion,
+    { ...scopeQuestion, question: '需要哪些视图？', multiSelect: true },
+    { ...scopeQuestion, question: '__proto__' },
+  ]
+  const input = {
+    questions: questions.map(q => ({ ...q, extra: 'hidden', options: q.options.map(o => ({ ...o, extra: 'hidden' })) })),
+    answers: { '保留哪些功能？': '精简' },
+    annotations: { '保留哪些功能？': { notes: 'forged' } },
+    response: 'forged',
+  }
+  const askUser = vi.fn(async () => [
+    { selected: [0], notes: [{ index: 0, text: '保留搜索' }] },
+    { selected: [0, 1], text: '自填', notes: [{ index: 0, text: '宽屏' }, { index: 1, text: '窄屏' }] },
+    { selected: [], text: '其他回答' },
+  ])
+  const request = { type: 'tool_use', id: 'q-private', name: 'AskUserQuestion', input }
+  query.mockImplementationOnce(({ options }) => ({
+    close() {},
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'assistant', message: { content: [request] } }
+      const response = await options.canUseTool(request.name, input, { toolUseID: request.id, signal: turn.signal })
+      expect(response).toEqual({
+        behavior: 'allow', updatedInput: {
+          questions,
+          answers: {
+            '保留哪些功能？': '全部保留 (Recommended)',
+            '需要哪些视图？': '全部保留 (Recommended), 精简, 自填',
+            ['__proto__']: '其他回答',
+          },
+          annotations: {
+            '保留哪些功能？': { notes: '【全部保留 (Recommended)】保留搜索' },
+            '需要哪些视图？': { notes: '【全部保留 (Recommended)】宽屏\n【精简】窄屏' },
+          },
+        },
+      })
+      expect(Object.hasOwn(response.updatedInput.answers, '__proto__')).toBe(true)
+      yield { type: 'user', message: { content: [
+        { type: 'tool_result', tool_use_id: request.id, content: JSON.stringify(response.updatedInput.answers) },
+      ] } }
+      yield { type: 'result', subtype: 'success', result: 'done', session_id: 'session' }
+    },
+  }))
+  await runClaude(program, { ...turn, askUser, task: { ...turn.task, permission: 'full-access' } })
+  expect(askUser).toHaveBeenCalledExactlyOnceWith(questions, expect.any(AbortSignal))
+  expect(turn.approve).not.toHaveBeenCalled()
+  expect(turn.emit.mock.calls).toEqual([
+    ['progress', '向你提问', { id: 't1', action: 'tool', state: 'running' }],
+    ['progress', '向你提问', { id: 't1', action: 'tool', state: 'completed' }],
+    ['answer', 'done'],
+  ])
+})
+
+it('never falls back to authorization for malformed, forged or unanswered Claude questions', async () => {
+  const { program, turn } = fixture('claude')
+  const input = { questions: [scopeQuestion] }
+  const askUser = vi.fn<NonNullable<AgentTurn['askUser']>>()
+  const tool = { toolUseID: 'q', signal: turn.signal }
+  query.mockImplementationOnce(({ options }) => ({
+    close() {},
+    async *[Symbol.asyncIterator]() {
+      for (const questions of [null, [], [scopeQuestion, scopeQuestion], [{ ...scopeQuestion, multiSelect: 'yes' }]]) {
+        expect(await options.canUseTool('AskUserQuestion', { questions }, tool)).toMatchObject({ behavior: 'deny' })
+      }
+      for (const name of ['AskUserQuestion', 'mcp__other__AskUserQuestion']) {
+        expect(await options.canUseTool(name, input, {
+          ...tool, mcpServer: { name: 'other', source: 'local' },
+        })).toMatchObject({ behavior: 'deny' })
+      }
+      expect(await options.canUseTool('mcp__other__AskUserQuestion', input, tool)).toMatchObject({ behavior: 'deny' })
+      expect(await options.canUseTool('AskUserQuestion', input, {
+        ...tool, signal: AbortSignal.abort(),
+      })).toMatchObject({ behavior: 'deny' })
+      expect(askUser).not.toHaveBeenCalled()
+      for (const reply of [null, [], [{ selected: [3] }], [{ selected: [0, 1] }]]) {
+        askUser.mockResolvedValueOnce(reply)
+        const response = await options.canUseTool('AskUserQuestion', input, tool)
+        expect(response.behavior).toBe('deny')
+        expect(response).not.toHaveProperty('updatedInput')
+      }
+      askUser.mockRejectedValueOnce(new Error('private project details'))
+      const rejected = await options.canUseTool('AskUserQuestion', input, tool)
+      expect(rejected.behavior).toBe('deny')
+      expect(rejected.message).not.toContain('private')
+      const abort = new AbortController()
+      askUser.mockImplementationOnce(async (_questions, signal) => {
+        abort.abort()
+        expect(signal.aborted).toBe(true)
+        return [{ selected: [0] }]
+      })
+      expect(await options.canUseTool('AskUserQuestion', input, {
+        ...tool, signal: abort.signal,
+      })).toMatchObject({ behavior: 'deny' })
+      yield { type: 'result', subtype: 'success', result: 'done', session_id: 'session' }
+    },
+  }))
+  await runClaude(program, { ...turn, askUser })
+  expect(turn.approve).not.toHaveBeenCalled()
 })
 
 it('separates Claude main-turn consumption from the latest context without interrupting predictions', async () => {

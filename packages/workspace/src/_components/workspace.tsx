@@ -23,7 +23,7 @@ import { LeavePlugin, PluginPanel } from "./plugin-workspace/plugin-panel";
 import { usePluginNavigation } from "../_hooks/use-workspace-plugin-navigation";
 import { useWorkspace } from "../_hooks/use-workspace";
 import { type AgentChatSlots, type ProjectFileAccess, useExtensionSlots } from "../session";
-import { EveronLogo } from "../brand";
+import { DesktopCaption } from "./desktop-caption";
 import { chatPluginTools } from "../chat/_lib/chat-plugins";
 import { ChatView } from "../chat/_components/chat-view";
 import { CloudInspector } from "../chat/_components/cloud-inspector";
@@ -89,23 +89,8 @@ function useWorkspaceViewport() {
   return { root, mobile, desktop };
 }
 
-function DesktopBrand() {
-  return (
-    <span className={styles.desktopBrand}>
-      <EveronLogo />
-    </span>
-  );
-}
-
 function pageCaption(content: ReactNode) {
-  return (
-    <div className={styles.caption}>
-      <div className={styles.captionRow}>
-        <DesktopBrand />
-        {content}
-      </div>
-    </div>
-  );
+  return <DesktopCaption>{content}</DesktopCaption>;
 }
 
 function Navigation({
@@ -119,11 +104,13 @@ function Navigation({
   localAgent,
   apps,
   mobile,
+  desktop,
 }: {
   awaitingApproval: boolean;
   localAgent?: { pending: boolean };
   apps: ReturnType<typeof usePluginNavigation>;
   mobile: boolean;
+  desktop: boolean;
 } & Omit<
   ReturnType<typeof useWorkspace>,
   "chat" | "skillsMounted" | "userId"
@@ -133,6 +120,7 @@ function Navigation({
   return (
     <WorkspaceRail
       ref={rail}
+      desktop={desktop}
       inert={apps.full}
       current={apps.active || view === "settings" ? undefined : view === "localAgent" ? "chat" : view}
       pending={awaitingApproval || localAgent?.pending}
@@ -358,7 +346,6 @@ function WorkspaceContent({
               desktopBar={
                 desktop
                   ? {
-                      brand: <DesktopBrand />,
                       active:
                         chatVisible &&
                         enabled &&
@@ -428,6 +415,7 @@ function WorkspaceContent({
     >
       <Navigation
         {...navigation}
+        desktop={!!desktop}
         apps={apps}
         mobile={mobile}
         selectView={(next) => {

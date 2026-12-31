@@ -75,7 +75,7 @@ export function createCloudFileSaver(api: string, guards: Guards) {
       const fileId = cloudFileParamsSchema.shape.id.parse(id)
       ensure(guards.valid() && guards.foreground(), '请在本机窗口重新点击')
       const token = guards.accessToken()
-      ensure(token, '请先登录 Best')
+      ensure(token, '请先登录 Everon')
       const signal = AbortSignal.timeout(TIMEOUT_MS)
       const target = api + '/api/agent/files/' + fileId
       let response: Response

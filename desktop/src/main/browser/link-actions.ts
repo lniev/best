@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, shell, type Session } from 'electron'
+import { type BrowserWindow, WebContentsView, shell, type Session } from 'electron'
 import type { SidebarBrowserCommand } from '@best/contracts'
 import { AgentError } from '../agent/errors'
 import { browserUrl } from './policy'
@@ -8,7 +8,7 @@ type Partition = { session: Session; owners: Set<number> }
 type Profile = { ready: (session: Session) => Promise<void> }
 
 const SAVE_TIMEOUT = 60_000
-const blocked = '仅支持不含账号密码的 HTTP 或 HTTPS 网页，不能打开 Best 内部地址。'
+const blocked = '仅支持不含账号密码的 HTTP 或 HTTPS 网页，不能打开 Everon 内部地址。'
 const prevent = (event: Electron.Event) => event.preventDefault()
 const asError = (message: string, cause: unknown) =>
   cause instanceof AgentError ? cause : new AgentError(message, { cause })
@@ -35,27 +35,19 @@ export function restrictedPreferences(session: Session): Electron.WebPreferences
   }
 }
 
-function cleanTitle(raw: unknown): string {
-  return typeof raw === 'string'
-    ? raw
-        .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
-        .trim()
-        .slice(0, 1024)
-    : ''
-}
-
 export function createLinkActions(options: {
   owner: BrowserWindow
   appOrigin: string
   ordinary: Partition
   profile: Profile
+  openWindow(url: string, scope: string): void
 }) {
   const { owner, appOrigin, ordinary, profile } = options
   const cleanups = new Set<() => void>()
   let disposed = false
   const alive = () => !disposed && !owner.isDestroyed()
 
-  // 独立窗口与下载视图共用的安全边界：无弹窗、无 webview，离开许可地址即中止；子框架只拦截。
+  // 下载视图的安全边界：无弹窗、无 webview，离开许可地址即中止；子框架只拦截。
   function protect(abort: () => void, wc: Electron.WebContents) {
     const guard = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
       if (browserUrl(event.url, appOrigin)) return
@@ -68,63 +60,6 @@ export function createLinkActions(options: {
     wc.on('will-attach-webview', prevent)
     wc.setWindowOpenHandler(() => ({ action: 'deny' as const }))
     wc.on('render-process-gone', abort)
-  }
-
-  async function openWindow(url: string) {
-    const child = new BrowserWindow({
-      parent: BrowserWindow.fromWebContents(owner.webContents) ?? undefined,
-      width: 960,
-      height: 720,
-      show: false,
-      webPreferences: restrictedPreferences(ordinary.session),
-    })
-    const wc = child.webContents
-    const id = wc.id
-    ordinary.owners.add(id)
-    let current = url
-    const release = () => {
-      cleanups.delete(destroy)
-      ordinary.owners.delete(id)
-    }
-    const destroy = () => {
-      release()
-      if (!child.isDestroyed()) child.destroy()
-    }
-    cleanups.add(destroy)
-    protect(destroy, wc)
-    // 始终显示可信当前域名前缀，屏蔽网页自行设置的标题。
-    const setLabel = (title: unknown) => {
-      const host = new URL(browserUrl(current, appOrigin) ?? url).host
-      const safe = cleanTitle(title)
-      if (!child.isDestroyed()) {
-        child.setTitle(safe ? `${host} · ${safe}` : host)
-      }
-    }
-    setLabel('')
-    wc.on('page-title-updated', (event, title) => {
-      event.preventDefault()
-      setLabel(title)
-    })
-    wc.on('did-navigate', (_event, next) => {
-      current = next
-      setLabel(wc.isDestroyed() ? '' : wc.getTitle())
-    })
-    wc.on('did-fail-load', (_event, code, _reason, _failedUrl, main) => {
-      if (main && code !== -3) destroy()
-    })
-    // 用户关窗只释放；加载被拒（ERR_ABORTED 除外）时清理并上抛。
-    child.once('closed', release)
-    wc.once('destroyed', release)
-    child.once('ready-to-show', () => {
-      if (!child.isDestroyed()) child.show()
-    })
-    try {
-      await wc.loadURL(url)
-    } catch (error) {
-      destroy()
-      if ((error as { errno?: unknown })?.errno === -3) return
-      throw asError('无法打开新窗口，请检查网络后重试。', error)
-    }
   }
 
   // 未挂载的 WebContentsView 仅作为下载来源，不导航主界面也不执行页面内容。
@@ -193,7 +128,7 @@ export function createLinkActions(options: {
       throw asError('浏览器配置未就绪，请稍后重试。', error)
     }
     if (!alive()) return
-    if (command.action === 'window') await openWindow(url)
+    if (command.action === 'window') options.openWindow(url, command.projectId ?? 'cloud')
     else await saveLink(url)
   }
 

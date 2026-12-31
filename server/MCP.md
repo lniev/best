@@ -1,4 +1,4 @@
-# Personal MCP on the Best server
+# Personal MCP on the Everon server
 
 Each owner decides which eligible tools to enable. New tools start disabled. The API uses the same personal catalog for remote tool selection, chat and skill dependencies. Sign in or refresh the session before using MCP. A legacy access token without a session identifier can still be used for ordinary chat.
 
