@@ -1,5 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type IDisposable } from "@xterm/xterm";
+import type { TerminalOwner } from "@best/contracts";
 import type { LocalAgentBridge, TerminalEvent } from "@best/desktop-sdk";
 import type { TerminalPhase } from "@best/workspace/tools/terminal";
 import { createTerminalImeGuard } from "./ime";
@@ -9,6 +10,11 @@ export type TerminalView = {
   terminalId?: string;
   exitCode?: number;
   error?: string;
+};
+
+export type TerminalStartOptions = {
+  owner?: TerminalOwner;
+  title?: string;
 };
 
 // Adapted from Orca src/renderer/src/components/terminal-pane/input/terminal-user-input-signal.ts
@@ -96,7 +102,9 @@ export function mountTerminal(
   bridge: LocalAgentBridge,
   update: (view: TerminalView) => void,
   sessionId?: string,
+  startOptions?: TerminalStartOptions,
 ) {
+  let options = startOptions ?? {};
   let view: TerminalView = { phase: "idle" };
   let active = false;
   let disposed = false;
@@ -252,6 +260,8 @@ export function mountTerminal(
         op: "start",
         projectId,
         ...(sessionId !== undefined && { sessionId }),
+        ...(options.owner && { owner: options.owner }),
+        ...(options.title && { title: options.title }),
         cols,
         rows,
       });
@@ -286,6 +296,9 @@ export function mountTerminal(
   return {
     start,
     stop,
+    configure(next: TerminalStartOptions) {
+      options = next;
+    },
     visible(value: boolean) {
       active = value;
       if (!active) {

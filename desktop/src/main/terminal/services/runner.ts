@@ -88,7 +88,7 @@ export const redactServiceText = (text: string): string =>
     )
     .replace(/(?:^|[\s"'])([-\w]*(?:pass(?:word)?|secret|token|api[-_]?key|credential)[-\w]*)\s*[:=]\s*("[^"]*"|'[^']*'|\S+)/gim, '$1: [REDACTED]')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b/g, '[REDACTED]')
-    .replace(/(\w+:)?\/\/[^\s/:@]+:[^\s/@]+@/g, '$1//[REDACTED]@')
+    .replace(/\/\/[^\s/:@]+:[^\s/@]+@/g, '//[REDACTED]@')
 
 export function launch(cwd: string, command: string, onExit: (run: Running) => void): Running {
   ensure(typeof cwd === 'string' && cwd.length > 0, '项目目录无效')

@@ -75,6 +75,9 @@ node --test test/desktop/specs/turn-changes.e2e.mjs
 | [本机对话](desktop/specs/turn-changes.e2e.mjs) | 模拟 Agent 修改临时项目，主聊天展开文件并打开 Diff，侧边聊天修改另一份文件，通过真实确认窗口撤销主聊天修改，逐个核对磁盘内容 |
 | [主侧聊天场景](desktop/scenarios/conversation.json) | 分片、审批允许与拒绝、缓存、输出速度、手动压缩、Agent 主动压缩和应用阈值压缩 |
 | [异常中断场景](desktop/scenarios/interruptions.json) | 请求失败、进程断开、主动停止、保留部分回复、恢复后继续发送 |
+| [聊天终端与 MCP](desktop/specs/thread-terminal.e2e.mjs) | 实际启动两个 PTY 和一个临时回环服务，模拟 ACP 客户端调用真实 MCP，校验命令、端口、服务 ID、按终端读取和跨聊天拒绝 |
+
+单独验收终端可在已有最新构建时运行 `node --test test/desktop/specs/thread-terminal.e2e.mjs`。该用例在隔离的 Electron 实例里将 Shell 用户目录指向临时目录，键盘只输入测试中固定的命令。`terminalProbe` 是这条回归的内部探针，依赖已创建的真实终端和测试标记，普通 JSON 回放不需要配置。
 
 每个用例使用独立的临时用户目录、会话数据和项目。启动器核对 Electron 的 `userData`、`sessionData`，显式屏蔽实际 Agent 的发现路径，不传入开发者的云端地址或模型凭据。无需启动服务端、数据库，也不会消耗模型额度。
 

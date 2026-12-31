@@ -348,9 +348,10 @@ export async function runClaude(program: Program, turn: AgentTurn) {
         // Orca claude-structured-permission-options.ts (MIT). Select a mode
         // explicitly to override the user's default. Best answers consent
         // callbacks even for full access, without a permanent CLI grant.
-        // dontAsk rejects AskUserQuestion before canUseTool. In read-only
-        // turns keep the sandbox and reject all other prompts below.
-        permissionMode: protect && !canAsk ? 'dontAsk' : 'default',
+        // dontAsk rejects prompts before canUseTool. Keep the callback reachable
+        // for the controlled read-only terminal MCP tools while preserving the
+        // read-only sandbox and rejecting every other prompt below.
+        permissionMode: protect && !canAsk && !turn.terminalServicesMcp ? 'dontAsk' : 'default',
         ...(protect && {
           tools: ['Read', 'Glob', 'Grep', ...(canAsk ? ['AskUserQuestion'] : [])],
           spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
@@ -380,16 +381,42 @@ export async function runClaude(program: Program, turn: AgentTurn) {
             if (result.behavior === 'deny') tools.finish(options.toolUseID, 'cancelled')
             return result
           }
-          if (protect) return { behavior: 'deny', message: '只读模式不允许此操作。' }
-          const action = claudeTool(name)[0]
-          if (!options.signal.aborted && (action === 'edit' || (commands && !options.mcpServer && action === 'command')))
-            tools.start(options.toolUseID, name, input)
           const mcpSource = (options as { mcpServer?: unknown }).mcpServer
           const sourceObject = typeof mcpSource === 'object' && mcpSource !== null
           const sourceRecord = sourceObject ? (mcpSource as Record<string, unknown>) : undefined
           const sourceName = sourceRecord?.name
           const validSourceName = typeof sourceName === 'string' && sourceName.length > 0
           const sourceType = sourceRecord?.source
+          const terminalMcp = turn.terminalServicesMcp
+          const claimedTerminal =
+            (!!terminalMcp && typeof sourceName === 'string' && sourceName === terminalMcp.name) ||
+            name === 'dev_service' ||
+            name === 'list_terminals' ||
+            name === 'read_thread_terminal' ||
+            name.endsWith('__dev_service') ||
+            name.endsWith('__list_terminals') ||
+            name.endsWith('__read_thread_terminal') ||
+            name.startsWith('mcp__best-services') ||
+            (typeof sourceName === 'string' && sourceName.startsWith('best-services'))
+          const terminalAllowed = (() => {
+            if (!claimedTerminal) return undefined
+            const mcp = terminalMcp
+            if (!mcp) return false
+            const targets = protect
+              ? ['list_terminals', 'read_thread_terminal']
+              : ['dev_service', 'list_terminals', 'read_thread_terminal']
+            const strictSource = Boolean(sourceObject) && validSourceName && sourceName === mcp.name
+            const sourceEmpty = mcpSource === undefined || mcpSource === null
+            return targets.some(
+              (target) =>
+                (name === `mcp__${mcp.name}__${target}` && (sourceEmpty || strictSource)) ||
+                (name === target && strictSource),
+            )
+          })()
+          if (protect && !terminalAllowed) return { behavior: 'deny', message: '只读模式不允许此操作。' }
+          const action = claudeTool(name)[0]
+          if (!options.signal.aborted && (action === 'edit' || (commands && !options.mcpServer && action === 'command')))
+            tools.start(options.toolUseID, name, input)
           // 电脑操作（CUA）工具须严格匹配本轮注入的服务与白名单，绝不回落普通自动放行或用户审批。
           if (isCuaName(name, sourceName)) {
             const allowed = cuaToolAllowed(name, mcpSource, computerUseMcp?.name)
@@ -430,6 +457,7 @@ export async function runClaude(program: Program, turn: AgentTurn) {
           })()
           const mcpAllowed =
             pluginAllowed ??
+            terminalAllowed ??
             (sourceObject &&
               validSourceName &&
               typeof sourceType === 'string' &&

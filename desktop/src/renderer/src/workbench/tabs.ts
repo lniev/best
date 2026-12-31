@@ -3,6 +3,7 @@ import type {
   LocalSnapshot,
   WorkbenchLayout,
 } from "@best/desktop-sdk";
+import type { TerminalOwner } from "@best/contracts";
 import type { LocalAgentPanelProps } from "@best/workspace/session";
 import { branchHead } from "../agent/branch-state";
 import { selectedAgentId, type Selection } from "../agent/selection";
@@ -21,12 +22,34 @@ export type TerminalTab = {
   title: string;
   phase: TerminalView["phase"];
   terminalId?: string;
+  owner?: TerminalOwner;
 };
 export type Tab =
   | TerminalTab
   | ChatTab
   | { kind: "preview"; projectId: string; target: ReviewTarget };
 export type Cloud = LocalAgentPanelProps["cloud"];
+
+export type TerminalOwnerContext = {
+  conversationId?: string;
+  draftId?: string;
+};
+
+export function terminalOwnerHint(
+  owner?: TerminalOwner,
+  current?: TerminalOwnerContext,
+) {
+  if (!owner) return "独立终端 · Agent 不可读取最近输出";
+  if (!current) return "已关联聊天 · 仅所属聊天的 Agent 可读取最近输出";
+  const same =
+    owner.kind === "conversation"
+      ? current.conversationId === owner.id
+      : !current.conversationId && current.draftId === owner.id;
+  if (!same) return "其他聊天已关联，当前聊天不可读取最近输出";
+  return owner.kind === "draft"
+    ? "当前草稿已关联，发送后 Agent 可读取最近输出"
+    : "当前聊天的 Agent 可读取最近输出";
+}
 
 export function keyOf(tab: Tab) {
   if (tab.kind === "terminal") return "terminal:" + tab.sessionId;

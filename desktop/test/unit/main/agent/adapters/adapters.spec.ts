@@ -1457,6 +1457,96 @@ it.each(['codex', 'acp'] as const)('%s global skill approval', async (engine) =>
   }
 })
 
+it.each(['codex', 'acp'] as const)(
+  '%s terminal MCP tools require exact server and tool names',
+  async (engine) => {
+    const terminalServicesMcp = {
+      name: 'best-services-test',
+      url: 'http://127.0.0.1:1234/mcp',
+      token: 'test',
+    }
+    for (const mode of ['list', 'read', 'spoof', 'forged', 'conflict'] as const) {
+      const { program, turn } = fixture(engine, false, 'terminal-' + mode)
+      turn.approve.mockResolvedValue(false)
+      if (engine === 'codex') await runCodex(program, { ...turn, terminalServicesMcp })
+      else await runAcp(program, { ...turn, terminalServicesMcp, task: { ...turn.task, agentId: 'kimi' } })
+      if (mode === 'list' || mode === 'read') expect(turn.approve).not.toHaveBeenCalled()
+    }
+  },
+)
+
+it('Claude injects terminal MCP tools, grants exact names and keeps read-only protection', async () => {
+  const { program, turn } = fixture('claude', true)
+  turn.approve.mockResolvedValue(false)
+  const terminalServicesMcp = {
+    name: 'best-services-test',
+    url: 'http://127.0.0.1:1234/mcp',
+    token: 'test',
+  }
+  query.mockClear().mockImplementation(() => ({
+    close: vi.fn(),
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'result', subtype: 'success', result: 'done', session_id: turn.nativeId }
+    },
+  }))
+  await runClaude(program, { ...turn, terminalServicesMcp })
+  const options = query.mock.calls.at(-1)![0].options
+  expect(options.mcpServers[terminalServicesMcp.name]).toEqual({
+    type: 'http',
+    url: terminalServicesMcp.url,
+    headers: { Authorization: 'Bearer ' + terminalServicesMcp.token },
+  })
+  const check = async (
+    target: typeof options,
+    name: string,
+    server: string,
+    expected: 'allow' | 'deny',
+  ) => {
+    const result = await target.canUseTool(name, {}, {
+      signal: turn.signal,
+      toolUseID: 'terminal',
+      mcpServer: { name: server, source: 'local' },
+    })
+    expect(result.behavior).toBe(expected)
+  }
+  await check(options, 'mcp__best-services-test__list_terminals', 'best-services-test', 'allow')
+  await check(options, 'mcp__best-services-test__read_thread_terminal', 'best-services-test', 'allow')
+  expect(turn.approve).not.toHaveBeenCalled()
+  await check(options, 'mcp__other__list_terminals', 'other', 'deny')
+  await check(options, 'mcp__best-services-test__other', 'best-services-test', 'deny')
+  await check(options, 'mcp__best-services-test__list_terminals', 'other', 'deny')
+  if (process.platform !== 'darwin') return
+  turn.approve.mockClear()
+  await runClaude(program, {
+    ...turn,
+    terminalServicesMcp,
+    askUser: async () => [{ selected: [0] }],
+    task: { ...turn.task, permission: 'read-only' },
+  })
+  const readOnly = query.mock.calls.at(-1)![0].options
+  expect(readOnly.permissionMode).toBe('default')
+  expect(readOnly.tools).toEqual(['Read', 'Glob', 'Grep', 'AskUserQuestion'])
+  await check(readOnly, 'mcp__best-services-test__list_terminals', 'best-services-test', 'allow')
+  await check(readOnly, 'mcp__best-services-test__read_thread_terminal', 'best-services-test', 'allow')
+  await check(readOnly, 'mcp__best-services-test__dev_service', 'best-services-test', 'deny')
+  await check(readOnly, 'mcp__other__list_terminals', 'other', 'deny')
+  await check(readOnly, 'mcp__best-services-test__list_terminals', 'other', 'deny')
+  expect(turn.approve).not.toHaveBeenCalled()
+  turn.approve.mockClear()
+  await runClaude(program, {
+    ...turn,
+    terminalServicesMcp,
+    task: { ...turn.task, permission: 'read-only' },
+  })
+  const noAskUser = query.mock.calls.at(-1)![0].options
+  expect(noAskUser.permissionMode).toBe('default')
+  expect(noAskUser.tools).toEqual(['Read', 'Glob', 'Grep'])
+  await check(noAskUser, 'mcp__best-services-test__list_terminals', 'best-services-test', 'allow')
+  await check(noAskUser, 'mcp__best-services-test__read_thread_terminal', 'best-services-test', 'allow')
+  await check(noAskUser, 'mcp__best-services-test__dev_service', 'best-services-test', 'deny')
+  expect(turn.approve).not.toHaveBeenCalled()
+})
+
 it.runIf(process.platform === 'darwin')(
   'filters Kimi project skills while preserving file permissions',
   async () => {

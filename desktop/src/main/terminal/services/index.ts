@@ -20,6 +20,7 @@ type Ctx = { scope: Scope; root: string; signal: AbortSignal; id: string; p: Pro
 export function createTerminalServices({ directory }: { directory: string }) {
   const store = registry(directory)
   const projects = new Map<string, Project>()
+  const revoked = new Set<string>()
   const closed = new AbortController()
   let tail: Promise<unknown> = Promise.resolve()
   const asError = (e: unknown) => e instanceof AgentError ? e : new AgentError('服务操作失败', { cause: e })
@@ -171,6 +172,7 @@ export function createTerminalServices({ directory }: { directory: string }) {
     if (first) throw first
   }
   const request = (req: DevServiceRequest, scope: Scope): Promise<DevServiceResult> => {
+    revoked.delete(req.projectId)
     const p = get(req.projectId)
     const signal = AbortSignal.any([scope.signal, p.project.signal, closed.signal])
     return enqueue(async () => {
@@ -204,7 +206,41 @@ export function createTerminalServices({ directory }: { directory: string }) {
       } catch (e) { throw asError(e) }
     })
   }
+  const matchListener = (projectId: string, listener: Listener): string | undefined => {
+    try {
+      if (closed.signal.aborted || revoked.has(projectId)) return undefined
+      const p = projects.get(projectId)
+      if (p?.project.signal.aborted) return undefined
+      const rows = store.read(projectId)
+      if (p) {
+        for (const [id, item] of p.ids) {
+          if (rows.some(row => row.port === item.port)) p.ids.delete(id)
+        }
+      }
+      for (const row of rows) {
+        const expected = p?.managed.get(row.id)?.listener ?? row.firstOriginal
+        if (expected && sameListener(expected, listener)) return row.id
+      }
+      if (rows.some(row => row.port === listener.port)) return undefined
+      const target = p ?? get(projectId)
+      for (const [id, item] of target.ids) {
+        if (item.port === listener.port && !sameListener(item, listener)) target.ids.delete(id)
+      }
+      for (const [id, item] of target.ids) if (sameListener(item, listener)) return id
+      const id = randomUUID()
+      target.ids.set(id, listener)
+      while (target.ids.size > 100) {
+        const oldest = target.ids.keys().next().value
+        if (oldest === undefined) break
+        target.ids.delete(oldest)
+      }
+      return id
+    } catch {
+      return undefined
+    }
+  }
   const revoke = (projectId: string) => {
+    revoked.add(projectId)
     const p = get(projectId)
     p.project.abort()
     return enqueue(async () => {
@@ -223,5 +259,5 @@ export function createTerminalServices({ directory }: { directory: string }) {
       if (first) throw asError(first)
     })
   }
-  return { request, revoke, stop }
+  return { request, revoke, stop, matchListener }
 }

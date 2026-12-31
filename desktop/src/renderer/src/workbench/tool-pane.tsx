@@ -4,7 +4,7 @@ import type {
   LocalSnapshot,
   LocalProject,
 } from "@best/desktop-sdk";
-import type { CodeGuidePosition } from "@best/contracts";
+import type { CodeGuidePosition, TerminalOwner } from "@best/contracts";
 import { ReviewPanel, ReviewPreview, type ReviewTarget } from "../review";
 import type { ReviewContext } from "../review/review";
 import type { Editors } from "../editor";
@@ -53,6 +53,7 @@ type Props = {
     url?: string,
     replace?: string,
     privateMode?: boolean,
+    owner?: TerminalOwner,
   ): void;
   open(target: ReviewTarget, replace?: string): void;
   onPopup?(pageId: string, privateMode?: boolean): void;
@@ -193,8 +194,12 @@ export function ToolPane({
               snapshot={snapshot}
               disabled={blocked}
               send={send}
+              draftId={tab.id}
               initialConversationId={tab.conversationId}
               onPreview={(target) => open(target)}
+              onNewTerminal={(owner) =>
+                launch("terminal", undefined, undefined, undefined, owner)
+              }
               defaultAgentId={
                 current.kind === "local" && current.agentId !== "best-local"
                   ? current.agentId
@@ -221,9 +226,11 @@ export function ToolPane({
             project={selectedProject}
             active={live}
             bridge={bridge}
+            {...(tab.owner && { owner: tab.owner })}
             standalone={{
               sessionId: tab.sessionId,
               title: tab.title,
+              ...(tab.owner && { owner: tab.owner }),
               onView: (v: TerminalView) =>
                 changeTab(host, tab.id, {
                   phase: v.phase,

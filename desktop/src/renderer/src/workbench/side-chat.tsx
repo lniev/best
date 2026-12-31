@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { BookOpen, MessageCircle } from "lucide-react";
+import { BookOpen, MessageCircle, SquareTerminal } from "lucide-react";
+import { IconButton } from "@best/ui/button";
 import {
   canStart,
   defaultChat,
@@ -34,7 +35,7 @@ import {
   ContextUsagePopover,
   attachmentIssue,
 } from "@best/workspace/context";
-import type { LocalContext } from "@best/contracts";
+import type { LocalContext, TerminalOwner } from "@best/contracts";
 import type { Action, OnThreadBlocked } from "../agent/client";
 import type { Open, ReviewTarget } from "../review/review";
 import { FeedbackState } from "@best/workspace/feedback";
@@ -76,7 +77,9 @@ type Props = {
   send(action: Action, onThreadBlocked?: OnThreadBlocked): Promise<LocalSnapshot | undefined>;
   defaultAgentId?: LocalTask["agentId"];
   initialConversationId?: string;
+  draftId?: string;
   onTitle(title: string, conversationId: string): void;
+  onNewTerminal?(owner: TerminalOwner): void;
   onCloudCreated?(conversationId: string, projectId: string): void;
   cloudProjects?: ReadonlyMap<string, string>;
   onPreview: Open;
@@ -111,7 +114,9 @@ function Chat({
   send,
   defaultAgentId,
   initialConversationId,
+  draftId,
   onTitle,
+  onNewTerminal,
   onCloudCreated,
   cloudProjects,
   onPreview,
@@ -123,6 +128,7 @@ function Chat({
 }: Props) {
   const requestLogin = useExtensionSlots()?.requestLogin;
   const [cloud, setCloud] = useState<boolean | string>(false);
+  const sideDraftId = draftId;
   const available = snapshot.agents.filter(canStart);
   const initialAgentId =
     available.find((item) => item.id === defaultAgentId)?.id ??
@@ -373,6 +379,8 @@ function Chat({
     (!!prompt || att.length > 0 || !!skills.manual);
   const title = first?.prompt;
   const conversationId = first?.conversationId;
+  const ownerConversationId =
+    first?.conversationId ?? selection.conversationId ?? initialConversationId;
   const rename = useEffectEvent(onTitle);
   useEffect(() => {
     if (title && conversationId)
@@ -472,6 +480,13 @@ function Chat({
         return;
       }
       let refused = false;
+      const draftTerminal =
+        !first &&
+        !initialConversationId &&
+        !project.projectless &&
+        sideDraftId
+          ? { terminalDraftId: sideDraftId }
+          : {};
       const result = await codexThread.sendTurn({
         op: "start",
         ...(prediction.requestNative && { promptSuggestion: true as const }),
@@ -491,6 +506,7 @@ function Chat({
             : "请分析本次附加的上下文。"),
         ...(sent.length && { context: sent }),
         ...(first && { conversationId: first.conversationId }),
+        ...draftTerminal,
       }, () => { refused = true; });
       if (refused) return;
       // A side request never updates the primary activeConversationId.
@@ -590,6 +606,27 @@ function Chat({
           />
         )}
         <bdi>{project.alias || project.name}</bdi>
+        {authorized && !project.projectless && (
+          <IconButton
+            type="button"
+            data-density="compact"
+            aria-label="新建侧边聊天终端"
+            title="新建侧边聊天终端 · 此侧边聊天的 Agent 可读取最近输出"
+            disabled={blocked || (!ownerConversationId && !sideDraftId)}
+            onClick={() => {
+              if (!onNewTerminal) return;
+              if (ownerConversationId)
+                onNewTerminal({
+                  kind: "conversation",
+                  id: ownerConversationId,
+                });
+              else if (sideDraftId)
+                onNewTerminal({ kind: "draft", id: sideDraftId });
+            }}
+          >
+            <SquareTerminal aria-hidden />
+          </IconButton>
+        )}
         {onComputer && <ComputerButton open={onComputer} side />}
       </header>
       <div className={styles.rail}>

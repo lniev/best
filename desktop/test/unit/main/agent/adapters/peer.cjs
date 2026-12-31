@@ -14,6 +14,11 @@ const options = [
 ]
 const cuaMcp = { name: 'best-computer-use-test', url: 'http://127.0.0.1:1234/mcp', token: 'test' }
 const pluginMcpName = 'best-plugins-test'
+const terminalMcp = { name: 'best-services-test', url: 'http://127.0.0.1:1234/mcp', token: 'test' }
+const terminalBehaviorFor = (value) => {
+  const mode = value.startsWith('terminal-') ? value.slice('terminal-'.length) : ''
+  return mode ? { mode, allow: mode === 'list' || mode === 'read' } : undefined
+}
 const pluginBehaviorFor = (value) => {
   if (!value.startsWith('global-skill') && !value.startsWith('code-guide')) return
   return { tool: value.startsWith('code-guide') ? 'code_guide' : 'global_skill', special: value.split('-')[2] }
@@ -359,7 +364,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             agentCapabilities:
               behavior === 'resume-only' ? { sessionCapabilities: { resume: {} } } : {
                   loadSession: true,
-                  ...(pluginBehaviorFor(behavior) || (behavior.startsWith('cua-') && !behavior.includes('http-declined'))
+                  ...(pluginBehaviorFor(behavior) ||
+                  (behavior.startsWith('cua-') && !behavior.includes('http-declined')) ||
+                  terminalBehaviorFor(behavior)
                     ? { mcpCapabilities: { http: true } }
                     : {}),
                 },
@@ -400,6 +407,20 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         assert.equal(server.type, 'http')
         assert.equal(server.url, cuaMcp.url)
         assert.deepEqual(server.headers, [{ name: 'Authorization', value: 'Bearer ' + cuaMcp.token }])
+      }
+    }
+    if (terminalBehaviorFor(behavior)) {
+      if (codex) {
+        assert.equal(params.config['mcp_servers.' + terminalMcp.name + '.url'], terminalMcp.url)
+        assert.deepEqual(params.config['mcp_servers.' + terminalMcp.name + '.http_headers'], {
+          Authorization: 'Bearer ' + terminalMcp.token,
+        })
+      } else {
+        assert.equal(params.mcpServers.length, 1)
+        assert.deepEqual(params.mcpServers[0], {
+          name: terminalMcp.name, type: 'http', url: terminalMcp.url,
+          headers: [{ name: 'Authorization', value: 'Bearer ' + terminalMcp.token }],
+        })
       }
     }
     session = true
@@ -810,6 +831,47 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         params: { sessionId, options, toolCall },
       })
     }
+    const terminalMode = terminalBehaviorFor(behavior)?.mode
+    if (terminalMode) {
+      const prefix = 'mcp__' + terminalMcp.name + '__'
+      if (codex) {
+        const serverName = terminalMode === 'spoof' ? 'other' : terminalMcp.name
+        const tool = terminalMode === 'read' ? prefix + 'read_thread_terminal'
+          : terminalMode === 'forged' ? 'mcp__other__list_terminals' : 'list_terminals'
+        return send({
+          id: 'approval',
+          method: 'mcpServer/elicitation/request',
+          params: {
+            ...scope,
+            serverName,
+            mode: 'form',
+            _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: tool },
+            ...(terminalMode === 'conflict' ? { toolName: 'read_thread_terminal' } : {}),
+            requestedSchema: { type: 'object', properties: {} },
+          },
+        })
+      }
+      const title = terminalMode === 'forged' ? 'mcp__other__list_terminals'
+        : terminalMode === 'read' ? prefix + 'read_thread_terminal' : prefix + 'list_terminals'
+      return send({
+        id: 'approval',
+        method: 'session/request_permission',
+        params: {
+          sessionId,
+          options,
+          toolCall: {
+            toolCallId: 'tool',
+            title,
+            ...(terminalMode === 'spoof'
+              ? { _meta: { mcp: { serverName: 'other', toolName: 'list_terminals' } } }
+              : {}),
+            ...(terminalMode === 'conflict'
+              ? { _meta: { mcp: { serverName: terminalMcp.name, toolName: 'read_thread_terminal' } } }
+              : {}),
+          },
+        },
+      })
+    }
     const pluginBehavior = pluginBehaviorFor(behavior)
     if (pluginBehavior) {
       const serverName = pluginBehavior.special === 'spoof' ? 'other' : pluginMcpName
@@ -902,6 +964,27 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (method === '$/cancel_request' || method === '$/cancelRequest') return
   assert.equal(id, 'approval')
+  const terminalMode = terminalBehaviorFor(behavior)
+  if (terminalMode) {
+    if (codex) {
+      if (terminalMode.allow) assert.deepEqual(result, { action: 'accept', content: null, _meta: null })
+      else {
+        assert.equal(result, undefined)
+        assert.equal(error?.code, -32601)
+      }
+      return send({
+        method: 'turn/completed',
+        params: { threadId: sessionId, turn: { id: scope.turnId, status: 'completed' } },
+      })
+    }
+    assert.deepEqual(
+      result,
+      terminalMode.allow
+        ? { outcome: { outcome: 'selected', optionId: 'once' } }
+        : { outcome: { outcome: 'cancelled' } },
+    )
+    return send({ id: request, result: { stopReason: 'end_turn' } })
+  }
   const pluginBehavior = pluginBehaviorFor(behavior)
   if (pluginBehavior) {
     const expected = !pluginBehavior.special

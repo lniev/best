@@ -474,6 +474,7 @@ export const localCommandSchema = z.discriminatedUnion('op', [
     modelId,
     delayMinutes: z.int().min(1).max(1440).optional(),
     conversationId: id.optional(),
+    terminalDraftId: id.optional(),
     taskId: id,
     prompt: z.string().trim().min(1).max(8000),
     ...settings,
@@ -517,7 +518,16 @@ export const localCommandSchema = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('undo'), taskId: id, changeId: id }),
   z.strictObject({ op: z.literal('undoTurn'), taskId: id }),
-]);
+]).refine(
+  (command) =>
+    command.op !== 'start' ||
+    command.terminalDraftId === undefined ||
+    command.conversationId === undefined,
+  {
+    message: 'terminalDraftId is only valid when no conversationId is present',
+    path: ['terminalDraftId'],
+  },
+);
 export type LocalCommand = z.infer<typeof localCommandSchema>;
 
 export const localTaskSchema = z.strictObject({

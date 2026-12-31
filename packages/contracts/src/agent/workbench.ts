@@ -696,6 +696,18 @@ export type RemoteBrowserAction = z.infer<typeof remoteBrowserActionSchema>;
 
 
 const terminalId = z.uuidv4().lowercase();
+const terminalOwnerId = z.uuidv4().lowercase();
+// Ownership is created by Main, never supplied by a terminal query or MCP tool.
+export const terminalOwnerSchema = z.strictObject({
+  kind: z.enum(['conversation', 'draft']),
+  id: terminalOwnerId,
+});
+export type TerminalOwner = z.infer<typeof terminalOwnerSchema>;
+const terminalTitle = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
 const size = { cols: z.int().min(2).max(600), rows: z.int().min(1).max(300) };
 export const terminalCommandSchema = z.discriminatedUnion('op', [
   z.strictObject({
@@ -703,8 +715,11 @@ export const terminalCommandSchema = z.discriminatedUnion('op', [
     projectId,
     // Omit for the project's bottom terminal. Each tab owns a stable session ID.
     sessionId: z.uuidv4().lowercase().optional(),
+    owner: terminalOwnerSchema.optional(),
+    title: terminalTitle.optional(),
     ...size,
   }),
+  z.strictObject({ op: z.literal('activate'), projectId, terminalId }),
   z.strictObject({
     op: z.literal('input'),
     projectId,
@@ -715,6 +730,36 @@ export const terminalCommandSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('stop'), projectId, terminalId }),
 ]);
 export const terminalResultSchema = z.strictObject({ terminalId });
+const terminalPort = z.int().min(1).max(65535);
+export const threadTerminalInfoSchema = z.strictObject({
+  terminalId,
+  title: terminalTitle,
+  active: z.boolean(),
+  cwd: z.string().min(1).max(4096).optional(),
+  command: z.string().min(1).max(4096).optional(),
+  state: z.enum(['idle', 'running', 'unknown']),
+  ports: z.array(terminalPort).max(64),
+  serviceIds: z.array(z.string().min(1).max(128)).max(100).optional(),
+});
+export type ThreadTerminalInfo = z.infer<typeof threadTerminalInfoSchema>;
+export const threadTerminalInputSchema = z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('list') }),
+  z.strictObject({
+    op: z.literal('read'),
+    terminalId: terminalId.optional(),
+    lines: z.int().min(1).max(500).optional(),
+  }),
+]);
+export type ThreadTerminalInput = z.infer<typeof threadTerminalInputSchema>;
+export const threadTerminalResultSchema = z.union([
+  z.strictObject({ terminals: z.array(threadTerminalInfoSchema).max(64) }),
+  z.strictObject({
+    terminal: threadTerminalInfoSchema,
+    output: z.string().max(16000),
+    truncated: z.boolean(),
+  }),
+]);
+export type ThreadTerminalResult = z.infer<typeof threadTerminalResultSchema>;
 export const terminalEventSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('data'),

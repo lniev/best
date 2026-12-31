@@ -37,6 +37,7 @@ const turn = z.strictObject({
     messages: count.min(1).default(2),
     delayMs: z.int().min(0).max(5000).default(400),
   }).optional(),
+  terminalProbe: z.enum(["main", "side"]).optional(),
   outcome: z.enum(["complete", "network", "disconnect", "cancel"]).default("complete"),
 }).superRefine((t, ctx) => {
   const fail = message => ctx.addIssue({ code: "custom", message });

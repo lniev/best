@@ -1,5 +1,5 @@
-// Standalone ACP peer copied beside the test run's scenario.json. No model,
-// shell command or MCP server is contacted.
+// Standalone ACP peer copied beside the test run's scenario.json. No model or
+// shell command runs; terminalProbe only calls the injected loopback MCP.
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -15,6 +15,7 @@ if (process.argv.includes('--version')) {
 const scenario = JSON.parse(fs.readFileSync(path.join(__dirname, 'scenario.json'), 'utf8'))
 const run = fs.realpathSync(__dirname)
 const root = path.join(run, path.basename(scenario.root))
+const usesTerminalMcp = scenario.turns.some(turn => turn.terminalProbe)
 const configOptions = [{
   id: 'model', type: 'select', category: 'model', name: 'Model', currentValue: 'sample',
   options: [{ value: 'sample', name: '本机示例' }],
@@ -23,6 +24,8 @@ const send = frame => console.log(JSON.stringify({ jsonrpc: '2.0', ...frame }))
 let session
 let busy = false
 let permission
+let terminalProbeModule
+const loadTerminalProbe = () => terminalProbeModule ??= require('./terminal-probe.cjs')
 const commands = [
   ...(scenario.turns.some(t => t.usage) ? ['usage'] : []),
   ...(scenario.turns.some(t => t.compact && t.compact.mode !== 'auto') ? ['compact'] : []),
@@ -135,7 +138,9 @@ async function prompt(params) {
   const input = userText(message.text)
   const matches = scenario.turns.filter(turn => turn.prompt === input)
   check(input && matches.length === 1 && typeof matches[0].reply === 'string', 'Unknown or ambiguous fixture prompt')
-  const { approval, edits, reply, stream, usage, compact: plan, outcome } = matches[0]
+  const { approval, edits, reply, stream, usage, compact: plan, outcome, terminalProbe } = matches[0]
+  if (terminalProbe)
+    await loadTerminalProbe().verifyTerminalProbe(terminalProbe, session, run)
   if (commands.includes('compact')) meter.takeManual()
   if (approval && !await ask(approval)) {
     answer(approval.deniedReply)
@@ -179,7 +184,13 @@ async function prompt(params) {
 }
 
 async function handle({ method, params }) {
-  if (method === 'initialize') return { protocolVersion: params.protocolVersion, agentCapabilities: { loadSession: true } }
+  if (method === 'initialize') return {
+    protocolVersion: params.protocolVersion,
+    agentCapabilities: {
+      loadSession: true,
+      ...(usesTerminalMcp && { mcpCapabilities: { http: true } }),
+    },
+  }
   if (method === 'session/prompt') {
     check(!busy, 'Session is busy')
     busy = true
@@ -188,7 +199,11 @@ async function handle({ method, params }) {
   if (method === 'session/cancel' && params.sessionId === session?.id) process.exit(0)
   if (!busy && (method === 'session/new' || method === 'session/load')) {
     const id = method === 'session/new' ? 'session_' + randomUUID() : params.sessionId
-    session = { id, cwd: params.cwd }
+    session = {
+      id,
+      cwd: params.cwd,
+      mcpServers: usesTerminalMcp ? loadTerminalProbe().terminalMcpServers(params) : [],
+    }
     if (commands.length) update({ sessionUpdate: 'available_commands_update',
       availableCommands: commands.map(name => ({ name, description: name })) })
     return { sessionId: session.id, configOptions }

@@ -63,6 +63,27 @@ function codexPluginToolAllowed(
       new Set(names).size === 1
     )
   }
+  const terminalMcp = turn.terminalServicesMcp
+  const terminalTools = new Set(['dev_service', 'list_terminals', 'read_thread_terminal'])
+  const terminalClaim =
+    (typeof params.serverName === 'string' &&
+      (params.serverName === 'best-services' || params.serverName.startsWith('best-services-'))) ||
+    (!!terminalMcp && params.serverName === terminalMcp.name) ||
+    names.some((name) => /(?:^|__)(?:dev_service|list_terminals|read_thread_terminal)$/.test(name))
+  if (terminalClaim) {
+    if (
+      !terminalMcp ||
+      params.serverName !== terminalMcp.name ||
+      supplied.length === 0 ||
+      names.length !== supplied.length
+    )
+      return false
+    const prefix = 'mcp__' + terminalMcp.name + '__'
+    const allowed = (name: string) =>
+      terminalTools.has(name) ||
+      (name.startsWith(prefix) && terminalTools.has(name.slice(prefix.length)))
+    return names.every(allowed) && new Set(names).size === 1
+  }
   const reservedServer = pluginServerIsClaim(params.serverName)
   const claimed = names.some((name) => /(?:^|__)(?:plugin_tool|global_skill|parent_context|code_guide)$/.test(name))
   if (!reservedServer && !claimed) return true

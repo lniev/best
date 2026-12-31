@@ -26,6 +26,10 @@ import {
   X,
 } from "lucide-react";
 import { toolTitle, type BrowserTab, type ToolTab } from "./tool-groups";
+import {
+  terminalOwnerHint,
+  type TerminalOwnerContext,
+} from "./tabs";
 import { tabDropAt } from "./browser-tab-drag";
 import {
   attachSidewaysWheel,
@@ -75,6 +79,7 @@ export function TabStrip({
   dragging,
   closeOthers,
   cloud = false,
+  currentOwnerContext,
 }: {
   tabs: ToolTab[];
   activeId: string;
@@ -95,6 +100,7 @@ export function TabStrip({
   dragging(id?: string): void;
   closeOthers(tab: ToolTab): void;
   cloud?: boolean;
+  currentOwnerContext?: TerminalOwnerContext;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<string | undefined>(undefined);
@@ -353,7 +359,15 @@ export function TabStrip({
               >
                 <ToolTabButton
                   selected={selected}
-                  title={tab.kind === "preview" ? tab.target.path : label}
+                  title={
+                    tab.kind === "preview"
+                      ? tab.target.path
+                      : tab.kind === "terminal"
+                        ? label +
+                          " · " +
+                          terminalOwnerHint(tab.owner, currentOwnerContext)
+                        : label
+                  }
                   disabled={!enabled}
                   onPointerDown={(event) => {
                     suppressClick.current = false;

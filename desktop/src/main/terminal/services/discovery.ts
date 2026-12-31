@@ -87,7 +87,7 @@ async function lsofTcp(args: string[], signal: AbortSignal): Promise<Hit[]> {
   return []
 }
 
-function parseCwd(stdout: string): Map<number, string> {
+export function parseCwd(stdout: string): Map<number, string> {
   const map = new Map<number, string>()
   let pid = 0
   for (const raw of stdout.split('\0')) {
@@ -234,4 +234,12 @@ export async function originalAlive(identity: Listener, signal: AbortSignal): Pr
   const proc = parsePs(r.stdout).get(identity.pid)
   ensure(proc !== undefined, '无法确认进程信息，已拒绝操作')
   return proc.uid === identity.uid && proc.start === identity.start
+}
+
+export function runPs(args: string[], signal: AbortSignal) {
+  return exec(PS, args, signal)
+}
+
+export function runLsof(args: string[], signal: AbortSignal) {
+  return exec(LSOF, args, signal)
 }

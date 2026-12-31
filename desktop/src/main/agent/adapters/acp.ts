@@ -431,6 +431,7 @@ const pluginServerName = (name: string) => name === 'best-plugins' || name.start
 const pluginToolName = 'plugin_tool'
 const parentContextToolName = 'parent_context'
 const codeGuideToolName = 'code_guide'
+const terminalServiceToolNames = new Set(['dev_service', 'list_terminals', 'read_thread_terminal'])
 function isHostTool(name: string | undefined): boolean {
   return (
     name === pluginToolName ||
@@ -497,6 +498,31 @@ function resolveToolCall(
   const structured = stableName ? mcpStructuredName.exec(stableName) : null
   const title = call.title?.trim()
   const titleParts = isKimi && !ownName && title ? mcpStructuredName.exec(title) : null
+  const terminalServerClaims = [structured?.[1], titleParts?.[1], serverName].filter(
+    (v): v is string => v != null,
+  )
+  const terminalToolClaims = [
+    structured?.[2],
+    titleParts?.[2],
+    ...toolClaims.filter((v): v is string => typeof v === 'string'),
+    structured ? undefined : stableName,
+  ].filter((v): v is string => v != null)
+  const terminalClaim =
+    (terminalMcp !== undefined && terminalServerClaims.some((v) => v === terminalMcp.name)) ||
+    terminalToolClaims.some(
+      (v) => /(?:^|__)(?:dev_service|list_terminals|read_thread_terminal)$/.test(v),
+    )
+  if (terminalClaim) {
+    if (
+      !terminalMcp ||
+      terminalServerClaims.length === 0 ||
+      terminalServerClaims.some((v) => v !== terminalMcp.name) ||
+      terminalToolClaims.length === 0 ||
+      new Set(terminalToolClaims).size !== 1 ||
+      !terminalServiceToolNames.has(terminalToolClaims[0]!)
+    ) return reject
+    return { call: withName, mcp: true }
+  }
   const claimed = (server?: string, tool?: string) =>
     (server !== undefined && pluginServerName(server)) || isHostTool(tool)
   const declared =
@@ -547,8 +573,6 @@ function resolveToolCall(
   if (isKimi && !ownName) {
     if (title) {
       if (browserMcp && title === 'mcp__' + browserMcp.name + '__browser')
-        return { call: withName, mcp: true }
-      if (terminalMcp && title === 'mcp__' + terminalMcp.name + '__dev_service')
         return { call: withName, mcp: true }
       if (cached && title === cached && mcpStructuredName.test(title))
         return { call: withName, mcp: true }

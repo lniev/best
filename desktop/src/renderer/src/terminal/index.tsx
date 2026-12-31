@@ -1,6 +1,7 @@
 import { TerminalFrame, type TerminalMode } from "@best/workspace/tools/terminal";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { LocalAgentBridge, LocalProject } from "@best/desktop-sdk";
+import type { TerminalOwner } from "@best/contracts";
 import "@xterm/xterm/css/xterm.css";
 import { mountTerminal, type TerminalView } from "./runtime";
 import ServicesPanel from "./services";
@@ -12,11 +13,13 @@ type Props = {
   project: LocalProject;
   active: boolean;
   bridge: LocalAgentBridge;
+  owner?: TerminalOwner;
   onClose?(): void;
   onRunning?(running: boolean): void;
   standalone?: {
     sessionId: string;
     title: string;
+    owner?: TerminalOwner;
     onView(view: TerminalView): void;
   };
 };
@@ -30,10 +33,13 @@ export function TerminalPanel(props: Props) {
   );
 }
 
-function ProjectTerminal({ project, active, bridge, onClose, onRunning, standalone }: Props) {
+function ProjectTerminal({ project, active, bridge, owner, onClose, onRunning, standalone }: Props) {
   const sessionId = standalone?.sessionId;
+  const terminalOwner = standalone?.owner ?? owner;
+  const title = standalone?.title ?? project.alias ?? project.name;
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof mountTerminal> | undefined>(undefined);
+  const startOptions = useRef({ owner: terminalOwner, title });
   const [view, setView] = useState<TerminalView>({ phase: "idle" });
   const [mode, setMode] = useState<TerminalMode>("terminal");
   const running = useRef(onRunning);
@@ -41,7 +47,9 @@ function ProjectTerminal({ project, active, bridge, onClose, onRunning, standalo
   useLayoutEffect(() => {
     running.current = onRunning;
     publish.current = standalone?.onView;
-  }, [onRunning, standalone?.onView]);
+    startOptions.current = { owner: terminalOwner, title };
+    session.current?.configure(startOptions.current);
+  }, [onRunning, standalone?.onView, terminalOwner, title]);
   useLayoutEffect(() => {
     if (!host.current || !project.authorized) return;
     const current = mountTerminal(
@@ -54,6 +62,7 @@ function ProjectTerminal({ project, active, bridge, onClose, onRunning, standalo
         publish.current?.(next);
       },
       sessionId,
+      startOptions.current,
     );
     session.current = current;
     return () => {
@@ -72,7 +81,7 @@ function ProjectTerminal({ project, active, bridge, onClose, onRunning, standalo
   return (
     <TerminalFrame
       hidden={!active}
-      title={standalone?.title ?? project.alias ?? project.name}
+      title={title}
       aria-label={standalone?.title ?? "项目终端"}
       className="best-interactive-terminal"
       data-project-id={project.id}

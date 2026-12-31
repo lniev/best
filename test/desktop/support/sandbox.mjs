@@ -47,6 +47,8 @@ async function installAgent(dir, root, turns) {
   await symlink(process.execPath, join(dir, "node"));
   await writeFile(join(dir, "package.json"), '{"type":"commonjs"}', { flag: "wx" });
   await copyFile(new URL("../fixtures/kimi-usage.cjs", import.meta.url), join(dir, "kimi-usage.cjs"));
+  if (turns.some(turn => turn.terminalProbe))
+    await copyFile(new URL("../fixtures/terminal-probe.cjs", import.meta.url), join(dir, "terminal-probe.cjs"));
   const peer = await readFile(new URL("../fixtures/mock-acp.cjs", import.meta.url), "utf8");
   await writeFile(join(dir, "kimi"), "#!/usr/bin/env node\n" + peer, { mode: 0o700 });
   await writeFile(join(dir, "scenario.json"), JSON.stringify({ root, turns }));

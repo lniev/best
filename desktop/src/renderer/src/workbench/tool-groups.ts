@@ -563,6 +563,9 @@ export function saveGroups(
 }
 export function pruneGroups(groups: ToolGroups, snapshot: LocalSnapshot) {
   let result = groups;
+  const archived = new Set(
+    (snapshot.archivedConversations ?? []).map((entry) => entry.conversationId),
+  );
   for (const [scope, group] of Object.entries(groups)) {
     const project = snapshot.projects.find((p) => p.id === scope);
     if (scope !== cloudScope && !project) {
@@ -600,13 +603,32 @@ export function pruneGroups(groups: ToolGroups, snapshot: LocalSnapshot) {
               ))
           : t.kind === "preview" && !tabExists(t, snapshot),
     );
-    if (expired.length) {
-      if (result === groups) result = { ...groups };
-      result[scope] = removeTools(
-        group,
-        expired.map((t) => t.id),
-      );
-    }
+    const kept = expired.length
+      ? removeTools(group, expired.map((t) => t.id))
+      : group;
+    const tabs = kept.tabs.map((tab) => {
+      if (tab.kind !== "terminal" || tab.owner?.kind !== "conversation")
+        return tab;
+      const { id } = tab.owner;
+      const exists =
+        !archived.has(id) &&
+        (snapshot.tasks.some(
+          (task) =>
+            task.conversationId === id && task.projectId === tab.projectId,
+        ) ||
+          !!snapshot.branches?.some(
+            (branch) =>
+              branch.id === id && branch.projectId === tab.projectId,
+          ));
+      if (exists) return tab;
+      const next = { ...tab };
+      delete next.owner;
+      return next;
+    });
+    const ownerChanged = tabs.some((tab, index) => tab !== kept.tabs[index]);
+    if (!expired.length && !ownerChanged) continue;
+    if (result === groups) result = { ...groups };
+    result[scope] = ownerChanged ? { ...kept, tabs } : kept;
   }
   return result;
 }

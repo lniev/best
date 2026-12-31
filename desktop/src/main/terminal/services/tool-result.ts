@@ -1,4 +1,8 @@
-import { DEV_SERVICE_MAX_RESULT_CHARS, type DevService, type DevServiceResult } from '@best/contracts'
+import {
+  DEV_SERVICE_MAX_RESULT_CHARS,
+  type DevService,
+  type DevServiceResult,
+} from '@best/contracts'
 import { redactServiceText } from './runner'
 
 function forModel(service: DevService): DevService {

@@ -39,6 +39,11 @@
   border-right: 1px solid var(--ev-border-default);
   background: var(--ev-surface-rail);
 }
+/* Portals hosted inside the rail must not become flex items; their gap
+   would shift the bottom account button when a menu opens. */
+.rail > [data-base-ui-portal] {
+  display: contents;
+}
 .destinations {
   display: flex;
   flex-direction: column;

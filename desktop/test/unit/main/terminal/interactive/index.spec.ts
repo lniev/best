@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { TerminalEvent } from '@best/contracts'
+import {
+  localCommandSchema,
+  terminalCommandSchema,
+  threadTerminalInputSchema,
+  type TerminalEvent,
+  type ThreadTerminalResult,
+} from '@best/contracts'
 import { openProject } from '../../../../../src/main/projects/access'
 import { createTerminalHost } from '../../../../../src/main/terminal/interactive'
 
@@ -229,3 +235,158 @@ mac('counts simultaneous tab launches toward the host limit and cancels all on s
   expect(settled.every((result) => result.status === 'rejected')).toBe(true)
   expect(events).toEqual([])
 })
+
+function listTerminals(result: ThreadTerminalResult) {
+  if (!('terminals' in result)) throw new Error('expected terminal list')
+  return result.terminals
+}
+
+function readTerminal(result: ThreadTerminalResult) {
+  if (!('terminal' in result)) throw new Error('expected terminal snapshot')
+  return result
+}
+
+it('validates terminal ownership, activation and draft start contracts', () => {
+  const projectId = randomUUID()
+  const conversationId = randomUUID()
+  const draftId = randomUUID()
+  const terminalId = randomUUID()
+  expect(terminalCommandSchema.safeParse({ op: 'start', projectId, cols: 80, rows: 24, owner: { kind: 'conversation', id: conversationId }, title: '终端1' }).success).toBe(true)
+  expect(terminalCommandSchema.safeParse({ op: 'start', projectId, cols: 80, rows: 24, owner: { kind: 'other', id: conversationId } }).success).toBe(false)
+  expect(terminalCommandSchema.parse({ op: 'activate', projectId, terminalId })).toEqual({ op: 'activate', projectId, terminalId })
+  const start = { op: 'start', projectId, agentId: 'codex', modelId: 'gpt-5', taskId: randomUUID(), prompt: 'hello' } as const
+  expect(localCommandSchema.safeParse({ ...start, terminalDraftId: draftId }).success).toBe(true)
+  expect(localCommandSchema.safeParse({ ...start, conversationId, terminalDraftId: draftId }).success).toBe(false)
+  expect(threadTerminalInputSchema.safeParse({ op: 'read', terminalId, lines: 500 }).success).toBe(true)
+})
+
+mac(
+  'isolates conversation terminals, migrates drafts, selects active and falls back after exit',
+  async () => {
+    const { host, start, projectId, transcript } = await setup()
+    const first = randomUUID()
+    const second = randomUUID()
+    const draftId = randomUUID()
+    const migrated = randomUUID()
+    const sessionId = randomUUID()
+    const [a1, a2, b1, independent, draft] = await Promise.all([
+      host.request({ ...start, sessionId, owner: { kind: 'conversation', id: first } }),
+      host.request({ ...start, sessionId: randomUUID(), owner: { kind: 'conversation', id: first }, title: '终端 A2' }),
+      host.request({ ...start, sessionId: randomUUID(), owner: { kind: 'conversation', id: second } }),
+      host.request({ ...start, sessionId: randomUUID() }),
+      host.request({ ...start, sessionId: randomUUID(), owner: { kind: 'draft', id: draftId }, title: '终端 草稿' }),
+    ])
+    await expect(host.request({ ...start, sessionId, owner: { kind: 'conversation', id: second } })).rejects.toThrow()
+    const markers: [string, string][] = [
+      [a1.terminalId, 'MARK_A1'],
+      [a2.terminalId, 'MARK_A2'],
+      [b1.terminalId, 'MARK_B1'],
+      [independent.terminalId, 'MARK_I'],
+      [draft.terminalId, 'MARK_D'],
+    ]
+    await Promise.all(markers.map(([terminalId, marker]) =>
+      host.request({ op: 'input', projectId, terminalId, data: `printf '${marker}\\n'\r` })))
+    await vi.waitFor(() => {
+      for (const [, marker] of markers) expect(transcript()).toContain(marker)
+    }, { timeout: 2500 })
+    const scope = (conversationId: string, project = projectId) => ({
+      projectId: project,
+      conversationId,
+      signal: new AbortController().signal,
+      check() {},
+    })
+    const firstScope = scope(first)
+    const initial = listTerminals(await host.query(firstScope, { op: 'list' }))
+    expect(new Set(initial.map((terminal) => terminal.terminalId))).toEqual(new Set([a1.terminalId, a2.terminalId]))
+    for (const terminalId of [b1.terminalId, independent.terminalId, draft.terminalId])
+      await expect(host.query(firstScope, { op: 'read', terminalId })).rejects.toThrow()
+    await host.request({ op: 'activate', projectId, terminalId: a1.terminalId })
+    const selected = listTerminals(await host.query(firstScope, { op: 'list' }))
+    expect(selected.map((terminal) => [terminal.terminalId, terminal.active])).toEqual([
+      [a1.terminalId, true],
+      [a2.terminalId, false],
+    ])
+    let read = readTerminal(await host.query(firstScope, { op: 'read' }))
+    expect(read.terminal).toMatchObject({ terminalId: a1.terminalId, active: true })
+    expect(read.output).toContain('MARK_A1')
+    expect(read.output).not.toContain('MARK_A2')
+    await host.request({ op: 'input', projectId, terminalId: a2.terminalId, data: "printf 'MARK_A2_AGAIN\\n'\r" })
+    await vi.waitFor(() => expect(transcript()).toContain('MARK_A2_AGAIN'), { timeout: 2500 })
+    read = readTerminal(await host.query(firstScope, { op: 'read' }))
+    expect(read.terminal).toMatchObject({ terminalId: a2.terminalId, active: true })
+    await host.request({ op: 'stop', projectId, terminalId: a2.terminalId })
+    read = readTerminal(await host.query(firstScope, { op: 'read' }))
+    expect(read.terminal).toMatchObject({ terminalId: a1.terminalId, active: true })
+    expect(read.output).toContain('MARK_A1')
+    host.bindDraft(randomUUID(), draftId, migrated)
+    expect(listTerminals(await host.query(scope(migrated), { op: 'list' }))).toEqual([])
+    host.bindDraft(projectId, draftId, migrated)
+    expect(listTerminals(await host.query(scope(migrated), { op: 'list' })).map((terminal) => terminal.terminalId))
+      .toEqual([draft.terminalId])
+    read = readTerminal(await host.query(scope(migrated), { op: 'read' }))
+    expect(read.output).toContain('MARK_D')
+    host.detachConversations(new Set([first]))
+    expect(listTerminals(await host.query(firstScope, { op: 'list' }))).toEqual([])
+    await expect(host.query(firstScope, { op: 'read' })).rejects.toThrow()
+    expect(listTerminals(await host.query(scope(second), { op: 'list' })).map((terminal) => terminal.terminalId))
+      .toEqual([b1.terminalId])
+  },
+  20000,
+)
+
+mac('rejects revoked or detached queries and closed targets during async inspection', async () => {
+  const { host, start, projectId, deny } = await setup()
+  const conversationId = randomUUID()
+  const { terminalId } = await host.request({
+    ...start,
+    sessionId: randomUUID(),
+    owner: { kind: 'conversation', id: conversationId },
+  })
+  const makeScope = (options?: { projectId?: string; signal?: AbortSignal; check?: () => void }) => ({
+    projectId: options?.projectId ?? projectId,
+    conversationId,
+    signal: options?.signal ?? new AbortController().signal,
+    check: options?.check ?? (() => {}),
+  })
+  await expect(host.query(makeScope({ projectId: randomUUID() }), { op: 'read', terminalId })).rejects.toThrow()
+  const aborting = new AbortController()
+  const pendingAbort = host.query(makeScope({ signal: aborting.signal }), { op: 'read' })
+  aborting.abort()
+  await expect(pendingAbort).rejects.toThrow()
+  let allowed = true
+  const pendingExpire = host.query(makeScope({
+    check() {
+      if (!allowed) throw new Error('会话已关闭')
+    },
+  }), { op: 'read' })
+  allowed = false
+  await expect(pendingExpire).rejects.toThrow('会话已关闭')
+  const pendingDetach = host.query(makeScope(), { op: 'read' })
+  host.detachConversations(new Set([conversationId]))
+  await expect(pendingDetach).rejects.toThrow()
+  const freshConversation = randomUUID()
+  const fresh = await host.request({
+    ...start,
+    sessionId: randomUUID(),
+    owner: { kind: 'conversation', id: freshConversation },
+  })
+  const freshScope = {
+    projectId,
+    conversationId: freshConversation,
+    signal: new AbortController().signal,
+    check() {},
+  }
+  const pendingClose = host.query(freshScope, { op: 'read', terminalId: fresh.terminalId })
+  await Promise.all([
+    expect(pendingClose).rejects.toThrow(),
+    host.request({ op: 'stop', projectId, terminalId: fresh.terminalId }),
+  ])
+  const revoked = await host.request({
+    ...start,
+    sessionId: randomUUID(),
+    owner: { kind: 'conversation', id: freshConversation },
+  })
+  const pendingRevoke = host.query(freshScope, { op: 'read', terminalId: revoked.terminalId })
+  deny()
+  await expect(pendingRevoke).rejects.toThrow()
+}, 15000)

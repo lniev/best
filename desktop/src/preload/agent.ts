@@ -349,7 +349,7 @@ if (
         )
           throw new Error('请在当前终端输入')
         captured = undefined
-      } else if (command.op !== 'resize') userAction()
+      } else if (command.op !== 'resize' && command.op !== 'activate') userAction()
       const reply = await ipcRenderer.invoke('workbench:pty', command)
       if (reply.error) throw new Error(reply.error)
       return reply.result

@@ -78,6 +78,7 @@ import type {
   CodeGuidePosition,
   CodeGuideRequest,
   CodeGuideSummary,
+  TerminalOwner,
 } from "@best/contracts";
 import type { ReviewTarget } from "../review";
 import {
@@ -278,6 +279,11 @@ export function Workbench({
   );
   const activeTerminal =
     right && selected?.kind === "terminal" ? keyOf(selected) : undefined;
+  const selectedTerminal =
+    right && active && selected?.kind === "terminal" ? selected : undefined;
+  const selectedTerminalId = selectedTerminal?.terminalId;
+  const selectedTerminalProject = selectedTerminal?.projectId;
+  const selectedTerminalPhase = selectedTerminal?.phase;
   const allowed = useMemo(
     () =>
       new Set(snapshot.projects.filter((p) => p.authorized).map((p) => p.id)),
@@ -466,14 +472,21 @@ export function Workbench({
   function changeTab(key: string, id: string, patch: ToolPatch) {
     update(key, (old) => {
       const tab = old.tabs.find((t) => t.id === id);
+      if (!tab) return old;
+      const bound =
+        tab.kind === "side" && patch.conversationId
+          ? rebindDraftOwner(old, tab.id, patch.conversationId)
+          : old;
       if (
-        !tab ||
+        bound === old &&
         Object.entries(patch).every(([k, v]) => Reflect.get(tab, k) === v)
       )
         return old;
       return {
-        ...old,
-        tabs: old.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        ...bound,
+        tabs: bound.tabs.map((t) =>
+          t.id === id ? { ...t, ...patch } : t,
+        ),
       };
     });
   }
@@ -715,6 +728,13 @@ export function Workbench({
       !before.conversationId &&
       current.conversationId &&
       current.draftId === before.draftId;
+    if (promotion && current.kind === "local") {
+      const { projectId, draftId, conversationId } = current;
+      if (projectId && draftId && conversationId)
+        update(projectId, (g) =>
+          rebindDraftOwner(g, draftId, conversationId),
+        );
+    }
     setLast({ current, reveal });
     const keep = chats.filter(
       (t) =>
@@ -803,6 +823,26 @@ export function Workbench({
     terminalLive(live);
     return () => terminalLive(false);
   }, [live, terminalLive]);
+  useEffect(() => {
+    if (
+      !selectedTerminalId ||
+      !selectedTerminalProject ||
+      selectedTerminalPhase !== "running"
+    )
+      return;
+    void bridge
+      .terminal({
+        op: "activate",
+        projectId: selectedTerminalProject,
+        terminalId: selectedTerminalId,
+      })
+      .catch(() => {});
+  }, [
+    bridge,
+    selectedTerminalId,
+    selectedTerminalProject,
+    selectedTerminalPhase,
+  ]);
   const durable = useMemo(
     () => JSON.stringify({
       ...saveGroups(groups, scope, snapshot.layout?.height ?? 224),
@@ -1057,7 +1097,19 @@ export function Workbench({
     if (ok && full) closeSide();
     return ok;
   }
-  function createShellTab(projectId: string, replace?: string) {
+  function mainTerminalOwner(projectId: string): TerminalOwner | undefined {
+    if (current.kind !== "local" || current.projectId !== projectId)
+      return undefined;
+    if (current.conversationId)
+      return { kind: "conversation", id: current.conversationId };
+    if (current.draftId) return { kind: "draft", id: current.draftId };
+    return undefined;
+  }
+  function createShellTab(
+    projectId: string,
+    replace?: string,
+    owner?: TerminalOwner,
+  ) {
     const sessionId = crypto.randomUUID();
     revealTool(
       projectId,
@@ -1068,11 +1120,16 @@ export function Workbench({
         projectId,
         title: "终端 " + ++terminalNumber.current,
         phase: "idle",
+        ...(owner && { owner }),
       },
       replace,
     );
   }
-  async function createTerminal(projectId: string, replace?: string) {
+  async function createTerminal(
+    projectId: string,
+    replace?: string,
+    terminalOwner?: TerminalOwner,
+  ) {
     if (snapshot.projects.some(p => p.id === projectId && p.projectless)) {
       warn("请先选择项目文件夹再打开终端");
       return;
@@ -1084,7 +1141,7 @@ export function Workbench({
     try {
       if (!owner.authorized && !(await authorize(projectId))) return;
       if (!(await focusProject(projectId))) return;
-      createShellTab(projectId, replace);
+      createShellTab(projectId, replace, terminalOwner);
     } finally {
       launching.current = false;
     }
@@ -1148,6 +1205,7 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
     url?: string,
     replace?: string,
     privateMode?: boolean,
+    terminalOwner?: TerminalOwner,
   ) {
     if (blocked) return;
     if (kind === "computer" && requestLogin) return requestLogin();
@@ -1196,7 +1254,12 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
     }
     const owner = focused ?? (await pick());
     if (!owner) return;
-    if (kind === "terminal") return createTerminal(owner.id, replace);
+    if (kind === "terminal")
+      return createTerminal(
+        owner.id,
+        replace,
+        terminalOwner ?? mainTerminalOwner(owner.id),
+      );
     if (kind === "side" && !owner.authorized && !(await authorize(owner.id)))
       return;
     revealTool(
@@ -1831,6 +1894,14 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
             zoom={narrow ? undefined : () => maximize((v) => !v)}
             hide={closeSide}
             cloud={current.kind === "cloud"}
+            currentOwnerContext={
+              current.kind === "local"
+                ? {
+                    conversationId: current.conversationId,
+                    draftId: current.draftId,
+                  }
+                : {}
+            }
           />
         )}
         {full && approvalHint}
@@ -2037,6 +2108,28 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
       </div>
     </GuideContext.Provider>
   );
+}
+
+function rebindDraftOwner(
+  group: ToolGroup,
+  draftId: string,
+  conversationId: string,
+): ToolGroup {
+  let changed = false;
+  const tabs = group.tabs.map((tab) => {
+    if (
+      tab.kind !== "terminal" ||
+      tab.owner?.kind !== "draft" ||
+      tab.owner.id !== draftId
+    )
+      return tab;
+    changed = true;
+    return {
+      ...tab,
+      owner: { kind: "conversation" as const, id: conversationId },
+    };
+  });
+  return changed ? { ...group, tabs } : group;
 }
 
 function Divider({
