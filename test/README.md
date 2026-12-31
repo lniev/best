@@ -2,20 +2,22 @@
 
 从仓库根目录运行。需要 Node.js 22.12 或更高版本、项目指定的 pnpm 和可交互的图形桌面。首次使用先执行 `pnpm install`。首次构建可能需要下载 Electron 或准备本机运行时，无需单独安装 Playwright 的浏览器。
 
-```sh
-# 构建桌面端及依赖，再运行全部桌面端到端用例
-pnpm test:desktop
+默认按改动选择相关流程。以下命令各自独立，已有最新构建时可以直接运行对应的文件或 JSON 场景。
 
-# 已有最新构建、只修改了测试脚本时
-pnpm test:desktop:run
+```sh
+# 首次运行或桌面端及其依赖发生变化时，只更新构建
+pnpm --filter desktop... --if-present run build
+
+# 按需选择聊天终端或文件变更流程
+node --test test/desktop/specs/thread-terminal.e2e.mjs
+node --test test/desktop/specs/turn-changes.e2e.mjs
 
 # 只改 JSON 就能运行另一个场景，使用现有构建
 pnpm test:desktop:scenario test/desktop/scenarios/conversation.json
 pnpm test:desktop:scenario test/desktop/scenarios/interruptions.json
-
-# 只跑一条流程，同样使用现有构建
-node --test test/desktop/specs/turn-changes.e2e.mjs
 ```
+
+需要完整桌面回归时，运行 `pnpm test:desktop` 构建并串行执行全部用例，或用 `pnpm test:desktop:run` 复用最新构建。
 
 运行时会打开真实窗口。用例串行执行，测试期间请保持桌面解锁，不要切换焦点。模拟 Agent 的用例依赖 Everon 的本机项目能力，仅在 macOS 11 及以上执行，其他平台会标记为跳过。根目录的 `pnpm test` 和 `desktop/test` 中原有的 Vitest 单测不启动这套验收。
 

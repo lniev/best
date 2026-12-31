@@ -83,7 +83,7 @@ export function desktopTest(name, options, run) {
     (stream ? Math.ceil(reply.length / stream.chunkSize) * stream.intervalMs : 0), 0);
   return test(name, { timeout: 90_000 + scenarioMs, skip }, async t => {
     await access(join(desktop, "out/main/index.js")).catch(() => {
-      throw new Error("缺少桌面构建产物，请先在仓库根目录运行 pnpm test:desktop");
+      throw new Error("缺少桌面构建产物，请先在仓库根目录运行 pnpm --filter desktop... --if-present run build");
     });
     const executablePath = desktopRequire("electron");
     await mkdir(artifacts, { recursive: true });

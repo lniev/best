@@ -2968,22 +2968,18 @@ export class AgentManager {
                 )
               }
               check()
-              const serviceManager = this.options.terminalServices
+              const matcher = this.options.terminalServices?.createListenerMatcher(task.projectId)
               const result = await this.terminals.query(
                 {
                   projectId: task.projectId,
                   conversationId: task.conversationId,
                   signal,
                   check,
-                  ...(serviceManager
+                  ...(matcher
                     ? {
                         matchListener: (listener: Listener) => {
-                          try {
-                            check()
-                            return serviceManager.matchListener(task.projectId, listener)
-                          } catch {
-                            return undefined
-                          }
+                          active()
+                          return matcher(listener)
                         },
                       }
                     : {}),

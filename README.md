@@ -36,7 +36,7 @@ Everon Cloud 的普通会话使用 Deep Agents 原生摘要和 LangChain 任务�
 
 ## 使用桌面 Agent
 
-在仓库根目录运行 `pnpm test:desktop`，会构建并启动隔离的 Electron 实例，验证主侧聊天、文件差异与撤销。已有最新构建时用 `pnpm test:desktop:run` 快速复跑。也可直接编辑 JSON 并运行 `pnpm test:desktop:scenario test/desktop/scenarios/conversation.json`，模拟流式回复、审批、Token 用量和压缩。详见[桌面自动化测试与异常场景](test/README.md)。
+桌面验收默认只运行受影响的流程。已有最新构建时，在仓库根目录运行 `node --test test/desktop/specs/thread-terminal.e2e.mjs` 可单独验证聊天终端。也可直接编辑 JSON 并运行 `pnpm test:desktop:scenario test/desktop/scenarios/conversation.json`，模拟流式回复、审批、Token 用量和压缩。详见[桌面自动化测试与异常场景](test/README.md)。
 
 Web 和桌面端都可从左下角头像菜单打开 **设置**。在「通用」中切换浅色、深色或跟随系统，管理当前登录账号。在「Agent 管理」中查看和刷新 Everon Cloud 的平台模型，或新建云端会话。
 

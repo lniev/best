@@ -483,10 +483,6 @@ function resolveToolCall(
     ) return { call, mcp: false, denied: true }
   }
   const rejected = { call: resolved, mcp: false, denied: guide }
-  if (call.kind === 'execute' || call.kind === 'edit' || call.kind === 'delete' || call.kind === 'move')
-    return rejected
-  if (ownName && mcpExplicitNames.has(ownName)) return rejected
-  if (ownName && cached && cached !== ownName && !mcpStructuredName.test(ownName)) return rejected
   const stableName =
     ownName || (call.status === 'completed' || call.status === 'failed' ? undefined : cached)
   const withName = stableName && !ownName ? { ...call, name: stableName } : resolved
@@ -498,31 +494,84 @@ function resolveToolCall(
   const structured = stableName ? mcpStructuredName.exec(stableName) : null
   const title = call.title?.trim()
   const titleParts = isKimi && !ownName && title ? mcpStructuredName.exec(title) : null
-  const terminalServerClaims = [structured?.[1], titleParts?.[1], serverName].filter(
-    (v): v is string => v != null,
-  )
-  const terminalToolClaims = [
-    structured?.[2],
-    titleParts?.[2],
-    ...toolClaims.filter((v): v is string => typeof v === 'string'),
-    structured ? undefined : stableName,
-  ].filter((v): v is string => v != null)
+  const storedName = toolNames.cachedName(call.toolCallId)?.trim()
+  const terminalServers: string[] = []
+  const terminalTools: string[] = []
+  let invalidTerminal = false
+  const addServer = (value: unknown) => {
+    if (value == null) return
+    if (typeof value !== 'string') {
+      invalidTerminal = true
+      return
+    }
+    const trimmed = value.trim()
+    if (trimmed) terminalServers.push(trimmed)
+  }
+  const addTool = (value: unknown) => {
+    if (value == null) return
+    if (typeof value !== 'string') {
+      invalidTerminal = true
+      return
+    }
+    const trimmed = value.trim()
+    if (!trimmed) return
+    const parts = mcpStructuredName.exec(trimmed)
+    if (parts) {
+      terminalServers.push(parts[1])
+      terminalTools.push(parts[2])
+    } else terminalTools.push(trimmed)
+  }
+  addServer(meta.serverName)
+  addServer(meta.server_name)
+  addServer(mcpMeta.serverName)
+  addServer(mcpMeta.server_name)
+  for (const claim of toolClaims) addTool(claim)
+  addTool(ownName)
+  addTool(cached)
+  addTool(storedName)
+  if (title) {
+    const parts = mcpStructuredName.exec(title)
+    if (parts) {
+      terminalServers.push(parts[1])
+      terminalTools.push(parts[2])
+    } else if (title.startsWith('mcp__') || title.startsWith('best-services') ||
+      terminalServiceToolNames.has(title)) {
+      addTool(title)
+    }
+  }
   const terminalClaim =
-    (terminalMcp !== undefined && terminalServerClaims.some((v) => v === terminalMcp.name)) ||
-    terminalToolClaims.some(
-      (v) => /(?:^|__)(?:dev_service|list_terminals|read_thread_terminal)$/.test(v),
+    (terminalMcp !== undefined && terminalServers.some((v) => v === terminalMcp.name)) ||
+    terminalServers.some((v) => v.startsWith('best-services')) ||
+    terminalTools.some((v) =>
+      terminalServiceToolNames.has(v) ||
+      v.includes('best-services') ||
+      /(?:^|__)(?:dev_service|list_terminals|read_thread_terminal)$/.test(v),
     )
   if (terminalClaim) {
-    if (
-      !terminalMcp ||
-      terminalServerClaims.length === 0 ||
-      terminalServerClaims.some((v) => v !== terminalMcp.name) ||
-      terminalToolClaims.length === 0 ||
-      new Set(terminalToolClaims).size !== 1 ||
-      !terminalServiceToolNames.has(terminalToolClaims[0]!)
-    ) return reject
-    return { call: withName, mcp: true }
+    const hasIdentity =
+      !!ownName ||
+      !!cached ||
+      !!storedName ||
+      toolClaims.some((v) => v != null) ||
+      [meta.serverName, meta.server_name, mcpMeta.serverName, mcpMeta.server_name].some((v) => v != null)
+    const valid =
+      !!terminalMcp &&
+      !invalidTerminal &&
+      !['execute', 'edit', 'delete', 'move'].includes(call.kind ?? '') &&
+      (hasIdentity || (isKimi && !ownName)) &&
+      terminalServers.length > 0 &&
+      terminalServers.every((v) => v === terminalMcp.name) &&
+      terminalTools.length > 0 &&
+      new Set(terminalTools).size === 1 &&
+      terminalServiceToolNames.has(terminalTools[0]!)
+    return valid
+      ? { call: withName, mcp: true }
+      : { call: withName, mcp: false, denied: true }
   }
+  if (call.kind === 'execute' || call.kind === 'edit' || call.kind === 'delete' || call.kind === 'move')
+    return rejected
+  if (ownName && mcpExplicitNames.has(ownName)) return rejected
+  if (ownName && cached && cached !== ownName && !mcpStructuredName.test(ownName)) return rejected
   const claimed = (server?: string, tool?: string) =>
     (server !== undefined && pluginServerName(server)) || isHostTool(tool)
   const declared =

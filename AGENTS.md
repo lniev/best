@@ -22,6 +22,12 @@
 - 改动 Web、桌面渲染层或共享 UI 后运行 `pnpm run design:check`。按 [自动检查](DESIGN.md#自动检查) 修正问题，保留必要的原生语义。新增例外限定到具体用途，注明原因并补回归用例。
 - 修改共享视觉规则时，在「头像 → 设置 → 设计规范」和受影响的真实界面验证浅色、深色、跟随系统及宽窄布局。涉及交互时验证键盘和异常状态。交付时说明实测宿主、模拟范围和未验证项。
 
+## 验证范围
+
+- 默认只运行本次改动涉及的检查和用例。先根据实际差异、调用方和受影响的用户操作确定范围，优先按文件或用例名筛选。提交、推送前不重复运行同一版本已通过的检查。
+- 修改共享契约或公共组件时，覆盖受影响的消费端和关键交互。失败时先定位原因，再按影响扩大验证。只有用户明确要求或影响确实覆盖整个套件时才跑全量，并说明原因。
+- 只改文档时核对相关路径、命令和差异。交付时说明实际验证范围、结果及仍未验证的关键路径。
+
 ## 测试归属与目录布局
 
 - 应用和包的测试放在各自的 `test/` 下，不设跨包共享测试目录，不把测试放进 `src/`。仓库根目录的 `test/desktop/` 专用于真实 Electron 窗口验收，桌面端单测仍放在 `desktop/test/`。
@@ -37,7 +43,7 @@
 
 - 功能开发或修复后需要实测桌面端时，先读[使用说明和示例](test/README.md)，优先复用 `test/desktop/`。先查已有用例能否覆盖本次需求，缺少的交互和断言按需补齐。只跑无关用例不能算本次验收通过。
 - 模拟 Agent 时优先复用 `test/desktop/scenarios/` 下的 JSON。已有最新构建时用 `pnpm test:desktop:scenario <场景文件.json>` 直接运行。通过 `turns` 配置主侧聊天、分片、审批、文件编辑、用量、压缩和异常。需要自定义交互时用 `support/desktop.mjs` 的 `desktopTest` 加载 `{ scenario }` 或内联 `{ turns }`，复用 `support/chat.mjs`。使用临时项目和示例数据，避免接入个人配置、凭据或真实工作目录。
-- 从仓库根目录运行 `pnpm test:desktop` 构建并串行执行全部桌面回归。已有与当前代码一致的构建时，用 `pnpm test:desktop:run` 快速复跑，或用 `node --test test/desktop/specs/turn-changes.e2e.mjs` 单跑指定文件。根目录的 `pnpm test` 不包含这套验收。
+- 从仓库根目录单跑相关流程，例如 `node --test test/desktop/specs/thread-terminal.e2e.mjs`。桌面端或依赖的构建产物过期时，先用 `pnpm --filter desktop... --if-present run build` 更新构建。全量桌面回归才使用 `pnpm test:desktop`（含构建）或 `pnpm test:desktop:run`（使用已有构建）。根目录的 `pnpm test` 不包含这套验收。
 - **临时验收**在 `test/desktop/artifacts/` 下新建独立目录，将脚本放在该目录内，从 `../../support/` 导入工具，用 `node --test <脚本路径>` 单独运行。无论成功或失败，都要清理本次临时脚本、夹具和进程，确认临时项目及用户目录已释放。只保留排障或交付所需的截图和日志，不提交产物，不清空其他任务的目录。
 - **核心回归**保留在 `test/desktop/specs/*.e2e.mjs`，覆盖关键流程、易回归行为和已修复的重要缺陷。长期使用的 JSON 放入 `test/desktop/scenarios/` 并在 `specs/scenarios.e2e.mjs` 注册。优先扩展已有用例，重复使用的操作和模拟能力分别归入 `support/` 和 `fixtures/`。保留的用例应能独立复跑。
 - 在真实窗口操作并核对结果，涉及文件写入或撤销时核对磁盘内容。原生审批期间保持窗口在前台，失焦时先查报错和截图，不自动重放写操作。交付时区分真实操作、模拟范围和未验证项。要求真实 Agent 或服务联调时，另做对应实测。
@@ -63,5 +69,5 @@
   - 单个单测：`pnpm --filter server exec vitest run test/unit/modules/auth/password.service.spec.ts`；单个 E2E：`pnpm --filter server exec vitest run --config vitest.config.e2e.ts test/auth.e2e-spec.ts`。
 - 比对测试发现，确认无漏跑或交叉：
   - 分别运行 `pnpm --filter server exec vitest list --config vitest.config.ts --filesOnly` 和 `pnpm --filter server exec vitest list --config vitest.config.e2e.ts --filesOnly` 获取单测、E2E 文件清单（去掉 `--filesOnly` 可列出用例名）。两份清单应无交集，并集应覆盖 `server/test/` 下全部 `*.spec.ts` 与 `*.e2e-spec.ts` 测试文件，且 `server/src/` 下没有 `*.spec.ts`。
-  - 新增或移动测试前后，比对规范化后的测试文件路径与用例名清单，再运行 `pnpm --filter server run test` 和 `pnpm --filter server run test:e2e`，确认用例名称和数量一致、无漏跑或重复。
+  - 新增或移动测试前后，比对相关测试文件路径与用例名清单，按对应配置运行受影响的文件，确认无漏跑或重复。涉及测试发现规则时，核对完整的单测和 E2E 发现清单。
   - 根 `pnpm test` 只运行带 `test` 脚本的包，不能代替 `test:e2e`，也不代表所有应用/包都已配置测试或已有测试覆盖。

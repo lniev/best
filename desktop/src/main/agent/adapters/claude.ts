@@ -413,6 +413,8 @@ export async function runClaude(program: Program, turn: AgentTurn) {
                 (name === target && strictSource),
             )
           })()
+          if (claimedTerminal && !terminalAllowed)
+            return { behavior: 'deny', message: '终端工具身份无效或不属于当前会话' }
           if (protect && !terminalAllowed) return { behavior: 'deny', message: '只读模式不允许此操作。' }
           const action = claudeTool(name)[0]
           if (!options.signal.aborted && (action === 'edit' || (commands && !options.mcpServer && action === 'command')))

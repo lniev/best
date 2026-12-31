@@ -1467,17 +1467,21 @@ it.each(['codex', 'acp'] as const)(
     }
     for (const mode of ['list', 'read', 'spoof', 'forged', 'conflict'] as const) {
       const { program, turn } = fixture(engine, false, 'terminal-' + mode)
-      turn.approve.mockResolvedValue(false)
+      turn.approve.mockResolvedValue(true)
       if (engine === 'codex') await runCodex(program, { ...turn, terminalServicesMcp })
-      else await runAcp(program, { ...turn, terminalServicesMcp, task: { ...turn.task, agentId: 'kimi' } })
-      if (mode === 'list' || mode === 'read') expect(turn.approve).not.toHaveBeenCalled()
+      else await runAcp(program, {
+        ...turn,
+        terminalServicesMcp,
+        task: { ...turn.task, agentId: 'kimi', permission: 'full-access' },
+      })
+      expect(turn.approve).not.toHaveBeenCalled()
     }
   },
 )
 
 it('Claude injects terminal MCP tools, grants exact names and keeps read-only protection', async () => {
   const { program, turn } = fixture('claude', true)
-  turn.approve.mockResolvedValue(false)
+  turn.approve.mockResolvedValue(true)
   const terminalServicesMcp = {
     name: 'best-services-test',
     url: 'http://127.0.0.1:1234/mcp',
@@ -1489,7 +1493,11 @@ it('Claude injects terminal MCP tools, grants exact names and keeps read-only pr
       yield { type: 'result', subtype: 'success', result: 'done', session_id: turn.nativeId }
     },
   }))
-  await runClaude(program, { ...turn, terminalServicesMcp })
+  await runClaude(program, {
+    ...turn,
+    terminalServicesMcp,
+    task: { ...turn.task, permission: 'full-access' },
+  })
   const options = query.mock.calls.at(-1)![0].options
   expect(options.mcpServers[terminalServicesMcp.name]).toEqual({
     type: 'http',
@@ -1515,6 +1523,7 @@ it('Claude injects terminal MCP tools, grants exact names and keeps read-only pr
   await check(options, 'mcp__other__list_terminals', 'other', 'deny')
   await check(options, 'mcp__best-services-test__other', 'best-services-test', 'deny')
   await check(options, 'mcp__best-services-test__list_terminals', 'other', 'deny')
+  expect(turn.approve).not.toHaveBeenCalled()
   if (process.platform !== 'darwin') return
   turn.approve.mockClear()
   await runClaude(program, {

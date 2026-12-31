@@ -129,12 +129,17 @@ desktopTest("聊天终端", { turns }, async desktop => {
 
   await openSideChat(desktop);
   const sidePane = page.getByRole("region", { name: "侧边聊天", exact: true });
+  const sideTab = page.locator('[data-tool-tab-id][data-active="true"]:visible');
+  await sideTab.waitFor();
+  const sideTabId = await sideTab.getAttribute("data-tool-tab-id");
+  assert.ok(sideTabId, "侧边聊天标签缺少 data-tool-tab-id");
+  assert.match(sideTabId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   await focus();
   await button(sidePane, "新建侧边聊天终端").click();
   await waitVisibleTerminal(desktop);
   await runTerminalCommand(desktop, SIDE_COMMAND, new RegExp(SIDE_SENTINEL));
   await screenshot("terminals-started");
-  await page.getByRole("tab", { name: /^侧边聊天(?: · |$)/ }).click();
+  await page.locator(`[data-tool-tab-id="${sideTabId}"]`).getByRole("tab").click();
   await sidePane.getByRole("textbox", { name: "侧边聊天草稿", exact: true }).waitFor();
   await askAndWait(desktop, sidePane, turns[1], true);
   await screenshot("thread-terminal-success");
