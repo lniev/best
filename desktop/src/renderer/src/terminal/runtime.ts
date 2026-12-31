@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type IDisposable } from "@xterm/xterm";
 import type { LocalAgentBridge, TerminalEvent } from "@best/desktop-sdk";
 import type { TerminalPhase } from "@best/workspace/tools/terminal";
+import { createTerminalImeGuard } from "./ime";
 
 export type TerminalView = {
   phase: TerminalPhase;
@@ -62,6 +63,20 @@ function keyboard(
     // Capture on its ancestor first, including the very first keystroke.
     terminal.element!.addEventListener(event, capture, { capture: true, signal: scope.signal });
   }
+  const ime = createTerminalImeGuard({ platform: navigator.platform });
+  const composition = (event: Event) => {
+    if (event.type === "compositionstart") ime.start();
+    else if (event.type === "compositionupdate")
+      ime.update((event as CompositionEvent).data ?? "");
+    else if (event.type === "compositionend") ime.end();
+    else if (event.type === "input")
+      ime.input((event as InputEvent).inputType);
+    else if (event.type === "blur") ime.reset();
+  };
+  for (const event of ["compositionstart", "compositionupdate", "compositionend", "input", "blur"]) {
+    field.addEventListener(event, composition, { signal: scope.signal });
+  }
+  terminal.attachCustomKeyEventHandler((event) => !ime.ownsKeyEvent(event));
   const release = receiveUserInput(terminal, (data) => {
     if (performance.now() > ticket || !document.hasFocus() || document.activeElement !== field)
       return;

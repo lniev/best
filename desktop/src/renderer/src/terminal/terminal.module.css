@@ -16,3 +16,8 @@
 .screen :global(.xterm .xterm-viewport) {
   background-color: var(--ev-surface-canvas);
 }
+/* xterm styles its pending IME text black-on-white; follow the surface tokens. */
+.screen :global(.xterm .composition-view) {
+  background-color: var(--ev-surface-selected);
+  color: var(--ev-text-primary);
+}
