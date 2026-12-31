@@ -13,7 +13,6 @@ import {
   MessageCircleQuestion,
   ShieldQuestion,
   ArrowRight,
-  SquareTerminal,
   ListChecks,
   Ellipsis,
   FolderTree,
@@ -81,7 +80,6 @@ import type {
   CodeGuideSummary,
 } from "@best/contracts";
 import type { ReviewTarget } from "../review";
-import { TerminalPanel } from "../terminal";
 import {
   sessionList,
   type SessionActions,
@@ -195,7 +193,7 @@ export function Workbench({
     linkProject(cloudProject);
   }
   const [chooser, chooseProject] = useState<
-    "home" | "terminal" | "side" | "changes" | "files" | "bottom"
+    "home" | "terminal" | "side" | "changes" | "files"
   >();
   const focused =
     current.kind === "local"
@@ -216,10 +214,6 @@ export function Workbench({
   const [incoming, setIncoming] = useState<BrowserWindowEvent>();
   const [dockMenu, setDockMenu] = useState<DockMenuRequest>();
   const detaching = useRef(new Set<string>());
-  const [height, setHeight] = useState(snapshot.layout?.height ?? 224);
-  const [sessions, setSessions] = useState<string[]>([]);
-  const [running, setRunning] = useState<string[]>([]);
-  const [terminalId, showTerminal] = useState<string>();
   const [summaryReview, setSummaryReview] = useState<{
     id: string;
     conversationId: string;
@@ -270,7 +264,6 @@ export function Workbench({
       : paired?.kind === "preview" && dual
         ? paired
         : undefined;
-  const terminal = !!focused?.authorized && terminalId === focused.id;
   const activeKey = keyOf(current);
   const allTools = useMemo(
     () => Object.values(groups).flatMap((g) => g.tabs),
@@ -280,9 +273,9 @@ export function Workbench({
     () => allTools.filter((t) => t.kind === "terminal"),
     [allTools],
   );
-  const live =
-    running.length > 0 ||
-    terminals.some((t) => !!t.terminalId || t.phase === "starting");
+  const live = terminals.some(
+    (t) => !!t.terminalId || t.phase === "starting",
+  );
   const activeTerminal =
     right && selected?.kind === "terminal" ? keyOf(selected) : undefined;
   const allowed = useMemo(
@@ -740,11 +733,6 @@ export function Workbench({
   }
   const safeGroups = pruneGroups(groups, snapshot);
   if (safeGroups !== groups) setGroups(safeGroups);
-  if (sessions.some((id) => !allowed.has(id)))
-    setSessions(sessions.filter((id) => allowed.has(id)));
-  if (running.some((id) => !allowed.has(id)))
-    setRunning(running.filter((id) => allowed.has(id)));
-  if (terminalId && !allowed.has(terminalId)) showTerminal(undefined);
   if (Object.keys(commitMessages).some((id) => !allowed.has(id)))
     setMessages(
       Object.fromEntries(
@@ -817,10 +805,10 @@ export function Workbench({
   }, [live, terminalLive]);
   const durable = useMemo(
     () => JSON.stringify({
-      ...saveGroups(groups, scope, height),
+      ...saveGroups(groups, scope, snapshot.layout?.height ?? 224),
       ...(cloudProjects.size && { cloudProjects: Object.fromEntries(cloudProjects) }),
     }),
-    [groups, scope, height, cloudProjects],
+    [groups, scope, snapshot.layout?.height, cloudProjects],
   );
   const saved = useRef<string | undefined>(JSON.stringify(snapshot.layout));
   useEffect(() => {
@@ -1499,27 +1487,8 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
     if (!target.authorized && !(await authorize(id))) return;
     chooseProject(undefined);
     linkProject(id);
-    if (chooser === "terminal") {
-      createShellTab(id);
-    } else if (chooser === "bottom") {
-      setSessions((old) => (old.includes(id) ? old : [...old, id]));
-      showTerminal(id);
-      if (narrow) update(id, (g) => ({ ...g, open: false }));
-    } else
-      revealTool(id, { kind: chooser, id: crypto.randomUUID(), projectId: id });
-  }
-  async function toggleTerminal() {
-    if (focused?.projectless) return;
-    if (!focused && current.kind === "cloud") {
-      chooseProject("bottom");
-      return;
-    }
-    const target = focused ?? (await pick());
-    if (!target || (!target.authorized && !(await authorize(target.id))))
-      return;
-    setSessions((old) => (old.includes(target.id) ? old : [...old, target.id]));
-    showTerminal(terminal ? undefined : target.id);
-    if (narrow) closeSide();
+    if (chooser === "terminal") createShellTab(id);
+    else revealTool(id, { kind: chooser, id: crypto.randomUUID(), projectId: id });
   }
   const projectTasks = snapshot.tasks.filter(
     (task) => task.projectId === focused?.id,
@@ -1747,10 +1716,9 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                 }
                 terminal={
                   !!focused &&
-                  (running.includes(focused.id) ||
-                    terminals.some(
-                      (t) => t.projectId === focused.id && !!t.terminalId,
-                    ))
+                  terminals.some(
+                    (t) => t.projectId === focused.id && !!t.terminalId,
+                  )
                 }
                 onChange={branch}
                 onGit={performGit}
@@ -1758,17 +1726,6 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
                 onSelect={showTask}
               />
             )}
-            <IconButton
-              type="button"
-              aria-pressed={terminal}
-              aria-label="切换内置终端"
-              title={focused?.projectless ? "请先选择项目文件夹再打开终端" : "终端 · " + toolTitle}
-              disabled={blocked || focused?.projectless}
-              onClick={toggleTerminal}
-            >
-              <SquareTerminal aria-hidden />
-              {running.length > 0 && <i />}
-            </IconButton>
             <IconButton
               type="button"
               aria-label="摘要"
@@ -1819,43 +1776,6 @@ async function forkSide(task: LocalTask, replace?: string): Promise<void> {
               {children}
             </LiveApproval.Provider>
           </ChatLinks>
-        </div>
-        <div className={styles.terminal} style={{ height }} hidden={!terminal}>
-          <Divider
-            axis="y"
-            size={height}
-            min={120}
-            max={640}
-            change={setHeight}
-            onResize={setMeasure}
-          />
-          {sessions.map((id) => {
-            const owner = snapshot.projects.find(
-              (p) => p.id === id && p.authorized,
-            );
-            return (
-              owner && (
-                <TerminalPanel
-                  key={id}
-                  project={owner}
-                  active={!!(terminal && active && focused?.id === id && !full)}
-                  bridge={bridge}
-                  onClose={() => showTerminal(undefined)}
-                  onRunning={(started) =>
-                    setRunning((old) =>
-                      started
-                        ? old.includes(id)
-                          ? old
-                          : [...old, id]
-                        : old.includes(id)
-                          ? old.filter((s) => s !== id)
-                          : old,
-                    )
-                  }
-                />
-              )
-            );
-          })}
         </div>
       </div>
       <aside

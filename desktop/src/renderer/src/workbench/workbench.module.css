@@ -104,20 +104,6 @@
 .pane[data-kind="progress"] {
   background: var(--ev-surface-sidebar);
 }
-.terminal {
-  flex: none;
-  max-height: min(65%, calc(100% - 130px));
-  min-height: min(120px, 45%);
-  position: relative;
-  display: flex;
-  min-width: 0;
-  border-top: 1px solid var(--ev-border-default);
-}
-.terminal > section {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
 .divider {
   position: absolute;
   z-index: 2;
